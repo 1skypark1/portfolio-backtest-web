@@ -2,6 +2,7 @@
 
 import type { BacktestResult, Dataset } from '../../engine/types'
 import type { Manifest } from '../../data/types'
+import type { ReactNode } from 'react'
 import type { Money } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
 
@@ -25,4 +26,6 @@ export interface ChartProps {
   compact?: boolean
   /** The phone's look: a bare line, dashed where it is not a real product return (phoneLines.ts). */
   phone?: boolean
+  /** The phone's line beside 「그래프 자세히」. */
+  aside?: ReactNode
 }

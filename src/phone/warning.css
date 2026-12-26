@@ -8,7 +8,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  margin: 4px calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
+  margin: 20px calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
   padding: 0 16px;
   border: 0;
   border-radius: 22px;

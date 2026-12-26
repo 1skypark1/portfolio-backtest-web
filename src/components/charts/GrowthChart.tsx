@@ -36,7 +36,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact, phone }: ChartProps) {
+export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact, phone, aside }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const touch = useMediaQuery(COARSE_POINTER_QUERY)
   const [chosen, setChosen] = useState<Scale | null>(null)
@@ -93,7 +93,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           return tooltipRows(date, rows, theme)
         },
       },
-      xAxis: phone ? phoneTimeAxis(theme) : {
+      xAxis: phone ? phoneTimeAxis(theme, first.dates[view.from]!, first.dates[view.to]!) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -190,6 +190,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
       wide
       compact={compact}
       moreLabel={phone ? '그래프 자세히' : undefined}
+      aside={aside}
       title="누적 자산 성장"
       explanation={
         <>

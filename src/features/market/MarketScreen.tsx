@@ -9,6 +9,7 @@ import './market.css'
 import type { MarketLoad } from '../../data/loadMarket'
 import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { HelpTip } from '../../components/HelpTip'
+import { StatusIcon } from '../../components/controls'
 import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
 import { MarketSummary } from './MarketSummary'
@@ -39,7 +40,7 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
 }
 
 /** The title, the warnings and the reading/absent/unreadable states around the screen's body, the same at every width. */
-export function MarketFrame({ state, today = utcToday(), className, children }: { state: MarketLoad | null; today?: string; className?: string; children(file: MarketFile): ReactNode }) {
+export function MarketFrame({ state, today = utcToday(), className, staleIcon, children }: { state: MarketLoad | null; today?: string; className?: string; /** The phone's one-line warning. */ staleIcon?: boolean; children(file: MarketFile): ReactNode }) {
   const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null
   return (
     <div className={className ? `acct mkt ${className}` : 'acct mkt'} data-testid="market">
@@ -48,6 +49,7 @@ export function MarketFrame({ state, today = utcToday(), className, children }: 
         {state?.status === 'ready' ? <StaleDataWarning generatedAt={state.file.generatedAt} /> : null}
         {stale === null ? null : (
           <p className="mkt__stale" role="status" data-testid="market-stale">
+            {staleIcon ? <StatusIcon kind="warning" /> : null}
             {`가장 최근 기준일 ${stale.asOf}, ${stale.behind}거래일 지남(기준 ${stale.limit}거래일)`}
           </p>
         )}

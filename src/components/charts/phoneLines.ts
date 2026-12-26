@@ -2,6 +2,7 @@
 // zones. A span that is not a real product return is drawn dashed instead, so it still reads apart.
 
 import type { ChartTheme } from '../../lib/theme'
+import { dateToUtc, utcToDate } from './chartBase'
 import { zoneAt, type DataZone } from './dataZones'
 
 type Point = [number, number | null]
@@ -17,15 +18,21 @@ export function splitByRecord(points: readonly [number, number][], dates: readon
 /** The plot reaches the edges; only the years are written under it. */
 export const PHONE_GRID = { left: 4, right: 4, top: 8, bottom: 24, containLabel: false } as const
 
-export function phoneTimeAxis(theme: ChartTheme) {
+/** The three times written under a phone chart: the first and last day drawn and the one half-way between. */
+export function phoneTimeAxis(theme: ChartTheme, first: string, last: string) {
+  const from = dateToUtc(first)
+  const to = dateToUtc(last)
+  const sameYear = first.slice(0, 4) === last.slice(0, 4)
+  const label = (value: number): string => {
+    const date = utcToDate(value)
+    return sameYear ? date.slice(0, 7).replace('-', '.') : date.slice(0, 4)
+  }
   return {
     type: 'time' as const,
-    splitNumber: 2,
-    minInterval: 365 * 86_400_000,
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
-    axisLabel: { color: theme.axisText, fontSize: 13, hideOverlap: true, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
+    axisLabel: { color: theme.axisText, fontSize: 13, customValues: [from, Math.round((from + to) / 2), to], formatter: label, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
   }
 }
 

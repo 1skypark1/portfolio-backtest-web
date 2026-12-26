@@ -2,7 +2,7 @@
 // the charts sit under "more detail" in the results panel. All of them read one run, so the charts agree.
 // Numbers keep showing while a newer run computes.
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { useAppWidth } from './shell/useAppWidth'
 import { useStore } from '../state/store'
 import { useTheme, type ChartTheme } from '../lib/theme'
@@ -90,13 +90,13 @@ export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
 }
 
 /** One result's pinned chart on the page's own surface: the phone looks at one portfolio (#161). */
-export function ResultChart({ result, money, kind, phone }: { result: BacktestResult; money: Money; kind: 'growth' | 'drawdown'; phone?: boolean }) {
+export function ResultChart({ result, money, kind, phone, aside }: { result: BacktestResult; money: Money; kind: 'growth' | 'drawdown'; phone?: boolean; aside?: ReactNode }) {
   const { chartTheme } = useTheme()
   const base = useChartProps(chartTheme, true)
   const props = useMemo<ChartProps>(() => {
     const only = [result]
-    return { ...base, results: only, visibleResults: only, activeResult: result, money, phone }
-  }, [base, result, money, phone])
+    return { ...base, results: only, visibleResults: only, activeResult: result, money, phone, aside }
+  }, [base, result, money, phone, aside])
   return kind === 'growth' ? <GrowthChart {...props} /> : <DrawdownChart {...props} />
 }
 

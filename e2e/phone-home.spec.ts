@@ -27,11 +27,16 @@ function quiet(): FakeGateway {
   gw.status = { ...gw.status, targetPending: null }
   return gw
 }
+/** The deadline as the card writes it: today, tomorrow or a date in Korea. */
+const DEADLINE = /(오늘|내일|\d+월 \d+일) \d\d:\d\d까지/
 
 test('a quiet day: the total, one card that says nothing to do, the weights and the trend', async ({ page }) => {
   const gw = quiet()
   await open(page, gw)
-  await expect(page.getByTestId('home-total')).toContainText('$')
+  // Whole dollars and won, and one decimal of a weight; the sheets keep the exact values.
+  await expect(page.getByTestId('home-total').locator('.pbig__value')).toHaveText(/^\$[\d,]+$/)
+  await expect(page.getByTestId('home-total-open')).toHaveText(/^₩[\d,]+, 환율과 현금 보기$/)
+  await expect(page.getByTestId('position-row').first().locator('.phome__pct')).toHaveText(/^\d+\.\d%/)
   await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
   await expect(page.getByTestId('position-row')).toHaveCount(gw.account.positions.length)
   await expect(page.getByTestId('curve')).toBeVisible()
@@ -49,15 +54,16 @@ test('a plan: the orders are on the card, and the sheet has the sums, the dollar
   await expect(card.getByTestId('leg-row')).toHaveCount(gw.plan.plan.legs.length)
   await expect(card).toContainText('지정가 $10.00')
   await expect(card).toContainText('1주')
-  await expect(card).toContainText('이 앱은 주문을 내지 않습니다')
-  await expect(card).toContainText('마감(컷오프)')
+  await expect(card.getByTestId('home-no-orders-note')).toHaveText('이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.')
+  await expect(card).toContainText(DEADLINE)
+  await expect(card).not.toContainText('한국 시간')
   await expect(card.getByRole('checkbox')).toHaveCount(0)
   const opener = page.getByTestId('plan-open')
   await opener.focus()
   await page.keyboard.press('Enter')
   const sheet = page.getByTestId('plan-sheet')
   await expect(sheet).toBeVisible()
-  for (const text of ['매도 합계', '매수 합계', '수수료 추정', '쓸 수 있는 달러', '토스 앱에서 직접 내기']) await expect(sheet).toContainText(text)
+  for (const text of ['매도 합계', '매수 합계', '수수료 추정', '쓸 수 있는 달러', '토스 앱에서 직접 내기', '주문 방식:', '(한국 시간)']) await expect(sheet).toContainText(text)
   for (const name of ['변경 후 비중 설명', '낸 뒤에 일어나는 일 설명', '컷오프 설명', '건너뛰기 설명']) await expect(sheet.getByRole('button', { name, exact: true })).toBeVisible()
   expect(await overflowOffenders(page)).toEqual([])
   await page.keyboard.press('Escape')
@@ -148,8 +154,13 @@ test('a halt: inverted, not red, with who, when, the codes and when the values w
   const card = page.getByTestId('home-status')
   await expect(card).toContainText('주문 정지됨')
   await expect(card).toContainText('정지한 쪽: 폰')
-  await expect(card).toContainText('OWNER_HALT')
+  await expect(card).toContainText('폰이나 Mac에서 정지함')
+  await expect(card).not.toContainText('OWNER_HALT')
   await expect(card).toContainText('참고용')
+  await card.getByRole('button', { name: '정지 사유 코드 설명' }).click()
+  await expect(page.locator('.tip__pop')).toContainText('OWNER_HALT')
+  await page.keyboard.press('Escape')
+  await expect(card.getByRole('button', { name: '정지 사유 코드 설명' })).toBeFocused()
   await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
   const colors = await page.locator('.phome__head').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()])
   expect(colors[0]).toBe('rgb(0, 0, 0)')
@@ -211,6 +222,8 @@ test('the trend reads a date and an amount under the finger and from the keys, a
   await scrub.scrollIntoViewIfNeeded()
   const box = (await scrub.boundingBox())!
   await page.mouse.click(box.x + 1, box.y + box.height / 2)
+  // The two ends of the trend are short Korean dates; a reading keeps the whole date.
+  await expect(page.getByTestId('curve').locator('figcaption span')).toHaveText(['1월 3일', '입출금 포함', '1월 5일'])
   await expect(page.getByTestId('curve-reading')).toHaveText('2000-01-03 · $100.00')
   await scrub.focus()
   await page.keyboard.press('ArrowRight')
@@ -300,7 +313,7 @@ test('coming back to the front reads the status, the account and the plan again,
   await expect(page.getByTestId('home-asof')).toContainText('다시 읽는 중')
   await expect(page.getByTestId('home-total')).toContainText(before.split('\n')[1]!)
   release()
-  await expect(page.getByTestId('home-total')).toContainText('$4,321.00')
+  await expect(page.getByTestId('home-total')).toContainText('$4,321')
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
   await expect(page.getByTestId('leg-row').first()).toBeVisible()
 })
@@ -323,10 +336,10 @@ test('a late old answer does not cover a newer one', async ({ page }) => {
   await expect.poll(() => first).toBe(false)
   gw.account = { ...gw.account, totalUsd: '2222.00' }
   await comeBack(page)
-  await expect(page.getByTestId('home-total')).toContainText('$2,222.00')
+  await expect(page.getByTestId('home-total')).toContainText('$2,222')
   release()
   await page.waitForTimeout(200)
-  await expect(page.getByTestId('home-total')).toContainText('$2,222.00')
+  await expect(page.getByTestId('home-total')).toContainText('$2,222')
 })
 
 test('a failed reread does not pass old values off as new, and trying again gives the focus to the card', async ({ page }) => {
@@ -584,7 +597,7 @@ for (const path of ['/api/v1/status', '/api/v1/plans/current']) {
       await expect(card.getByText('환전하기')).toBeHidden()
       if (!funded) await expect(card.getByText('부족한 달러')).toBeVisible()
       await expect(card.getByTestId('leg-row')).toHaveCount(gw.plan.plan.legs.length)
-      await expect(card).toContainText('마감(컷오프)')
+      await expect(card).toContainText(DEADLINE)
       await expect(page.getByTestId('home-asof')).toContainText('기준')
       expect(Math.abs((await height()) - before), 'no big jump').toBeLessThan(30)
       await page.getByTestId('plan-open').click()

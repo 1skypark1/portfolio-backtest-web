@@ -72,12 +72,12 @@
 }
 
 /* What scrolls keeps its last line above the bar. */
-.app[data-phone='true'] :is(.acct, .plab__scroll, .plab__editor, .pfut__scroll, .locked) {
+.app[data-phone='true'] :is(.acct, .plab__scroll, .pfut__scroll, .locked) {
   padding-bottom: var(--dock);
   scroll-padding-bottom: var(--dock);
 }
 
-/* While the weights panel is open it is the panel that reaches under the bar, so the figures above need no room for it. */
+/* The weights panel stands over the bar's place, so the figures above need no room for it. */
 .app[data-phone='true'] .plab[data-editing='true'] .plab__scroll {
   padding-bottom: 8px;
 }
@@ -88,6 +88,16 @@
 }
 
 /* ------------------------------------------------------------------ cards, buttons, fields */
+
+/* A chart runs to the gutters: the screen already keeps them. */
+.app[data-phone='true'] .chart-frame--compact {
+  padding: 0;
+}
+
+/* What folds under a chart starts on the figures' left line. */
+.app[data-phone='true'] .chart-frame--compact > .chart-frame__more {
+  padding-left: 4px;
+}
 
 .app[data-phone='true'] :is(.plate, .acct-card) {
   border: 0;
@@ -182,7 +192,8 @@
   top: 0;
   z-index: 2;
   margin-inline: -16px;
-  padding: 24px 60px 12px;
+  /* As low as the round X beside it, so that nothing scrolls between them. */
+  padding: 24px 60px 20px;
   background: var(--plate);
   font-size: 1.125rem;
   font-weight: 600;
@@ -264,4 +275,62 @@
 
 .app[data-phone='true'] .tip__close {
   align-self: auto;
+}
+
+/* ------------------------------------------------------------------ inside a sheet */
+
+/* Facts and short lists are the rows of a white card. */
+.app[data-phone='true'] .settings :is(.acct-facts, .pfut__facts, .phome__plan .acct-list) {
+  display: grid;
+  gap: 0;
+  padding: 2px 18px;
+  border-radius: var(--radius-plate);
+  background: var(--panel);
+}
+
+.app[data-phone='true'] .settings :is(.acct-facts, .pfut__facts) > div,
+.app[data-phone='true'] .settings .phome__plan .acct-list > li {
+  align-items: center;
+  min-height: 48px;
+  padding-block: 8px;
+}
+
+.app[data-phone='true'] .settings :is(.acct-facts, .pfut__facts) > div + div,
+.app[data-phone='true'] .settings .phome__plan .acct-list > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+/* A card that is already there takes the rows as they are. */
+.app[data-phone='true'] .settings .phmenu__card > .acct-facts {
+  padding: 0;
+  background: none;
+}
+
+/* A choice of one: a capsule with a white pill on what is chosen, not a black box. */
+.app[data-phone='true'] .settings .segmented {
+  gap: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 25px;
+  background: var(--fill);
+  box-shadow: none;
+}
+
+.app[data-phone='true'] .settings .segmented__item {
+  flex: 1 0 auto;
+}
+
+.app[data-phone='true'] .settings .segmented__item span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 22px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.app[data-phone='true'] .settings .segmented__item input:checked + span {
+  background: var(--seg-on);
+  color: var(--ink);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
 }

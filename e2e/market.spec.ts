@@ -415,8 +415,8 @@ test.describe('the "?" on a phone', () => {
   test('opens as a sheet from the bottom edge with a 닫기 button, over the tab bar, and a press outside closes it', async ({ page }) => {
     await page.goto('/#/market')
     await ready(page)
-    await page.getByRole('button', { name: '가격 기준 변화 설명' }).click()
-    const dialog = page.getByRole('dialog', { name: '가격 기준 변화' })
+    await page.getByRole('button', { name: '기준일과 가격 기준 설명' }).click()
+    const dialog = page.getByRole('dialog', { name: '기준일과 가격 기준' })
     await expect(dialog).toBeVisible()
     const box = (await dialog.boundingBox())!
     expect(box.x).toBe(0)
@@ -434,13 +434,13 @@ test.describe('the "?" on a phone', () => {
   test('the mark is 16px and takes the press in a 44px area', async ({ page }) => {
     await page.goto('/#/market')
     await ready(page)
-    const tip = page.getByRole('button', { name: '가격 기준 변화 설명' })
+    const tip = page.getByRole('button', { name: '기준일과 가격 기준 설명' })
     await tip.scrollIntoViewIfNeeded() // the 빅테크 · 버크셔 quotes stand above the summary
     const box = (await tip.boundingBox())!
     expect(box.width).toBe(16)
     // 12px beyond the mark, on its side, still opens it (the 44px area reaches 14px).
     await page.mouse.click(box.x + box.width + 12, box.y + 8)
-    await expect(page.getByRole('dialog', { name: '가격 기준 변화' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: '기준일과 가격 기준' })).toBeVisible()
   })
 })
 
@@ -453,7 +453,9 @@ for (const width of [320, 390, 768, 820, 1023, 1024, 1440, 1920]) {
     await ready(page)
     // A phone has no table; its stocks' "?" stands where the table's was.
     const own = width < 768 ? ['빅테크 · 버크셔 설명'] : ['자산별 표 설명', '나스닥100 확인 필요 사유 설명']
-    for (const name of ['가격 기준 변화 설명', '금리 변화 설명', '기준일 설명', ...own]) {
+    // A phone says what the changes are made from under the dates' "?".
+    const prices = width < 768 ? ['기준일과 가격 기준 설명'] : ['가격 기준 변화 설명', '기준일 설명']
+    for (const name of [...prices, '금리 변화 설명', ...own]) {
       const tip = page.getByRole('button', { name })
       await tip.scrollIntoViewIfNeeded()
       await tip.click()

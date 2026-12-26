@@ -4,6 +4,7 @@
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Account } from '../api/gateway'
 import { usd } from '../features/account/money'
+import { dayText } from './homeText'
 
 const W = 300
 const H = 80
@@ -22,6 +23,7 @@ export function PhoneHomeCurve({ curve }: { curve: Account['curve'] }) {
   // A reading is kept only while it names a day of the curve that is drawn.
   const at = picked !== null && picked <= last ? picked : null
   const shown = curve[at ?? last]!
+  const years = curve[0]!.date.slice(0, 4) !== curve[last]!.date.slice(0, 4)
 
   const pickAt = (event: PointerEvent<HTMLElement>): void => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -61,10 +63,10 @@ export function PhoneHomeCurve({ curve }: { curve: Account['curve'] }) {
         </svg>
       </div>
       <figcaption className="curve__caption">
-        <span>{curve[0]!.date}</span>
+        <span>{dayText(curve[0]!.date, years)}</span>
         {/* Deposits and withdrawals are in these values: nothing here is a return. */}
         <span>입출금 포함</span>
-        <span>{curve[last]!.date}</span>
+        <span>{dayText(curve[last]!.date, years)}</span>
       </figcaption>
     </figure>
   )

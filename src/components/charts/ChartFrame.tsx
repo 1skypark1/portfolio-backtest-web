@@ -45,12 +45,14 @@ export interface ChartFrameProps {
   compact?: boolean
   /** What the compact disclosure is called, when its chart has no period or scale to choose. */
   moreLabel?: string
+  /** A line that stands beside the compact disclosure instead of inside it. */
+  aside?: ReactNode
   /** Base of the PNG filename. Defaults to the title. */
   exportName?: string
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
@@ -167,6 +169,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
       ) : footer ? (
         <div className="chart-frame__footer">{footer}</div>
       ) : null}
+      {compact ? aside : null}
     </section>
   )
 }

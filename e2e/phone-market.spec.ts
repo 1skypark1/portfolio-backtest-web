@@ -119,7 +119,7 @@ test('the period chips keep one tab stop and the arrows move the choice', async 
 
 test('the explanations are behind "?", which gives the focus back', async ({ page }) => {
   await open(page)
-  for (const name of ['가격 기준 변화', '금리 변화', '빅테크 · 버크셔']) {
+  for (const name of ['기준일과 가격 기준', '금리 변화', '빅테크 · 버크셔']) {
     const tip = page.getByRole('button', { name: `${name} 설명` })
     await tip.click()
     await expect(page.getByRole('dialog', { name })).toBeVisible()

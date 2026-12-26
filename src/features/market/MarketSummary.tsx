@@ -54,24 +54,24 @@ export function PeriodChips({ period, onPeriod, labels }: { period: MarketPeriod
 }
 
 /** The fact stays on the screen ("기준일 2026-11-10 · 다른 날짜 9개"); the date-by-date count and what it means are behind the "?". */
-export function AsOfLine({ mix }: { mix: AsOfMix }) {
+/** `price` is the phone's: it says what the changes are made from under the same "?", not under a second one. */
+export function AsOfLine({ mix, price }: { mix: AsOfMix; price?: readonly string[] }) {
   if (mix.latest === null) return null
+  const dated =
+    mix.otherCount > 0
+      ? [
+          '기준일은 자산마다 가장 최근 종가의 날짜입니다. 거래 시간과 휴장일, 갱신 주기가 달라 자산마다 다를 수 있습니다.',
+          `${mix.others.map((o) => `${o.date}: ${o.count}개`).join(', ')}. 날짜가 다른 자산은 이름 옆에 그 날짜를 적었습니다.`,
+        ]
+      : []
+  const paragraphs = [...dated, ...(price ?? [])]
   return (
     <p className="sum__asof" data-testid="market-summary-asof">
       <span>
         기준일 <b>{mix.latest}</b>
         {mix.otherCount > 0 ? ` · 다른 날짜 ${mix.otherCount}개` : ''}
       </span>
-      {mix.otherCount > 0 ? (
-        <HelpTip
-          title="기준일"
-          align="end"
-          paragraphs={[
-            '기준일은 자산마다 가장 최근 종가의 날짜입니다. 거래 시간과 휴장일, 갱신 주기가 달라 자산마다 다를 수 있습니다.',
-            `${mix.others.map((o) => `${o.date}: ${o.count}개`).join(', ')}. 날짜가 다른 자산은 이름 옆에 그 날짜를 적었습니다.`,
-          ]}
-        />
-      ) : null}
+      {paragraphs.length > 0 ? <HelpTip title={price ? '기준일과 가격 기준' : '기준일'} align="end" paragraphs={paragraphs} /> : null}
     </p>
   )
 }

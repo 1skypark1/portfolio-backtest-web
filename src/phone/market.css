@@ -10,6 +10,27 @@
     min-width: 0;
   }
 
+  /* The two warnings of old data: one line each, in the warning colour, without a box. */
+  .pmkt .data-update,
+  .pmkt .mkt__stale {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--status-warning);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    min-height: 28px;
+    word-break: keep-all;
+  }
+
+  /* One block of two lines, not two blocks. */
+  .pmkt .data-update + .mkt__stale {
+    margin-top: -10px;
+  }
+
   .pmkt .acct-h1 {
     margin-top: 12px;
     padding-inline: 4px;

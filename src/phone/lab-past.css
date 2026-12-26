@@ -108,7 +108,25 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--ink-2);
-  text-align: center;
+}
+
+/* 「그래프 자세히」 and the dash note share the line under the chart; opened, the disclosure takes the whole width. */
+.plab__chart .chart-frame--compact:has(> .plab__dashnote) {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 16px;
+}
+
+.plab__chart .chart-frame--compact:has(> .plab__dashnote) > * {
+  grid-column: 1 / -1;
+}
+
+.plab__chart .chart-frame--compact > .chart-frame__more:not([open]) {
+  grid-column: 1;
+}
+
+.plab__chart .chart-frame--compact > .chart-frame__more:not([open]) + .plab__dashnote {
+  grid-column: 2;
+  align-self: center;
 }
 
 .plab__chart .chart-frame__more summary {
@@ -217,6 +235,16 @@
 
 /* ------------------------------------------------------------------ the weights panel */
 
+/* Nothing floats over the weights: the tab bar and the past/future row stand aside until 닫기 or Escape. */
+.app[data-phone='true']:has(.view__pane:not([hidden]) .plab[data-editing='true']) :is(.nav, .psub) {
+  display: none;
+}
+
+/* Without the row and with no warning above it, the figure keeps the room under the top edge itself. */
+.app[data-phone='true']:not(:has(.pwarn)) .plab[data-editing='true'] .plab__scroll {
+  padding-top: 20px;
+}
+
 /* While it is up, the screen above keeps only the figure, the share of real record and the chart, and takes no more
    room than they need. */
 .plab[data-editing="true"] .plab__scroll {
@@ -244,7 +272,7 @@
   grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-2);
-  padding: 0 calc(16px + var(--safe-r)) var(--space-4) calc(16px + var(--safe-l));
+  padding: 0 calc(16px + var(--safe-r)) calc(var(--space-4) + var(--safe-b)) calc(16px + var(--safe-l));
   border-radius: 38px 38px 0 0;
   background: var(--panel);
   box-shadow: var(--shade);
@@ -346,6 +374,8 @@
 
 .plab__weights .field__box {
   justify-content: flex-end;
+  gap: 1px;
+  padding-right: 0;
   min-height: 44px;
   border-color: transparent;
   background: none;
@@ -373,6 +403,8 @@
   grid-row: 2;
   --thumb: 30px;
   --fill: var(--ink) !important;
+  /* The handle's half hangs outside, so that the track runs from the ticker name to the figure. */
+  margin-inline: calc(var(--thumb) / -2);
   height: 44px;
   background-image: linear-gradient(var(--fill), var(--fill)), linear-gradient(var(--plate), var(--plate));
   background-size:
@@ -401,6 +433,11 @@
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.plab__weights .scale__input:focus-visible {
+  outline-offset: -2px;
+  border-radius: 22px;
 }
 
 /* ------------------------------------------------------------------ the evidence sheet */

@@ -21,7 +21,7 @@ import './market.css'
 export function PhoneMarket({ state, phone }: ComponentProps<typeof MarketView> & { phone: boolean }) {
   if (!phone) return <MarketView state={state} />
   return (
-    <MarketFrame state={state} className="pmkt">
+    <MarketFrame state={state} className="pmkt" staleIcon>
       {(file) => <Lists file={file} />}
     </MarketFrame>
   )
@@ -106,8 +106,7 @@ function Lists({ file }: { file: MarketFile }) {
       <div className="pmkt__bar">
         <PeriodChips period={period} onPeriod={setPeriod} labels={PERIOD_WORDS} />
         <div className="pmkt__asof">
-          <AsOfLine mix={mix} />
-          {prices.length > 0 ? <HelpTip title="가격 기준 변화" paragraphs={PRICE_HELP} /> : null}
+          <AsOfLine mix={mix} price={prices.length > 0 ? PRICE_HELP : undefined} />
         </div>
       </div>
       {marketRows.length === 0 ? (
@@ -166,7 +165,7 @@ function Detail({ line, series, row, period }: { line: Line; series: MarketSerie
       ) : null}
       {line.flags.length > 0 ? <p className="pmkt__flags">{line.flags.join(' · ')}</p> : null}
       {row.check.state === 'needsReview' ? <p className="pmkt__flags">{reviewReason(row)}</p> : null}
-      <MarketChart series={series} />
+      <MarketChart phone series={series} />
       <CardList label="52주">
         <CardRow title="52주 위치" detail={row.low52 === null || row.high52 === null ? undefined : `최저 ${plain(row.low52, 2)}${unit} · 최고 ${plain(row.high52, 2)}${unit}`} value={<RangeBar row={row} />} />
         {rate ? null : <CardRow title="52주 고점 대비" value={fromHigh(row.fromHigh52, row.high52Date)} />}

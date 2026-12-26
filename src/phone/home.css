@@ -466,6 +466,16 @@
   .phome__plan-state {
     font-weight: 700;
   }
+
+  /* What names the plan inside the app, under everything that is to be read or done. */
+  .phome__names {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .phome__names p {
+    margin: 0;
+  }
 }
 
 /* Words held back while the plan is read again: they keep their place, and a "?" among them keeps the focus. A read

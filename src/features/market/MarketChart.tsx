@@ -17,7 +17,7 @@ interface TooltipPoint {
   color: string
 }
 
-export function MarketChart({ series }: { series: MarketSeries }) {
+export function MarketChart({ series, phone }: { series: MarketSeries; /** The phone's line is ink, as its other charts draw theirs. */ phone?: boolean }) {
   const { chartTheme: theme } = useTheme()
   const narrow = useMediaQuery(NARROW_QUERY)
   const rate = isRateSeries(series)
@@ -32,7 +32,7 @@ export function MarketChart({ series }: { series: MarketSeries }) {
     const indices = chartIndices(dates.length, [levels], view)
     const range = zoom.read()
     const { min, max } = axisBounds([levels.subarray(view.from, view.to + 1)])
-    const color = theme.series[0]!
+    const color = phone ? theme.text : theme.series[0]!
     return {
       ...base,
       grid: { left: 8, right: 16, top: 16, bottom: 34, containLabel: true },
@@ -73,7 +73,7 @@ export function MarketChart({ series }: { series: MarketSeries }) {
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, dates, levels, rate, theme, zoom.version, zoom.settled])
+  }, [series, dates, levels, rate, theme, phone, zoom.version, zoom.settled])
 
   const table = useMemo<ChartTable>(() => ({ columns: ['날짜', rate ? '금리(%)' : `종가(${series.currency})`], rows: tableRows(dates, series.levels, rate) }), [dates, series.levels, series.currency, rate])
 

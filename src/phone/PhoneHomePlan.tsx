@@ -16,11 +16,11 @@ export const sellsOnlyOf = (plan: Plan): Plan['alternatives'][number] | undefine
 /** The one time in force every leg has, said once under the list instead of on each row. */
 export const sharedTif = (plan: Plan): string | null => (plan.legs.every((leg) => leg.timeInForce === plan.legs[0]?.timeInForce) ? (plan.legs[0]?.timeInForce ?? null) : null)
 
-export function LegRows({ plan, tifBelow }: { plan: Plan; tifBelow?: boolean }) {
+export function LegRows({ plan, tifInSheet }: { plan: Plan; tifInSheet?: boolean }) {
   return (
     <ul className="phome__legs" aria-label="주문 목록">
       {plan.legs.map((leg) => (
-        <LegRow key={leg.legNo} leg={leg} tif={tifBelow && sharedTif(plan) !== null ? null : leg.timeInForce} unfunded={!plan.funded && leg.side === 'BUY'} />
+        <LegRow key={leg.legNo} leg={leg} tif={tifInSheet && sharedTif(plan) !== null ? null : leg.timeInForce} unfunded={!plan.funded && leg.side === 'BUY'} />
       ))}
     </ul>
   )
@@ -151,6 +151,17 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
   const mayPlace = plan.state === 'PROPOSED' && !halted && !doubt
   const sellsOnly = sellsOnlyOf(plan)
   const onCard = plan.state === 'PROPOSED' || plan.state === 'EXECUTING'
+  // 「검토 대기」 only names a step inside the app, so it goes last. Any other state says what became of the plan.
+  const state = (
+    <div className="title-tip">
+      <p className="phome__plan-state" data-testid="plan-state">
+        {codeLabel(plan.state)}
+      </p>
+      {plan.state === 'EXECUTING' ? (
+        <HelpTip title={codeLabel(plan.state)} paragraphs={[`컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료되고, 체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다. 그동안 새 계획은 나오지 않습니다.`]} />
+      ) : null}
+    </div>
+  )
   // The button that had the focus is replaced by the next step, which takes it.
   const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
 
@@ -178,17 +189,7 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
           다시 읽는 중입니다. 읽기 전에는 내지 마세요.
         </p>
       ) : null}
-      <div className="title-tip">
-        <p className="phome__plan-state" data-testid="plan-state">
-          {codeLabel(plan.state)}
-        </p>
-        {plan.state === 'EXECUTING' ? (
-          <HelpTip title={codeLabel(plan.state)} paragraphs={[`컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료되고, 체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다. 그동안 새 계획은 나오지 않습니다.`]} />
-        ) : null}
-      </div>
-      <p className="acct-muted">
-        {VARIANT_LABEL[plan.variant] ?? plan.variant} · {codeLabel(plan.reason)} · 해시 {plan.planHashPrefix}
-      </p>
+      {plan.state === 'PROPOSED' ? null : state}
       <p className="acct-muted">
         {kst(plan.createdAt)}에 만들었습니다. 컷오프는 {kst(plan.cutoffAt)}입니다 (한국 시간).
       </p>
@@ -300,6 +301,13 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
           </button>
         )
       ) : null}
+
+      <footer className="phome__names">
+        {plan.state === 'PROPOSED' ? state : null}
+        <p className="acct-muted">
+          {VARIANT_LABEL[plan.variant] ?? plan.variant} · {codeLabel(plan.reason)} · 해시 {plan.planHashPrefix}
+        </p>
+      </footer>
     </div>
   )
 }

@@ -3,7 +3,7 @@
 .psub {
   grid-area: sub;
   display: flex;
-  margin: 0 calc(var(--gutter) + var(--safe-r)) 6px calc(var(--gutter) + var(--safe-l));
+  margin: 20px calc(var(--gutter) + var(--safe-r)) 6px calc(var(--gutter) + var(--safe-l));
   padding: 3px;
   border-radius: 25px;
   background: var(--fill, var(--well));
@@ -26,6 +26,11 @@
 .psub__btn[aria-pressed='true'] {
   background: var(--seg-on, var(--control));
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
+}
+
+/* Under the warning line the row already stands clear of the top. */
+.pwarn + .psub {
+  margin-top: 0;
 }
 
 /* A short, narrow phone has no height to spare (the forecast's input pane): the row is just its buttons. */

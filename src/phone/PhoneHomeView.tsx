@@ -7,16 +7,17 @@ import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { homeState } from '../features/account/HomeScreen'
-import { TIF_LABEL, bandLabel, codeLabel, haltedByText } from '../features/account/labels'
+import { bandLabel, codeLabel, haltedByText } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
-import { HaltCodes, RangeBar } from '../features/account/parts'
+import { RangeBar } from '../features/account/parts'
 import { ErrorBox, Loaded } from '../features/account/ui'
 import type { Resource } from '../features/account/useResource'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from './focus'
+import { deadlineText, roundWhole } from './homeText'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
-import { LegRows, PlanSheet, sharedTif, ShortNote } from './PhoneHomePlan'
+import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
 import { Sheet } from './Sheet'
 import './home.css'
 
@@ -55,6 +56,12 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const [planOpen, setPlanOpen] = useState(false)
   const [symbol, setSymbol] = useState<string | null>(null)
   const [totalOpen, setTotalOpen] = useState(false)
+  // The card says 「오늘」 and 「내일」, which a screen left open past midnight has to say again.
+  const [, setMinute] = useState(0)
+  useEffect(() => {
+    const clock = window.setInterval(() => setMinute((m) => m + 1), 60_000)
+    return () => window.clearInterval(clock)
+  }, [])
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
@@ -133,12 +140,12 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           <BigNumber
             label="평가액"
             hideLabel
-            value={usd(data.totalUsd)}
+            value={usd(roundWhole(data.totalUsd))}
             testId="home-total"
             note={
               <>
                 <button type="button" className="phome__krw" data-testid="home-total-open" aria-haspopup="dialog" onClick={() => setTotalOpen(true)}>
-                  {krw(data.totalKrw)}
+                  {krw(roundWhole(data.totalKrw))}
                   <span className="visually-hidden">, 환율과 현금 보기</span>
                   <span className="phome__chevron" aria-hidden="true" />
                 </button>
@@ -189,7 +196,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
                       ''
                     ) : (
                       <span className="phome__pct" data-out={p.band !== 'inside'}>
-                        {pctText(p.weightPct)}
+                        {/* One decimal here; whether it is outside is the gateway's, and the sheet has both decimals. */}
+                        {weightShort(p.weightPct)}
                         {p.band === 'inside' ? null : (
                           <span className="phome__band" data-band={p.band}>
                             {bandLabel(p.band)}
@@ -249,6 +257,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     </div>
   )
 }
+
+const weightShort = (value: number): string => (Number.isFinite(value) ? `${value.toFixed(1)}%` : pctText(value))
 
 const rangeText = (p: Position): string => (p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)')
 
@@ -339,6 +349,7 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
   // the card does not jump on every return.
   const mayPlace = orders !== null && orders.state === 'PROPOSED' && !status.halted && !doubt
+  const due = orders?.state === 'PROPOSED' ? `${deadlineText(orders.cutoffAt)}까지` : ''
   const inside =
     account !== null && !unread.account && account.positions.some((p) => p.band !== 'untracked') && account.positions.every((p) => p.band === 'inside' || p.band === 'untracked')
 
@@ -351,11 +362,11 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
       break
     case 'short':
       title = '달러 부족'
-      detail = orders ? `부족한 달러 ${usd(orders.dollars.shortUsd)}` : ''
+      detail = orders ? `부족한 달러 ${usd(orders.dollars.shortUsd)}${due ? ` · ${due}` : ''}` : ''
       break
     case 'plan':
       title = orders ? `주문 ${orders.legs.length}건` : '계획 있음'
-      detail = orders ? `${kst(orders.cutoffAt)}(한국 시간)까지` : ''
+      detail = due
       break
     case 'executing':
       title = '실행 중'
@@ -422,17 +433,22 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
           <p>
             정지한 쪽: {haltedByText(status.haltedBy)} · {kst(status.haltedAt)} (한국 시간)
           </p>
-          <HaltCodes codes={status.haltCodes} className="acct-codes" />
+          {status.haltCodes.length === 0 ? null : (
+            <p>
+              {status.haltCodes.map((code) => codeLabel(code)).join(' · ')}{' '}
+              <HelpTip title="정지 사유 코드" paragraphs={status.haltCodes.map((code) => `${code} — ${codeLabel(code)}`)} />
+            </p>
+          )}
           {orders ? <p>화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다.</p> : null}
         </div>
       ) : null}
       {orders ? (
         <div className="phome__orders">
-          <LegRows plan={orders} tifBelow={orders.state === 'PROPOSED'} />
+          <LegRows plan={orders} tifInSheet={orders.state === 'PROPOSED'} />
           {orders.funded || !mayPlace ? null : <ShortNote plan={orders} held={held} />}
           {orders.state === 'PROPOSED' ? (
             <p className="phome__nobot" data-testid="home-no-orders-note">
-              {sharedTif(orders) === null ? null : `${TIF_LABEL[sharedTif(orders)!] ?? sharedTif(orders)}. `}이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null} 마감(컷오프) {kst(orders.cutoffAt)} (한국 시간).
+              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null}
             </p>
           ) : null}
         </div>

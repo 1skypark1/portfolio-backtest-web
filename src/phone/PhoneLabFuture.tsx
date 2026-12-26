@@ -220,7 +220,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
       {/* Under the age, not the chart: a line that comes and goes with the age would move the buttons under a finger. */}
       {axis?.clippedFrom ? (
         <p className="note" data-testid="forecast-clipped">
-          그래프는 {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래(0원 포함)를 그리지 않습니다.
+          {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래(0원 포함)는 그리지 않습니다.
         </p>
       ) : null}
       {unused.length > 0 ? (

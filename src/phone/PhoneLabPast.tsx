@@ -39,6 +39,8 @@ type Open = 'conditions' | 'picker' | 'evidence' | null
 type ChartKind = 'growth' | 'drawdown'
 
 const MAX_AMOUNT = 1_000_000_000_000
+/** One element for every render: the chart would be drawn again for a new one. */
+const DASH_NOTE = <p className="plab__dashnote">점선: 대체·합성 구간</p>
 
 function PastScreen({ data, update }: LabScreenProps) {
   const { state } = useStore()
@@ -289,8 +291,7 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
         <span className="plab__chevron" aria-hidden="true" />
       </button>
       <div className="plab__chart" data-stale={dim} data-testid="display-charts">
-        <ResultChart result={result} money={money} kind={chart} phone />
-        {replaced > 0 ? <p className="plab__dashnote">점선: 대체·합성 구간</p> : null}
+        <ResultChart result={result} money={money} kind={chart} phone aside={replaced > 0 ? DASH_NOTE : null} />
       </div>
     </>
   )

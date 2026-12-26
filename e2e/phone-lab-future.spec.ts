@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import { newStay } from '../src/features/forecast/housingModel'
 import { documentText } from '../src/features/forecast/planDocument'
 import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
+import { recordCanvasText } from './canvas-text'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -102,6 +103,22 @@ test('leads with the earliest retirement age, two probabilities of one size, the
   await expect(page.getByTestId('fc-current-age')).toHaveCount(0)
   await page.getByRole('button', { name: '성공 확률 설명', exact: true }).click()
   await expect(page.locator('.tip__pop')).toContainText('5,000개')
+})
+
+test('holds the two chances, the chart, the age and the assumptions row on the first screen', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const bar = (await page.getByTestId('tab-lab').boundingBox())!
+  for (const part of [page.getByTestId('phone-age-up'), page.getByTestId('phone-row-assumptions')]) {
+    const box = (await part.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y)
+  }
+  // The chart starts right under the two chances and runs from gutter to gutter.
+  const chances = (await page.getByTestId('forecast-readout').locator('dl').boundingBox())!
+  const plot = (await page.getByTestId('forecast-chart').locator('canvas').boundingBox())!
+  expect(plot.y - (chances.y + chances.height)).toBeLessThanOrEqual(16)
+  expect(plot.x).toBe(16)
+  expect(plot.width).toBe(390 - 32)
 })
 
 test('keeps the result of the age chosen last after several presses in a row', async ({ page }) => {
@@ -468,26 +485,6 @@ test('says when a purchase cannot be paid for, and which month an older plan is 
   await expect(page.getByTestId('forecast')).toContainText('금액과 나이는 2026-01 말 기준입니다.')
   expect(await overflowOffenders(page)).toEqual([])
 })
-
-/** Where every amount of the last drawing of each canvas was put. */
-async function recordCanvasText(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const drawn = new WeakMap<HTMLCanvasElement, Map<string, number>>()
-    const of = (canvas: HTMLCanvasElement) => drawn.get(canvas) ?? drawn.set(canvas, new Map()).get(canvas)!
-    const proto = CanvasRenderingContext2D.prototype
-    const { fillText, clearRect } = proto
-    proto.fillText = function (text, x, y, maxWidth) {
-      const t = this.getTransform()
-      of(this.canvas).set(String(text), (t.d * y + t.f) / devicePixelRatio)
-      return maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth)
-    }
-    proto.clearRect = function (x, y, w, h) {
-      if (w >= this.canvas.width / devicePixelRatio && h >= this.canvas.height / devicePixelRatio) drawn.get(this.canvas)?.clear()
-      return clearRect.call(this, x, y, w, h)
-    }
-    Object.assign(window, { canvasText: (canvas: HTMLCanvasElement) => [...(drawn.get(canvas) ?? [])] })
-  })
-}
 
 test('writes no amounts over the chart of a short 320px phone, only its ends and the retirement age', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })

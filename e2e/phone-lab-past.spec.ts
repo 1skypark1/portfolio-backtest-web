@@ -4,6 +4,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { encodeShareHash } from '../src/state/config'
 import { defaultState } from '../src/state/defaults'
+import { recordCanvasText } from './canvas-text'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -70,6 +71,20 @@ test('leads with the final amount, the share of real ETF record and one chart, w
   expect((await canvas(page).boundingBox())!.y).toBeGreaterThan(share.y)
 })
 
+test('writes three years under the chart: the first, the middle and the last', async ({ page }) => {
+  await recordCanvasText(page)
+  await open(page)
+  const written = () =>
+    canvas(page).evaluate((el) => (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement).map(([text]) => text))
+  // The fixture's days run from 2000 to 2014.
+  await expect.poll(written).toEqual(['2000', '2007', '2014'])
+  const summary = (await page.getByTestId('display-charts').locator('summary').boundingBox())!
+  const note = (await page.locator('.plab__dashnote').boundingBox())!
+  // The disclosure and the dash note share one line.
+  expect(Math.abs(summary.y + summary.height / 2 - (note.y + note.height / 2))).toBeLessThanOrEqual(2)
+  expect((await canvas(page).boundingBox())!.width).toBe((await page.getByTestId('display-charts').boundingBox())!.width)
+})
+
 test('the two statistics switch the chart and the large figure', async ({ page }) => {
   await open(page)
   await expect(page.getByTestId('phone-stat-cagr')).toHaveAttribute('aria-pressed', 'true')
@@ -120,6 +135,38 @@ test('edits weights with the chart on screen, dims the last result while they do
   await page.keyboard.press('Escape')
   await expect(weights(page)).toHaveCount(0)
   await expect(row(page, 'weights')).toBeFocused()
+})
+
+test.describe('on a 390x844 phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the weights sheet puts the tab bar and the past/future row away and holds four assets under the chart', async ({ page }) => {
+    await open(page)
+    const bar = page.getByTestId('tab-lab')
+    const pastFuture = page.getByTestId('lab-switch')
+    await row(page, 'weights').click()
+    await expect(bar).toBeHidden()
+    await expect(pastFuture).toBeHidden()
+    const rows = weights(page).locator('.plab__weights li')
+    await expect(rows).toHaveCount(4)
+    for (const li of await rows.all()) await expect(li.getByTestId('weight-slider')).toBeInViewport({ ratio: 1 })
+    await chartAbovePanel(page)
+    // The slider's track starts half a handle inside its box, level with the ticker name.
+    const name = (await rows.first().locator('.plab__asset').boundingBox())!
+    const slider = (await rows.first().locator('.scale').boundingBox())!
+    expect(Math.abs(slider.x + 15 - name.x)).toBeLessThanOrEqual(1)
+
+    await page.keyboard.press('Escape')
+    await expect(bar).toBeVisible()
+    await expect(pastFuture).toBeVisible()
+    await expect(row(page, 'weights')).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await weights(page).getByRole('button', { name: '닫기' }).click()
+    await expect(bar).toBeVisible()
+    await expect(pastFuture).toBeVisible()
+    await expect(row(page, 'weights')).toBeFocused()
+  })
 })
 
 test('keeps the last result when only the portfolio being looked at fails and another still computes', async ({ page }) => {

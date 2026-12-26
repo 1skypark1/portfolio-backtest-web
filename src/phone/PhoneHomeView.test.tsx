@@ -70,13 +70,19 @@ describe('the phone home', () => {
     const html = home()
     expect(card(html)).toContain('할 일 없음')
     expect(card(html)).toContain('비중이 모두 범위 안입니다')
+    // The first screen says whole dollars and won; the sheet keeps what the gateway gave.
+    expect(html).toContain('>$1,234<')
     expect(html).toContain('$1,234.00')
     expect(html).not.toContain('phone-warning')
   })
 
   it('puts the orders on the card, with the deadline and that the app places none', () => {
-    const html = card(home({ plan: ready(plan) }))
-    for (const text of ['주문 1건', '매수', 'AAA', '지정가 </span>$10.00', '3주', '종가 지정가(CLS)', '이 앱은 주문을 내지 않습니다', '01/04 05:50']) expect(html).toContain(text)
+    const page = home({ plan: ready(plan) })
+    const html = card(page)
+    for (const text of ['주문 1건', '매수', 'AAA', '지정가 </span>$10.00', '3주', '이 앱은 주문을 내지 않습니다. ', '2000년 1월 4일 05:50까지']) expect(html.replaceAll('<span>', '')).toContain(text)
+    // The order type and the exact deadline in Korea are the sheet's.
+    expect(html).not.toContain('CLS')
+    for (const text of ['주문 방식: 종가 지정가(CLS)', '01/04 05:50', '(한국 시간)']) expect(page).toContain(text)
     expect(html).not.toContain('지금 내지 않음')
     expect(html, 'nothing is ticked off by the screen').not.toContain('묶임')
   })
@@ -97,7 +103,7 @@ describe('the phone home', () => {
 
   it('says a halt, who and when, and when the values were read', () => {
     const html = home({ status: { halted: true, haltedBy: 'owner-phone', haltedAt: '2000-01-03T15:00:00.000Z', haltCodes: ['OWNER_HALT'] } })
-    for (const text of ['data-state="halted"', '주문 정지됨', '정지한 쪽: 폰', 'OWNER_HALT', 'Mac에서만', '마지막으로 읽은 값 · 01/03 23:30']) expect(html).toContain(text)
+    for (const text of ['data-state="halted"', '주문 정지됨', '정지한 쪽: 폰', '폰이나 Mac에서 정지함', 'Mac에서만', '마지막으로 읽은 값 · 01/03 23:30']) expect(html).toContain(text)
   })
 
   it('says old values and when they were read', () => {
