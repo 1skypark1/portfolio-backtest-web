@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { MarketSeries } from '../../lib/market'
-import { periodCloses } from './periodCloses'
+import { summarizeMarketAsset, type MarketSeries } from '../../lib/market'
+import { periodChange, periodCloses, periodDays } from './periodCloses'
 
 // Weekday-ish closes around a year end, chosen by hand so that each period starts on a known close.
 const series: MarketSeries = {
@@ -25,5 +25,36 @@ describe('the closes a small graph of a period draws', () => {
     expect(periodCloses(series, '1D')).toEqual([])
     expect(periodCloses({ ...series, dates: series.dates.slice(1), levels: series.levels.slice(1) }, '1Y')).toEqual([])
     expect(periodCloses({ ...series, dates: [], levels: [] }, '1M')).toEqual([])
+  })
+})
+
+describe("the days of the phone chart's period", () => {
+  it('runs from the close the period is measured against, and holds everything for ALL or a period older than the data', () => {
+    expect(periodDays(series, '1M')).toEqual({ dates: series.dates.slice(2), levels: [3, 4, 5, 6] })
+    expect(periodDays(series, 'ALL').levels).toEqual(series.levels)
+    expect(periodDays(series, '1Y').levels).toEqual(series.levels)
+  })
+})
+
+describe("the change of the phone sheet's period", () => {
+  const change = (s: MarketSeries, period: 'ALL' | '1M') => periodChange(s, summarizeMarketAsset(s), period)
+  const from = (levels: number[], kind: MarketSeries['kind'] = 'price'): MarketSeries => ({ ...series, kind, dates: series.dates.slice(-levels.length), levels })
+
+  it("is the row's own number for a period, and for 전체 the change from the first close held", () => {
+    expect(change(series, '1M')).toBeCloseTo(1, 8) // 6 / 3 - 1
+    expect(change(series, 'ALL')).toBeCloseTo(5, 8) // 6 / 1 - 1
+  })
+
+  it('is nothing for a price whose first close is 0 or less', () => {
+    expect(change(from([0, 5, 6]), 'ALL')).toBeNull()
+    expect(change(from([-1, 6]), 'ALL')).toBeNull()
+  })
+
+  it('is in bp for a rate, from any first level', () => {
+    expect(change(from([0, 4.5], 'rate'), 'ALL')).toBe(450)
+  })
+
+  it('is nothing for a single close', () => {
+    expect(change(from([6]), 'ALL')).toBeNull()
   })
 })

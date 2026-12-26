@@ -171,7 +171,7 @@ for (const width of [320, 390]) {
     await page.goto('/#/market')
     await ready(page)
     await page.getByTestId('phone-market-row-KOSPI').getByRole('button').click()
-    await expect(page.getByTestId('market-detail-chart').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('market-trend')).toBeVisible({ timeout: 20_000 })
     expect(await overflowOffenders(page)).toEqual([])
   })
 }

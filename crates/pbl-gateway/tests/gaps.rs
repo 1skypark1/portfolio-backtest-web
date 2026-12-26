@@ -950,6 +950,206 @@ async fn p13_after_the_sells_only_is_skipped_a_sell_is_compared_with_nothing() {
     );
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// #193: which orders make a leg `different` on the screen (section 8.5 P11). The plan's own binding does not change.
+
+/// The `match` of the one leg of the plan the screen shows.
+fn only_match(h: &Harness) -> String {
+    let shown = current(h);
+    let legs = leg_matches(&shown);
+    assert_eq!(legs.len(), 1, "{shown}");
+    legs[0].1.clone()
+}
+
+/// The owner orders `qty` shares of the leg instead of what the plan says.
+fn place_qty(h: &Harness, leg: &pbl_account::plan::Leg, qty: u64) -> String {
+    let mut other = leg.clone();
+    other.qty = qty;
+    place(h, &other)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_of_another_quantity_that_ended_without_a_fill_leaves_the_leg_to_place() {
+    for status in ["CANCELED", "REJECTED"] {
+        let h = one_leg_world().await;
+        let plan = the_open_plan(&h);
+        let leg = &plan.legs[0];
+        h.advance(60_000);
+        let id = place_qty(&h, leg, leg.qty * 10);
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(only_match(&h), "different", "{status}: the order is live");
+
+        h.ctl.close_order(&id);
+        h.ctl.edit_order(&id, |o| o.status = status.into());
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(
+            order_state(&h, &id),
+            pbl_account::order::OrderState::ClosedUnfilled
+        );
+        assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+        assert_eq!(only_match(&h), "none", "{status}: nothing was bought");
+
+        // placed again as the plan says, it binds
+        place(&h, leg);
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(only_match(&h), "matched", "{status}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_of_another_quantity_that_filled_in_part_or_in_full_stays_different() {
+    for filled in [1, 2] {
+        let h = one_leg_world().await;
+        let plan = the_open_plan(&h);
+        let leg = &plan.legs[0];
+        assert!(leg.qty > 2, "{}", leg.qty);
+        h.advance(60_000);
+        let id = place_qty(&h, leg, 2);
+        sc::f08_fill_and_close(&h.ctl, &id, filled, &leg.limit_price_usd.to_string());
+        h.advance(60_000);
+        let r = h.check(CheckKind::Probe).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+        assert!(order_state(&h, &id).is_terminal());
+        assert_eq!(only_match(&h), "different", "{filled} of 2 filled");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_from_before_the_plan_is_not_compared_with_it() {
+    let h = one_leg_world().await;
+    let morning = the_open_plan(&h);
+    let leg = &morning.legs[0];
+    // one share instead of the plan's many, filled: the next regular check plans the rest
+    h.advance(60_000);
+    let id = place_qty(&h, leg, 1);
+    h.ctl.fill_order(&id, 1, &leg.limit_price_usd.to_string());
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.proposed.len(), 1, "{:?}", r);
+    assert_eq!(state_of(&h, &morning.plan_id), PlanState::Superseded);
+    let later = the_open_plan(&h);
+    assert_ne!(later.legs[0].qty, 1);
+    assert_eq!(only_match(&h), "none", "the order was the morning plan's");
+
+    // an order of another quantity placed for the new plan still is
+    h.advance(60_000);
+    place_qty(&h, &later.legs[0], 1);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(only_match(&h), "different");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_seen_late_is_judged_by_when_it_was_placed() {
+    // (milliseconds from the plan's `createdAt`, what the screen says)
+    for (placed, want) in [(-1, "none"), (0, "different")] {
+        let h = one_leg_world().await;
+        let plan = the_open_plan(&h);
+        let leg = &plan.legs[0];
+        h.advance(60_000);
+        let id = place_qty(&h, leg, 1);
+        h.ctl
+            .edit_order(&id, |o| o.ordered_at_ms = plan.created_at.0 + placed);
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+        assert_eq!(only_match(&h), want, "{placed} ms");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_bound_to_an_earlier_plan_is_not_compared_with_the_next_one() {
+    let h = one_leg_world().await;
+    let morning = the_open_plan(&h);
+    let leg = &morning.legs[0];
+    h.advance(60_000);
+    let id = place(&h, leg);
+    h.ctl
+        .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(state_of(&h, &morning.plan_id), PlanState::Done);
+    // more dollars the same day: both halves are bought, in other quantities
+    h.ctl.set_usd_buying_power("40000");
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.proposed.len(), 1, "{:?}", r);
+    let later = the_open_plan(&h);
+    let again = later.legs.iter().find(|l| l.symbol == leg.symbol).unwrap();
+    assert_ne!(again.qty, leg.qty);
+    let shown = current(&h);
+    assert_eq!(shown["planId"], later.plan_id.as_str());
+    assert!(
+        leg_matches(&shown).iter().all(|(_, m)| m == "none"),
+        "{shown}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_accepted_as_gone_is_judged_by_the_fill_the_lists_last_showed() {
+    for (filled, want) in [(0, "none"), (1, "different")] {
+        let h = one_leg_world().await;
+        let plan = the_open_plan(&h);
+        let leg = &plan.legs[0];
+        h.advance(60_000);
+        let id = place_qty(&h, leg, 3);
+        if filled > 0 {
+            h.ctl
+                .fill_order(&id, filled, &leg.limit_price_usd.to_string());
+        }
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(only_match(&h), "different", "{filled} filled, live");
+        h.ctl.remove_order(&id);
+        h.advance(10 * 60_000);
+        h.check(CheckKind::Probe).await;
+        ack(&h, &id).await.unwrap();
+        assert_eq!(order_state(&h, &id), pbl_account::order::OrderState::Absent);
+        assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+        assert_eq!(only_match(&h), want, "{filled} filled, gone");
+        // read again from the ledger
+        let h = h.restart();
+        assert_eq!(only_match(&h), want, "{filled} filled, after a restart");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_a_sell_of_the_unfunded_full_is_compared_the_same_way() {
+    let (h, full, sells) = short_world().await;
+    let leg = &sells.legs[0];
+    let sell_match = |h: &Harness| {
+        let shown = current(h);
+        assert_eq!(shown["planId"], full.plan_id.as_str());
+        let legs = leg_matches(&shown);
+        legs.into_iter().find(|(s, _)| s == "SELL").unwrap().1
+    };
+    h.advance(60_000);
+    let id = place_qty(&h, leg, leg.qty - 1);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(sell_match(&h), "different");
+    h.ctl.close_order(&id);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(sell_match(&h), "none");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_only_an_open_plan_is_an_alternative() {
+    let (h, full, sells) = short_world().await;
+    assert_eq!(
+        current(&h)["alternatives"],
+        serde_json::json!([{"variant": "sellsOnly", "planId": sells.plan_id, "funded": true}])
+    );
+    h.gw.skip_plan(&sells.plan_id).unwrap();
+    let shown = current(&h);
+    assert_eq!(shown["planId"], full.plan_id.as_str());
+    assert_eq!(shown["alternatives"], serde_json::json!([]));
+}
+
 /// A contribution (`buysOnly`, P4) is trimmed into P6 (P7), so it is always funded and stays a binding candidate: owner step M
 /// (two manual contribution plans) is not changed by #30. 10 SPY and 12 QQQ at 50/50 are inside the band; $3000 of cash.
 #[tokio::test(flavor = "multi_thread")]

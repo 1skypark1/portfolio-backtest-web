@@ -56,6 +56,10 @@ def merge_etf_tail(cached: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFram
     vanished = old.index[(old.index >= fresh.index.min()) & ~old.index.isin(fresh.index)]
     if len(vanished):
         reasons.append(f"재수신 구간에서 사라진 날 {len(vanished)}일 (첫날 {vanished[0]})")
+    # A stored hole that the source has since filled. On a flat day no return beside it changes, so nothing else would tell.
+    appeared = fresh.index[(fresh.index <= last) & ~fresh.index.isin(old.index)]
+    if len(appeared):
+        reasons.append(f"저장본에 없던 날이 채워짐 {len(appeared)}일 (첫날 {appeared[0]})")
     close_gap = (fresh.loc[overlap, "close"] / old.loc[overlap, "close"] - 1).abs()
     if (close_gap > CLOSE_TOLERANCE).any():
         reasons.append(f"close 변경 {int((close_gap > CLOSE_TOLERANCE).sum())}일 (첫날 {close_gap[close_gap > CLOSE_TOLERANCE].index[0]}), 분할 또는 정정")

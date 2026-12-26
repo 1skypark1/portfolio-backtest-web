@@ -201,6 +201,11 @@ describe('summarizeMarketAsset: windows, 고점 대비, 올해 최대 낙폭, �
     expect(r.high52Date).toBe('2024-09-02')
   })
 
+  it('breaks a tie of the 52주 저점 to the latest date', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2024-01-02', '2024-06-03', '2024-09-02', '2025-03-04'], levels: [200, 50, 50, 150] }))
+    expect(r.low52Date).toBe('2024-09-02')
+  })
+
   it('anchors every new column on the asset’s own 기준일 when two assets end on different days', () => {
     const dates = ['2024-01-02', '2024-06-03', '2025-03-03', '2025-03-04']
     const a = summarizeMarketAsset(series({ id: 'A', dates, levels: [100, 200, 150, 120] })) // 기준일 03-04, 1W base 02-25 → the 2024-06-03 close

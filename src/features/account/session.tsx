@@ -37,7 +37,11 @@ export function useSession(): SessionValue {
  * Reads the status when it mounts and whenever `refreshOn` changes, so a screen opens on the current state. With `keep`,
  * a failed read on a change keeps the open session (the phone's home; the other screens show the error).
  */
-export function useAccountSession(refreshOn: string, adapter: Gateway = httpGateway, keep = false): { phase: Phase; check(): void; value: SessionValue | null } {
+export function useAccountSession(
+  refreshOn: string,
+  adapter: Gateway = httpGateway,
+  keep = false,
+): { phase: Phase; check(): void; value: SessionValue | null; reread(): Promise<void>; reading: boolean } {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
   const [session, setSession] = useState<GatewaySession | null>(null)
 
@@ -91,5 +95,8 @@ export function useAccountSession(refreshOn: string, adapter: Gateway = httpGate
     if (session) void session.restart()
   }, [session])
 
-  return { phase, check, value }
+  // In any phase, and without the splash of a check: what is on screen stays until the answer.
+  const reread = useCallback(() => load({ keep: true }), [load])
+
+  return { phase, check, value, reread, reading }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, dateFromDayNumber, dayNumberOf, daysFromCivil, lowerBound, subtractMonths, upperBound } from './dates'
+import { dayText, addDays, dateFromDayNumber, dayNumberOf, daysFromCivil, lowerBound, subtractMonths, upperBound } from './dates'
 
 describe('day numbers', () => {
   it('counts days since 1970-01-01 without a Date', () => {
@@ -57,5 +57,12 @@ describe('moving a date by days and months', () => {
     expect(subtractMonths('2025-05-31', 3)).toBe('2025-02-28')
     expect(subtractMonths('2024-02-29', 12)).toBe('2023-02-28')
     expect(subtractMonths('2025-12-31', 1)).toBe('2025-11-30')
+  })
+})
+
+describe('dayText', () => {
+  it('writes a day as the month and day, with the year when asked', () => {
+    expect(dayText('2026-06-01', false)).toBe('6월 1일')
+    expect(dayText('2025-11-28', true)).toBe('2025년 11월 28일')
   })
 })

@@ -1,13 +1,17 @@
-/* The phone's market screen (#160). Every rule is for the phone, under `.app[data-phone='true']` (the
-   width AppShell measured); `:where` adds no weight to a selector. */
+/* The phone's market screen (#160, #185), on top of kit.css. Every rule is for the phone, under `.app[data-phone='true']`
+   (the width AppShell measured); `:where` adds no weight to a selector. */
 
 :where(.app[data-phone='true']) {
-  .pmkt__bar,
+  /* The frame's one gap between cards; a section head adds the rest (.psec). */
+  .pmkt .acct__in {
+    gap: var(--gap);
+  }
+
   .pmkt__group,
   .pmkt__detail {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
+    gap: var(--gap);
     min-width: 0;
   }
 
@@ -21,7 +25,7 @@
     border: 0;
     background: none;
     color: var(--status-warning);
-    font-size: var(--text-xs);
+    font-size: var(--t-cap);
     font-weight: 600;
     min-height: 28px;
     word-break: keep-all;
@@ -29,167 +33,127 @@
 
   /* One block of two lines, not two blocks. */
   .pmkt .data-update + .mkt__stale {
-    margin-top: -10px;
-  }
-
-  .pmkt .acct-h1 {
-    margin-top: 12px;
-    padding-inline: 4px;
-  }
-
-  .pmkt__bar {
-    margin-block: 8px 2px;
-  }
-
-  /* The periods: a segmented capsule. */
-  .pmkt .chips {
-    display: flex;
-    width: 100%;
-    flex-wrap: wrap;
-    gap: 0;
-    padding: 3px;
-    border-radius: 25px;
-    background: var(--fill);
-  }
-
-  .pmkt .chip {
-    flex: 1 0 auto;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 2px;
-    border: 0;
-    border-radius: 22px;
-    background: none;
-    color: var(--ink);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .pmkt .chip[aria-checked='true'] {
-    background: var(--seg-on);
-    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
+    margin-top: -8px;
   }
 
   .pmkt__asof {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 24px;
-    font-size: var(--text-xs);
+    padding: 0 4px;
+    font-size: var(--t-cap);
     color: var(--ink-2);
   }
 
   .pmkt__asof .sum__asof {
     display: flex;
+    align-items: center;
     gap: 6px;
     margin: 0;
     font-size: inherit;
   }
 
-  .pmkt__head {
-    display: flex;
+  .pmkt .psec {
     align-items: center;
-    gap: 8px;
-    padding: 12px 6px 0;
+    justify-content: flex-start;
   }
 
-  .pmkt__head .mkt__section-title {
-    margin: 0;
-    font-size: var(--text-lg);
-    font-weight: 700;
-    letter-spacing: -0.02em;
+  /* The price and the change go under the name when one line cannot hold them: nothing is squeezed or cut. */
+  .pmkt__row {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 
-  .pmkt .plist__row {
-    min-height: 56px;
+  button.pmkt__row {
+    cursor: pointer;
   }
 
-  .pmkt .plist__title {
-    white-space: nowrap;
+  button.pmkt__row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .pmkt__name {
+    display: grid;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+  }
+
+  .pmkt__title {
     font-weight: 600;
   }
 
-  .pmkt__group .plist__value,
-  .pmkt__value {
-    flex: none;
-  }
-
-  .pmkt__value {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  /* The line gives way first when the names need the room. */
-  .pmkt__spark {
-    flex: 0 1 90px;
-    min-width: 32px;
-    color: var(--ink-2);
-    height: 24px;
-  }
-
-  .pmkt__spark .mkt__spark {
-    width: 100%;
-    height: 100%;
-    margin: 0;
-  }
-
-  .pmkt__change {
-    min-width: 76px;
-    font-size: 1.125rem;
-    text-align: right;
-    font-weight: 650;
-    white-space: nowrap;
-  }
-
-  .pmkt__none {
-    color: var(--ink-2);
-  }
-
-  .pmkt__marks {
-    margin: 0;
-  }
-
+  .pmkt__cap,
   .pmkt__note {
-    font-size: var(--text-sm);
+    margin: 0;
+    font-size: var(--t-cap);
     color: var(--ink-2);
   }
 
   .pmkt__flags {
     margin: 0;
     color: var(--status-warning);
-    font-size: var(--text-sm);
+    font-size: var(--t-cap);
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  .pmkt__row > .pmkt__end {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px var(--gap);
+    max-width: 100%;
+    margin-left: auto;
+  }
+
+  .pmkt__price {
+    font-size: var(--t-sub);
+    white-space: nowrap;
+  }
+
+  .pmkt .ppill {
+    white-space: nowrap;
+  }
+
+  .pmkt__detail {
+    margin-bottom: var(--gap);
+  }
+
+  .pmkt__detail .pbig__value small {
+    margin-left: 3px;
+    font-size: var(--t-head);
+    letter-spacing: 0;
+  }
+
+  .pmkt__delta {
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .pmkt__fact {
     margin: 0;
     color: var(--ink-2);
-    font-size: var(--text-sm);
+    font-size: var(--t-sub);
   }
 
-  /* The sheet is already a surface: the chart's own plate goes flat, and its controls are finger-sized. */
-  .pmkt__detail {
-    gap: var(--space-3);
-    margin-bottom: var(--space-3);
+  .pmkt__factrow {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    min-height: 48px;
   }
 
-  .pmkt__detail .chart-frame {
-    padding: 0;
-    border: 0;
-    box-shadow: none;
-    background: none;
+  .pmkt__label {
+    font-size: var(--t-sub);
+    color: var(--ink-2);
   }
 
-  .pmkt__detail .chart-frame button:not(.tip__btn) {
-    min-width: 44px;
-    min-height: 44px;
+  /* A number and a date each stay whole. */
+  .pmkt__factrow > .pmkt__number {
+    flex: 0 1 auto;
+    margin-left: auto;
   }
 
-  .pmkt__detail .mkt__range {
-    width: 120px;
+  .pmkt__number span {
+    white-space: nowrap;
   }
 }
