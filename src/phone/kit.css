@@ -237,26 +237,4 @@
     font-size: var(--t-body);
     font-weight: 600;
   }
-
-  .pbtn:disabled,
-  .pstep > button[aria-disabled='true'] {
-    opacity: 0.4;
-  }
-}
-
-:where(.app[data-phone='true']) {
-  /* A delete before its question: red words on a wash. The full red is for the answer that deletes. */
-  .pbtn.pbtn--wash {
-    background: var(--danger-wash);
-    color: var(--danger);
-  }
-}
-
-/* "서버 데이터가 N일 전 것입니다" is a tinted card, on every tab alike. */
-.app[data-phone='true'] [data-testid='stale-data-warning'] {
-  margin: 0;
-  padding: 10px var(--pad);
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--warning-wash);
 }

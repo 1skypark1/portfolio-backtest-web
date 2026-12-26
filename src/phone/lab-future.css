@@ -48,9 +48,9 @@
 }
 
 /* What is dimmed is the old figures, not the line that says they are old. */
-.pfut__earliest[data-stale="true"] dl,
+.pfut__earliest[data-stale="true"] dd,
 .pfut__chances[data-stale="true"] > *,
-.pfut__plot[data-stale="true"] > .pfut__chart {
+.pfut__plot[data-stale="true"] :is(.pfut__chart, .pfut__at > b, .pfut__unit, .pfut__rows) {
   opacity: 0.55;
 }
 
@@ -70,7 +70,6 @@
 }
 
 .pfut__cap,
-.pfut__key,
 .pfut__scroll [data-testid="forecast-clipped"] {
   font-size: var(--t-cap);
   color: var(--ink-2);
@@ -98,22 +97,13 @@
   color: var(--ink-2);
 }
 
-/* The answers of a pair are one size: neither is the answer on its own. */
-.pfut__earliest {
-  container-type: inline-size;
+/* The first card's answers and their captions are one line each, whatever they say: nothing under the card moves. */
+.pfut__earliest :is(dt, dd) {
+  white-space: nowrap;
 }
 
-/* A narrow card for its text (320px, or large text) writes the ages smaller, so that the longest still takes two lines. */
-@container (max-width: 17em) {
-  .pfut__earliest .pfut__two dd {
-    font-size: var(--t-head);
-  }
-}
-
-/* The first card keeps two lines for an answer: "90% 이상인 나이 없음" moves nothing when it arrives. */
 .pfut__earliest .pfut__two dd {
-  min-height: 2lh;
-  align-content: end;
+  height: 1lh;
 }
 
 .pfut__two dd,
@@ -136,9 +126,20 @@
 }
 
 .pfut__agerow p {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  position: relative;
+}
+
+/* Beside the name, in the gap before the buttons: it takes no room of the row. */
+.pfut__agerow p > .pfut__spinner {
+  position: absolute;
+  top: calc(50% - 0.375em);
+  left: calc(100% + var(--space-1));
+  width: 0.75em;
+  height: 0.75em;
+}
+
+.pfut__agerow .pstep > b {
+  min-width: 2.75em;
 }
 
 .pfut__agerow p b {
@@ -151,60 +152,94 @@
 
 .pfut__agerow .pstep > button[aria-disabled="true"] {
   cursor: default;
+  opacity: 0.4;
 }
 
 .pfut__plot {
   gap: var(--space-2);
 }
 
-/* What the lines are, the line about old figures and the reading of an age share one place over the plot. */
-.pfut__over,
+/* The values of one age over the plot, and the plot's legend: always four lines, so no age moves the plot. */
 .pfut__reading {
+  container-type: inline-size;
   display: grid;
+  gap: var(--space-1);
+  min-width: 0;
   font-size: var(--t-cap);
 }
 
-.pfut__over > *,
-.pfut__reading > * {
+.pfut__when {
+  display: inline-grid;
+}
+
+.pfut__when > span {
   grid-area: 1 / 1;
-  /* What is shorter than the reading stands by the plot. */
-  align-self: end;
-  min-width: 0;
 }
 
-.pfut__old {
-  min-height: 1lh;
-  color: var(--ink-2);
+.pfut__when > [data-shown="false"] {
+  visibility: hidden;
 }
 
-/* One row each: the name, its value at the end. */
 .pfut__rows {
+  display: grid;
   margin: 0;
 }
 
-.pfut__rows b {
-  display: block;
-}
-
+/* One row each: its mark and name, the amount at the end. */
 .pfut__rows div {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
-  column-gap: var(--space-2);
+  gap: var(--space-2);
 }
 
 .pfut__rows dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
 .pfut__rows dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.pfut__over [data-shown="false"],
-.pfut__scroll [data-testid="forecast-searching"][data-shown="false"] {
-  visibility: hidden;
+/* The marks the chart draws with: the middle line, the 25–75 % band, the dotted lower 5 %. */
+.pfut__mark {
+  flex: none;
+  width: 1.25em;
+}
+
+.pfut__mark--line {
+  border-top: 2.5px solid var(--accent);
+}
+
+.pfut__mark--band {
+  height: 0.75em;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.pfut__mark--dot {
+  border-top: 2px dotted var(--ink-3);
+}
+
+/* Large text: each amount under its name, the same for every age. */
+@container (max-width: 15em) {
+  .pfut__rows div {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .pfut__rows dd {
+    padding-left: calc(1.25em + var(--space-2));
+  }
+
+  .pfut__rows dd > span {
+    display: block;
+  }
 }
 
 .pfut__chart {
@@ -355,6 +390,16 @@
 
 .pfut__save p {
   margin: 0;
+}
+
+.pfut__save .pbtn:disabled {
+  opacity: 0.4;
+}
+
+/* A delete before its question: red words on a wash. The full red is for the answer that deletes. */
+.pfut__save .pbtn.pbtn--wash {
+  background: var(--danger-wash);
+  color: var(--danger);
 }
 
 .pfut__limits ul {

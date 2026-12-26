@@ -15,13 +15,13 @@ import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP,
 import { fieldKey, failureKey, portfolioSummary, type AssetDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { SaveBar } from '../features/forecast/SaveBar'
 import { saveStatus, noteText, showsUnsavedLine, unreadText, UNSAVED_TEXT } from '../features/forecast/saveText'
-import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, plainError, probabilityText, searchedText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
+import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, plainError, probabilityText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
 import { SEARCH_HELP } from '../features/forecast/RetirementPanel'
 import { compactAmount } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
-import { type NoPlan, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, stayWords, steppedAge, taxWords, unusedFlows } from './PhoneLabFuture.model'
+import { type NoPlan, answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, stayWords, steppedAge, taxWords, unusedFlows } from './PhoneLabFuture.model'
 import { Sheet } from '../components/Sheet'
 import './lab-future.css'
 
@@ -132,6 +132,7 @@ function NoPlanYet({ none, tone, status, onLogin, onRecheck }: { none: NoPlan; t
   return (
     <StateCard
       tone={tone}
+      busy={none.busy}
       testId="phone-no-plan"
       action={
         none.action === 'login' ? (
@@ -175,30 +176,40 @@ function WithHelp({ text, title, paragraphs }: { text: string; title: string; pa
 }
 
 /**
- * The two answers to "when": the earliest retirement age as entered and with 2%p less return. It stands above the age's
- * buttons from the start and keeps the room of its longest answer, so that nothing under a finger moves.
+ * The two answers to "when": the earliest retirement age as entered and with 2%p less return. Each is one short line in the
+ * same size whatever it says, so that nothing under the card moves. An answer of the conditions before the last change is
+ * dimmed and its caption says so.
  */
 function Earliest({ search, stale, none, threshold }: { search: PlanViewProps['search']; stale: boolean; none: boolean; threshold: number }) {
   const { last } = search
-  // A plan that cannot be computed is not being searched.
-  const age = (which: 'main' | 'lowered'): string => (none ? '—' : search.error && which === 'lowered' ? '—' : searchedText(search, which))
   const percent = last?.main.thresholdPct ?? threshold
+  const old = !none && last !== null && !search.error && (stale || search.stale)
+  const answer = (which: 'main' | 'lowered', name: string, testId: string) => {
+    // A plan that cannot be computed is not being searched.
+    const { short, full } = none ? { short: '계산 못 함', full: '계산할 수 없습니다' } : answerWords(search, which)
+    return (
+      <div>
+        <dt>{name}</dt>
+        <dd>
+          <span data-testid={testId} aria-hidden={full !== short || undefined}>
+            {short}
+          </span>
+          {full !== short ? <span className="visually-hidden">{full}</span> : null}
+        </dd>
+      </div>
+    )
+  }
   return (
-    <section className="pcard pfut__earliest" data-testid="forecast-answer" data-stale={stale || search.stale} aria-label="은퇴 가능 시점" aria-live="polite">
-      <WithHelp text={`은퇴 가능 시점 · 성공 확률 ${percent}% 기준`} title="은퇴 가능 시점" paragraphs={[`성공 확률이 ${percent}% 이상인 가장 이른 은퇴 나이입니다.`, ...SEARCH_HELP]} />
+    <section className="pcard pfut__earliest" data-testid="forecast-answer" data-stale={old} aria-label="은퇴 가능 시점" aria-live="polite">
+      <WithHelp
+        text={`은퇴 가능 시점 · 성공 확률 ${percent}% 기준`}
+        title="은퇴 가능 시점"
+        paragraphs={[`성공 확률이 ${percent}% 이상인 가장 이른 은퇴 나이입니다.`, '「없음」은 끝 나이 전의 어느 나이로도 이 기준에 닿지 않는다는 뜻입니다.', ...SEARCH_HELP]}
+      />
       <dl className="pfut__two">
-        <div>
-          <dt>기본 가정</dt>
-          <dd data-testid="forecast-earliest">{age('main')}</dd>
-        </div>
-        <div>
-          <dt>수익률 −2%p</dt>
-          <dd data-testid="forecast-earliest-lowered">{age('lowered')}</dd>
-        </div>
+        {answer('main', old ? '기본 가정 · 이전 조건' : '기본 가정', 'forecast-earliest')}
+        {answer('lowered', old ? '−2%p · 이전 조건' : '수익률 −2%p', 'forecast-earliest-lowered')}
       </dl>
-      <p className="pfut__cap" data-testid="forecast-searching" data-shown={!none && search.stale && !search.error}>
-        은퇴 시점은 이전 조건의 답입니다.
-      </p>
     </section>
   )
 }
@@ -224,8 +235,8 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   // That the plan was loaded is what "저장됨" already says.
   const note = saved.note?.kind === 'updated' || saved.note?.kind === 'reappeared' ? noteText(saved.note) : null
   const unread = unreadText(saved.unread)
-  // Figures that are still up for conditions that have changed say so. The search for the ages has a line of its own.
-  const old = view.stale ? '이전 조건의 결과입니다.' : ''
+  // Figures that are still up for conditions that have changed say so.
+  const old = view.stale ? '이전 조건' : ''
 
   return (
     <>
@@ -255,7 +266,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
               </div>
             </dl>
             {/* What changes the meaning of the odds is said beside them; the whole of it is in the warnings below. */}
-            {unread ? <Warning testId="phone-unread-short">못 읽은 칸이 있어 기본값으로 계산했습니다.</Warning> : null}
+            {unread ? <Warning testId="phone-unread-short">저장본에 못 읽은 칸이 있습니다.</Warning> : null}
             {fixed ? <Warning testId="phone-fixed-short">고정 수익률 자산이 있어 위험이 작게 보입니다.</Warning> : null}
             {nothingToLower(last.plan.assets) ? <p className="pfut__cap">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
             {last.plan.housing && buysHome(last.plan.housing) ? (
@@ -375,7 +386,7 @@ function RetirementAge({ form, computing, onChange }: { form: ForecastForm; comp
     <div className="pfut__agerow" role="group" aria-label="은퇴 나이" data-testid="phone-age">
       <p>
         <b>내 은퇴 나이</b>
-        {/* Its room is always held, so that nothing moves while the result is on its way. */}
+        {/* It takes no room of its own, so that the name and the buttons keep one row on a narrow phone. */}
         <span className="pfut__spinner" data-shown={computing}>
           <span className="visually-hidden">{computing ? '계산하는 중' : ''}</span>
         </span>

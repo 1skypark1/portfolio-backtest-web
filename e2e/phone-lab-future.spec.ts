@@ -2,7 +2,7 @@
 // retirement age, with the assumptions, the save area and the limits in sheets. Runs on the synthetic fixture with a
 // stand-in for the gateway's life plan; every amount here is made up.
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { newStay } from '../src/features/forecast/housingModel'
 import { documentText } from '../src/features/forecast/planDocument'
 import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
@@ -82,8 +82,8 @@ async function open(page: Page): Promise<void> {
 test('leads with the earliest retirement age, two probabilities of one size, the chart and the age', async ({ page }) => {
   await gateway(page)
   await open(page)
-  await expect(page.getByTestId('forecast-earliest')).toContainText(/세부터|바로 가능|없음/)
-  await expect(page.getByTestId('forecast-earliest-lowered')).toContainText(/세부터|바로 가능|없음/)
+  await expect(page.getByTestId('forecast-earliest')).toContainText(/세부터|지금 가능|없음/)
+  await expect(page.getByTestId('forecast-earliest-lowered')).toContainText(/세부터|지금 가능|없음/)
   // The three ages are told apart by their names alone.
   await expect(page.getByTestId('forecast-answer').locator('dt')).toHaveText(['기본 가정', '수익률 −2%p'])
   await expect(page.getByTestId('phone-age')).toContainText('내 은퇴 나이')
@@ -504,7 +504,7 @@ test('writes amounts beside the chart of a short 320px phone, its ends and the r
   expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '은퇴']))
   // The lines are named over the plot, not on it, where the names would meet.
   expect(await written()).not.toContain('중앙값')
-  await expect(page.getByTestId('forecast')).toContainText('진한 선 중앙값 · 띠 25–75% · 점선 하위 5%')
+  await expect(page.getByTestId('forecast-reading').locator('dt')).toHaveText(['중앙값', '25–75%', '하위 5%'])
   // Short units in a column of their own, three or four of them.
   const amounts = (await written()).filter((text) => /^(0|[\d,.]+[만억조])$/.test(text))
   expect(amounts.length).toBeGreaterThanOrEqual(3)
@@ -587,42 +587,33 @@ test('says in words that the figures are of earlier conditions, in a place it al
   await open(page)
   const line = page.getByTestId('phone-stale')
   await expect(line).toHaveText('')
-  const before = (await line.boundingBox())!.height
+  const block = page.getByTestId('forecast-reading')
+  const before = (await block.boundingBox())!
   await row(page, 'assumptions').click()
   await page.getByTestId('phone-expense-amount').fill('')
   await page.getByTestId('phone-expense-amount').blur()
   await page.keyboard.press('Escape')
-  await expect(page.getByTestId('phone-stale')).toContainText('이전 조건')
+  await expect(line).toHaveText('이전 조건')
   // The figures are dimmed, the line that says why is not.
-  expect(await line.evaluate((el) => {
+  expect(await dimmed(line)).toBe(1)
+  expect(await dimmed(block.locator('dd').first())).toBeCloseTo(0.55, 2)
+  // It stands in the line of the age, so saying it moves nothing.
+  expect((await block.boundingBox())!.height).toBe(before.height)
+})
+
+/** The product of the opacities an element is drawn with. */
+const dimmed = (locator: Locator) =>
+  locator.evaluate((el) => {
     let product = 1
     for (let node: Element | null = el; node; node = node.parentElement) product *= Number(getComputedStyle(node).opacity)
     return product
-  })).toBe(1)
-  // The line holds its place empty, so filling it moves nothing.
-  expect((await line.boundingBox())!.height).toBeCloseTo(before, 0)
-})
+  })
 
 test("says the threshold of the earliest age, and today's money in the reading of the chart", async ({ page }) => {
   await gateway(page)
   await open(page)
   await expect(page.getByTestId('forecast-answer')).toContainText('성공 확률 90% 기준')
-  const chart = page.getByTestId('forecast-chart')
-  const reading = page.getByTestId('forecast-reading')
-  await expect(reading).toBeHidden()
-  const canvas = chart.locator('canvas').first()
-  await canvas.scrollIntoViewIfNeeded()
-  const before = (await canvas.boundingBox())!
-  await canvas.tap()
-  await expect(reading).toBeVisible()
-  await expect(reading).toContainText('오늘 구매력')
-  await expect(reading).toContainText(/\d+세.*중앙값.*25–75%.*하위 5%/s)
-  // The values stand above the plot: nothing lies over the lines, and nothing moves.
-  const after = (await canvas.boundingBox())!
-  expect(after.y).toBeCloseTo(before.y, 0)
-  const box = (await reading.boundingBox())!
-  expect(box.y + box.height).toBeLessThanOrEqual(after.y + 1)
-  await expect(chart.locator('.echart > div + div')).toBeHidden()
+  await expect(page.getByTestId('forecast-reading')).toContainText('오늘 구매력')
 })
 
 test('keeps the words of the rows inside their card', async ({ page }) => {
@@ -816,90 +807,153 @@ for (const width of [320, 390]) {
   })
 }
 
-/** The first calculation answers; the retirement ages are searched by a second worker, held here until released. */
-async function heldSearch(page: Page, outcome: 'answer' | 'fail'): Promise<() => void> {
-  await page.goto('/#/lab')
-  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  let asked = 0
-  await page.route('**/*.wasm', async (route) => {
-    asked += 1
-    if (asked === 1) return route.fallback()
-    await held
-    return outcome === 'fail' ? route.abort() : route.fallback()
+type Mode = 'run' | 'hold' | 'fail'
+
+/**
+ * Puts the two workers under the test's hand, before the page is opened: what is asked of the forecast or of the search of
+ * the ages is answered, kept back until released, or fails as a worker that stopped does.
+ */
+async function workers(page: Page): Promise<(change: { forecast?: Mode; search?: Mode }) => Promise<void>> {
+  await page.addInitScript(() => {
+    type Kind = 'forecast' | 'search'
+    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void
+    const modes: Record<Kind, string> = { forecast: 'run', search: 'run' }
+    const held: { kind: Kind; worker: Worker; args: unknown[] }[] = []
+    const send = (kind: Kind, worker: Worker, args: unknown[]) => {
+      if (modes[kind] === 'hold') held.push({ kind, worker, args })
+      else if (modes[kind] === 'fail') setTimeout(() => worker.dispatchEvent(new ErrorEvent('error', { message: 'stopped', cancelable: true })), 0)
+      else post.apply(worker, args)
+    }
+    Object.assign(window, {
+      setWorkers(change: Partial<Record<Kind, string>>) {
+        Object.assign(modes, change)
+        for (const job of held.splice(0)) send(job.kind, job.worker, job.args)
+      },
+    })
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const message = args[0] as { type?: string; options?: { retirementSearch?: boolean } }
+      if (message.type !== 'forecast') return post.apply(this, args)
+      send(message.options?.retirementSearch ? 'search' : 'forecast', this, args)
+    } as typeof Worker.prototype.postMessage
   })
-  await page.getByTestId('tab-forecast').click()
-  await expect(success(page)).toContainText('%', { timeout: 30_000 })
-  return release
+  return (change) => page.evaluate((next) => (window as unknown as { setWorkers(c: object): void }).setWorkers(next), change)
 }
 
-const center = async (page: Page, id: string): Promise<{ x: number; y: number }> => {
-  const box = (await page.getByTestId(id).boundingBox())!
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+/** Where everything from the first card down to the plot stands. Nothing is scrolled between two calls. */
+async function layout(page: Page) {
+  await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeVisible()
+  const box = async (locator: Locator) => (await locator.boundingBox())!
+  return {
+    first: await box(page.getByTestId('forecast-answer')),
+    down: await box(page.getByTestId('phone-age-down')),
+    up: await box(page.getByTestId('phone-age-up')),
+    odds: await box(page.getByTestId('forecast-readout').locator('dl')),
+    reading: await box(page.getByTestId('forecast-reading')),
+    plot: await box(page.getByTestId('forecast-chart').locator('canvas').first()),
+  }
 }
 
-const ANSWERS: [name: string, plan: ForecastForm, outcome: 'answer' | 'fail', said: RegExp | string][] = [
-  ['no age reaches the threshold', { ...PLAN, expenses: [{ ...PLAN.expenses[0]!, monthlyKrw: 90_000_000 }] }, 'answer', /이상인 나이 없음/],
-  ['it can be left now', { ...PLAN, assets: [{ ...PLAN.assets[0]!, amountKrw: 90_000_000_000 }] }, 'answer', '지금 바로 가능'],
-  ['the search fails', PLAN, 'fail', '계산하지 못했습니다'],
+const SIZES = [
+  [390, '100%'],
+  [375, '100%'],
+  [320, '100%'],
+  [390, '200%'],
+  [320, '200%'],
+] as const
+
+const NEVER: ForecastForm = { ...PLAN, expenses: [{ ...PLAN.expenses[0]!, monthlyKrw: 90_000_000 }] }
+const RICH: ForecastForm = { ...PLAN, assets: [{ ...PLAN.assets[0]!, amountKrw: 90_000_000_000 }] }
+
+const ANSWERS: [name: string, plan: ForecastForm, bar: number, mode: Mode, short: RegExp | string, full: RegExp | string][] = [
+  ['an age reaches the bar', PLAN, 99.5, 'run', /^\d+세부터$/, /^\d+세부터$/],
+  ['no age reaches the bar', NEVER, 100, 'run', '없음', '100% 이상인 나이 없음'],
+  ['it can be left now', RICH, 99.5, 'run', '지금 가능', '지금 바로 가능'],
+  ['it can be left now at a bar of 100%', RICH, 100, 'run', '지금 가능', '지금 바로 가능'],
+  ['the search fails', PLAN, 100, 'fail', '계산 못 함', '계산하지 못했습니다'],
 ]
 
-for (const [name, plan, outcome, said] of ANSWERS) {
-  for (const [width, size] of [[320, '100%'], [390, '100%'], [390, '200%']] as const) {
-    test(`moves nothing under a finger when ${name}, at ${width} and text ${size}`, async ({ page }) => {
+for (const [name, plan, bar, mode, short, full] of ANSWERS) {
+  for (const [width, size] of SIZES) {
+    test(`keeps the answer on one line and moves nothing when ${name}, at ${width} and text ${size}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
-      await gateway(page, plan)
-      const release = await heldSearch(page, outcome)
+      await gateway(page, { ...plan, successThresholdPct: bar })
+      const set = await workers(page)
+      await page.goto('/#/forecast')
       await page.addStyleTag({ content: `html { font-size: ${size} }` })
-      await page.getByTestId('phone-age-up').scrollIntoViewIfNeeded()
-      const [up, down] = [await center(page, 'phone-age-up'), await center(page, 'phone-age-down')]
-      release()
-      await expect(page.getByTestId('forecast-earliest')).toHaveText(said, { timeout: 60_000 })
-      expect(await center(page, 'phone-age-up')).toEqual(up)
-      expect(await center(page, 'phone-age-down')).toEqual(down)
-      await page.mouse.click(up.x, up.y)
-      await expect(age(page)).toContainText('56세')
+      await set({ search: 'hold' })
+      await expect(success(page)).toContainText('%', { timeout: 30_000 })
+      await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
+      await expect(page.getByTestId('forecast-answer')).toContainText(`성공 확률 ${bar}% 기준`)
+      const before = await layout(page)
+      await set({ search: mode })
+      const main = page.getByTestId('forecast-earliest')
+      await expect(main).toHaveText(short, { timeout: 60_000 })
+      await expect(page.getByTestId('forecast-answer').locator('dd').first()).toContainText(full)
+      expect(await layout(page)).toEqual(before)
+      // Each answer is one line, in the large size.
+      for (const id of ['forecast-earliest', 'forecast-earliest-lowered']) {
+        const [lines, font, root] = await page.getByTestId(id).evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return [new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, parseFloat(getComputedStyle(el).fontSize), parseFloat(getComputedStyle(document.documentElement).fontSize)]
+        })
+        expect(lines, id).toBe(1)
+        expect(font, id).toBe(1.75 * root!)
+      }
+      expect(await overflowOffenders(page)).toEqual([])
     })
   }
 }
 
-test('keeps the legend and the pressed values while the ages are searched and after the search fails', async ({ page }) => {
-  await gateway(page)
-  const release = await heldSearch(page, 'fail')
-  const [key, reading] = [page.locator('.pfut__key'), page.getByTestId('forecast-reading')]
-  const plot = page.getByTestId('forecast-chart').locator('canvas').first()
-  await expect(key).toBeVisible()
-  await plot.click({ position: { x: 120, y: 60 } })
-  await expect(reading).toBeVisible()
-  release()
-  await expect(page.getByTestId('forecast-earliest')).toHaveText('계산하지 못했습니다', { timeout: 60_000 })
-  await expect(reading).toBeVisible()
-  // A search that failed is not also called the answer of earlier conditions.
-  await expect(page.getByTestId('forecast-searching')).toBeHidden()
-  await expect(page.getByTestId('phone-stale')).toHaveText('')
-})
-
-test('says above the plot only that the chances are of earlier conditions, and about the search in the first card', async ({ page }) => {
-  await gateway(page)
-  await page.addInitScript(() => {
-    // The search can be kept waiting: it is asked from a worker of its own after the chances are up.
-    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void
-    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
-      const message = args[0] as { options?: { retirementSearch?: boolean } }
-      if ((window as { holdSearch?: boolean }).holdSearch && message.options?.retirementSearch) return
-      post.apply(this, args)
-    } as typeof Worker.prototype.postMessage
+for (const [width, size] of SIZES) {
+  test(`dims an answer of earlier conditions and says so in its caption, moving nothing, at ${width} and text ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await gateway(page, { ...PLAN, successThresholdPct: 99.5 })
+    const set = await workers(page)
+    await page.goto('/#/forecast')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await settled(page)
+    const card = page.getByTestId('forecast-answer')
+    const names = card.locator('dt')
+    await expect(names).toHaveText(['기본 가정', '수익률 −2%p'])
+    await page.getByTestId('phone-age-up').scrollIntoViewIfNeeded()
+    const before = await layout(page)
+    await set({ forecast: 'hold', search: 'hold' })
+    await page.getByTestId('phone-age-up').click()
+    await expect(names).toHaveText(['기본 가정 · 이전 조건', '−2%p · 이전 조건'])
+    await expect(page.getByTestId('phone-stale')).toHaveText('이전 조건')
+    expect(await layout(page)).toEqual(before)
+    expect(await dimmed(page.getByTestId('forecast-earliest'))).toBeCloseTo(0.55, 2)
+    expect(await dimmed(names.first())).toBe(1)
+    // The chances arrive; the ages are still of the age before.
+    await set({ forecast: 'run' })
+    await expect(page.getByTestId('forecast-readout')).toContainText('56세에 은퇴하면', { timeout: 30_000 })
+    await expect(page.getByTestId('phone-stale')).toHaveText('')
+    await expect(names.first()).toContainText('이전 조건')
+    expect(await layout(page)).toEqual(before)
+    expect(await overflowOffenders(page)).toEqual([])
+    await set({ search: 'run' })
+    await expect(names).toHaveText(['기본 가정', '수익률 −2%p'], { timeout: 60_000 })
+    expect(await layout(page)).toEqual(before)
   })
+}
+
+test('keeps the chosen age on screen when a later search fails, and calls no failure the answer of earlier conditions', async ({ page }) => {
+  await gateway(page)
+  const set = await workers(page)
   await open(page)
-  await page.evaluate(() => void ((window as { holdSearch?: boolean }).holdSearch = true))
-  const before = await center(page, 'phone-age-up')
-  await page.mouse.click(before.x, before.y)
-  await expect(page.getByTestId('forecast-searching')).toBeVisible()
-  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await pressPlot(page, 0.5)
+  const chosen = await page.getByTestId('forecast-reading').locator('b').textContent()
+  expect(chosen).not.toBe('90세')
+  await set({ search: 'fail' })
+  await page.getByTestId('phone-age-up').click()
+  await expect(page.getByTestId('forecast-earliest')).toHaveText('계산 못 함', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-earliest-lowered')).toHaveText('계산 못 함')
+  await expect(page.getByTestId('forecast-answer').locator('dt')).toHaveText(['기본 가정', '수익률 −2%p'])
+  await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false')
+  await expect(page.getByTestId('forecast-reading').locator('b')).toHaveText(chosen!)
   await expect(page.getByTestId('phone-stale')).toHaveText('')
-  await expect(page.locator('.pfut__key')).toBeVisible()
-  expect(await center(page, 'phone-age-up')).toEqual(before)
+  await expect(page.getByTestId('forecast-search-error')).toBeVisible()
 })
 
 test('says beside the odds, on the first screen, that a cell was not read and that a fixed rate has no swings', async ({ page }) => {
@@ -909,7 +963,7 @@ test('says beside the odds, on the first screen, that a cell was not read and th
     await page.setViewportSize({ width, height })
     await open(page)
     const bar = (await page.getByTestId('tab-forecast').boundingBox())!
-    for (const words of ['못 읽은 칸이 있어 기본값으로 계산했습니다', '고정 수익률 자산이 있어']) {
+    for (const words of ['저장본에 못 읽은 칸이 있습니다.', '고정 수익률 자산이 있어']) {
       const box = (await page.getByTestId('forecast-readout').getByText(words).boundingBox())!
       expect(box.y + box.height, words).toBeLessThanOrEqual(bar.y)
     }
@@ -918,25 +972,250 @@ test('says beside the odds, on the first screen, that a cell was not read and th
   }
 })
 
-test('reads a pressed age as three named rows, and a second press or a press outside brings the legend back', async ({ page }) => {
-  await gateway(page)
-  await open(page)
-  const [key, reading] = [page.locator('.pfut__key'), page.getByTestId('forecast-reading')]
+/** A press on the plot, this share of the way from its left edge. */
+async function pressPlot(page: Page, share: number): Promise<void> {
   const plot = page.getByTestId('forecast-chart').locator('canvas').first()
   await plot.scrollIntoViewIfNeeded()
   const box = (await plot.boundingBox())!
-  const press = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  await press()
+  await page.mouse.click(box.x + box.width * share, box.y + box.height / 2)
+}
+
+/** The columns of the plot, in CSS pixels from its left, that hold a solid line in the colour of the text. */
+const inkColumns = (page: Page) =>
+  page
+    .getByTestId('forecast-chart')
+    .locator('canvas')
+    .first()
+    .evaluate((canvas) => {
+      const c = canvas as HTMLCanvasElement
+      // A chart may have read the wide screen's ink on its first paint, a shade off the phone's.
+      const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()
+      const probe = document.createElement('canvas').getContext('2d')!
+      probe.fillStyle = ink
+      probe.fillRect(0, 0, 1, 1)
+      const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
+      const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+      const counts = new Map<number, number>()
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]! < 250 || Math.abs(data[i]! - r!) > 40 || Math.abs(data[i + 1]! - g!) > 40 || Math.abs(data[i + 2]! - b!) > 40) continue
+        const x = (i / 4) % c.width
+        counts.set(x, (counts.get(x) ?? 0) + 1)
+      }
+      return [...counts].filter(([, n]) => n > c.height / 2).map(([x]) => x / (c.width / c.clientWidth))
+    })
+
+/** Waits for the plot to draw its one line near here: the words change a frame before the canvas does. */
+const lineAt = (page: Page, x: number) =>
+  expect
+    .poll(async () => {
+      const found = await inkColumns(page)
+      return found.length > 0 && found.every((at) => Math.abs(at - x) < 6) ? 'there' : found
+    })
+    .toBe('there')
+
+test('reads the last age before a press, each row led by its mark, so that it is the legend too', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const reading = page.getByTestId('forecast-reading')
+  await expect(reading.locator('p').first()).toHaveText(/^90세 · 오늘 구매력/)
   await expect(reading.locator('dt')).toHaveText(['중앙값', '25–75%', '하위 5%'])
-  await expect(key).toBeHidden()
+  for (const value of await reading.locator('dd').all()) await expect(value).toContainText('원')
+  await expect(reading.locator('dt > .pfut__mark')).toHaveCount(3)
+  const looks = await reading.locator('dt > .pfut__mark').evaluateAll((marks) =>
+    marks.map((m) => {
+      const { borderTopStyle, borderTopWidth, backgroundColor } = getComputedStyle(m)
+      return `${borderTopWidth === '0px' ? 'no line' : borderTopStyle}, ${backgroundColor === 'rgba(0, 0, 0, 0)' ? 'no fill' : 'filled'}`
+    }),
+  )
+  expect(looks).toEqual(['solid, no fill', 'no line, filled', 'dotted, no fill'])
+  await expect(page.locator('.pfut__key')).toHaveCount(0)
+  expect(await inkColumns(page)).toEqual([])
+})
+
+test('reads a pressed or dragged age with a line at it, which a press outside or a second press leaves', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const reading = page.getByTestId('forecast-reading')
+  const age = reading.locator('b')
+  const plot = page.getByTestId('forecast-chart').locator('canvas').first()
+  await plot.scrollIntoViewIfNeeded()
+  const [box, block] = [(await plot.boundingBox())!, (await reading.boundingBox())!]
+  await pressPlot(page, 0.4)
+  await expect(age).not.toHaveText('90세')
+  const first = (await age.textContent())!
+  await lineAt(page, box.width * 0.4)
+  // The values stand above the plot: nothing lies over the lines, and nothing moves.
   expect(await plot.boundingBox()).toEqual(box)
-  await press()
-  await expect(key).toBeVisible()
-  await expect(reading).toHaveCount(0)
-  await press()
-  await expect(reading).toBeVisible()
+  expect(await reading.boundingBox()).toEqual(block)
+  expect(block.y + block.height).toBeLessThanOrEqual(box.y + 1)
+
+  await pressPlot(page, 0.4)
+  await expect(age).toHaveText(first)
   await page.getByTestId('forecast-answer').locator('dt').first().click()
-  await expect(key).toBeVisible()
+  await expect(age).toHaveText(first)
+
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect(age).not.toHaveText(first)
+  await lineAt(page, box.width * 0.7)
+  const dragged = (await age.textContent())!
+  // A pointer that only passes over the plot changes neither.
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 4 })
+  await expect(age).toHaveText(dragged)
+  await lineAt(page, box.width * 0.7)
+
+  // The age stays through the steps of the retirement age, so that two of them can be compared.
+  const value = reading.locator('dd').first()
+  const before = await value.textContent()
+  await page.getByTestId('phone-age-up').click()
+  await settled(page)
+  await expect(age).toHaveText(dragged)
+  await page.getByTestId('phone-age-down').click()
+  await settled(page)
+  await expect(age).toHaveText(dragged)
+  await expect(value).toHaveText(before!)
+})
+
+test('takes an age from a finger: a tap or a sideways drag, and not a swipe that scrolls the page', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const age = page.getByTestId('forecast-reading').locator('b')
+  const plot = page.getByTestId('forecast-chart').locator('canvas').first()
+  await plot.scrollIntoViewIfNeeded()
+  const box = (await plot.boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: y! }] })
+  const drag = async (from: [number, number], to: [number, number]) => {
+    await touch('touchStart', ...from)
+    for (let i = 1; i <= 8; i++) await touch('touchMove', from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8)
+    await touch('touchEnd')
+  }
+  const at = (share: number): [number, number] => [box.x + box.width * share, box.y + box.height / 2]
+
+  // A swipe up over the plot scrolls the page and reads no other age.
+  const top = () => page.locator('.pfut__scroll').evaluate((el) => el.scrollTop)
+  const before = await top()
+  await drag(at(0.4), [box.x + box.width * 0.4, box.y - 150])
+  await expect.poll(top).toBeGreaterThan(before)
+  await expect(age).toHaveText('90세')
+  expect(await inkColumns(page)).toEqual([])
+
+  await plot.scrollIntoViewIfNeeded()
+  const moved = (await plot.boundingBox())!
+  box.y = moved.y
+  await plot.tap({ position: { x: box.width * 0.4, y: box.height / 2 } })
+  await expect(age).not.toHaveText('90세')
+  await lineAt(page, box.width * 0.4)
+  const tapped = (await age.textContent())!
+  await drag(at(0.3), at(0.7))
+  await lineAt(page, box.width * 0.7)
+  await expect(age).not.toHaveText(tapped)
+})
+
+test('goes back to the last age when another saved plan is loaded', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  await pressPlot(page, 0.4)
+  const age = page.getByTestId('forecast-reading').locator('b')
+  await expect(age).not.toHaveText('90세')
+  await page.getByTestId('phone-age-up').click()
+  server.version = 2
+  server.plan = stored({ ...PLAN, retirementAge: 62, endAge: 85 })
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await save.getByTestId('fc-save').click()
+  await save.getByTestId('fc-take').click()
+  await expect(save.getByTestId('forecast-save-status')).toBeFocused()
+  await save.getByRole('button', { name: '닫기' }).click()
+  await expect(row(page, 'save')).toBeFocused()
+  await settled(page)
+  await expect(age).toHaveText('85세')
+  expect(await inkColumns(page)).toEqual([])
+})
+
+for (const [width, size] of SIZES) {
+  test(`keeps the reading one height for every age, at ${width} and text ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    // Amounts from a few hundred million won to tens of billions, or nothing.
+    await gateway(page)
+    await page.goto('/#/forecast')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await settled(page)
+    const reading = page.getByTestId('forecast-reading')
+    const seen = new Set<string>()
+    const ages = new Set<string>()
+    for (const share of [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.8]) {
+      await pressPlot(page, share)
+      ages.add((await reading.locator('b').textContent())!)
+      seen.add(String((await reading.boundingBox())!.height))
+    }
+    expect(ages.size).toBeGreaterThan(5)
+    expect([...seen]).toHaveLength(1)
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+}
+
+for (const [width, size] of SIZES) {
+  test(`sets the retirement age's name and its buttons ${size === '100%' ? 'in one row' : 'where there is room'}, at ${width} and text ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await gateway(page)
+    await page.goto('/#/forecast')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await settled(page)
+    const name = (await page.getByTestId('phone-age').locator('p b').boundingBox())!
+    const down = (await page.getByTestId('phone-age-down').boundingBox())!
+    if (size === '100%') expect(Math.abs(name.y + name.height / 2 - (down.y + down.height / 2))).toBeLessThan(2)
+    else expect(name.y + name.height).toBeLessThanOrEqual(down.y)
+  })
+}
+
+for (const width of [390, 320]) {
+  test(`opens the first card's "?" as a sheet across the bottom of the window at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await gateway(page)
+    await open(page)
+    const mark = page.getByRole('button', { name: '은퇴 가능 시점 설명' })
+    // Older iOS frames a fixed sheet by the nearest container, whatever today's engines do: none may stand around a "?".
+    const framed = await page.evaluate(() =>
+      [...document.querySelectorAll('.pfut .tip')].flatMap((tip) => {
+        const out: string[] = []
+        for (let node = tip.parentElement; node && !node.matches('.pfut'); node = node.parentElement)
+          if (getComputedStyle(node).containerType !== 'normal') out.push(node.className)
+        return out
+      }),
+    )
+    expect(framed).toEqual([])
+    await mark.focus()
+    await page.keyboard.press('Enter')
+    const sheet = page.locator('.tip__pop')
+    await expect(sheet).toContainText('「없음」')
+    const box = (await sheet.boundingBox())!
+    expect([box.x, box.width, box.y + box.height]).toEqual([0, width, 844])
+    await page.keyboard.press('Escape')
+    await expect(mark).toBeFocused()
+    await page.keyboard.press('Enter')
+    await sheet.getByRole('button', { name: '닫기' }).click()
+    await expect(mark).toBeFocused()
+  })
+}
+
+test('turns a spinner, not a warning mark, while the saved plan is being read', async ({ page }) => {
+  await gateway(page)
+  let answer = () => {}
+  const held = new Promise<void>((done) => (answer = done))
+  await page.route('**/api/v1/life-plan*', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.goto('/#/forecast')
+  const none = page.getByTestId('phone-no-plan')
+  await expect(none).toContainText('확인하는 중입니다.')
+  await expect(none.locator('.pfut__spinner')).toBeVisible()
+  await expect(none.locator('svg')).toHaveCount(0)
+  answer()
+  await settled(page)
 })
 
 test('makes the check the strong button after a save that had no answer', async ({ page }) => {

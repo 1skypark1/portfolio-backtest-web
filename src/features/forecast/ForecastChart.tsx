@@ -3,13 +3,12 @@
 // The vertical axis is log or linear like the lab's growth chart. A log axis has no zero, so where values sit under it the
 // shades are cut at its bottom, lines are left out, and the screen says so.
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { baseOption, crosshair, tooltipRows, valueAxisStyle, timeAxisStyle } from '../../components/charts/chartBase'
 import { valueScale } from '../../components/charts/axisTicks'
 import { logAxisBounds } from '../../components/charts/dataZones'
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
-import type { EChartEvents } from '../../components/charts/EChart'
 import { lastDot, phoneFontSize, phoneValueAxis, plotWidth, useViewportWidth, widest, WORD_GAP } from '../../components/charts/phoneLines'
 import { compactAmount, fullAmount } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
@@ -27,8 +26,8 @@ interface Props {
   theme: ChartTheme
   emptyMessage: string | null
   /**
-   * The phone's look: the middle and the lower edge, one band and the retirement age marked (phone-v2.html). `notice` is
-   * said over the plot, in the place of the legend and the reading.
+   * The phone's look: the middle and the lower edge, one band and the retirement age marked (phone-v2.html), with the
+   * values of one age over the plot. `notice` is said beside that age when the figures are of earlier conditions.
    */
   phone?: { retirementAge: number; notice: string }
 }
@@ -82,7 +81,19 @@ function writtenAges(labels: readonly string[], retireAt: number, width: number,
   return new Set(written)
 }
 
-export function phoneSeries(points: readonly ChartPoint[], view: ChartView, floor: number, middle: (number | null)[], low: (number | null)[], retirementAge: number, axis: LogAxis | null, theme: ChartTheme, viewport: number) {
+/** The age whose values are read: the chosen one while the plan has it, else the plan's last. */
+export function shownAt(labels: readonly string[], chosen: string | null): number {
+  const at = chosen === null ? -1 : labels.indexOf(chosen)
+  return at < 0 ? labels.length - 1 : at
+}
+
+/** The place among `count` points nearest to `x` on a chart this wide; beside the plot it is an end. */
+export function ageAt(x: number, width: number, grid: { left: number; right: number }, count: number): number {
+  const share = (x - grid.left) / (width - grid.left - grid.right)
+  return Math.round(Math.min(1, Math.max(0, share)) * (count - 1))
+}
+
+export function phoneSeries(points: readonly ChartPoint[], view: ChartView, floor: number, middle: (number | null)[], low: (number | null)[], retirementAge: number, axis: LogAxis | null, theme: ChartTheme, viewport: number, chosen: number | null = null) {
   const size = phoneFontSize()
   const measure = (word: string): number => widest([word], size, theme.font)
   const lastAt = points.length - 1
@@ -132,96 +143,80 @@ export function phoneSeries(points: readonly ChartPoint[], view: ChartView, floo
       itemStyle: { color: theme.accent },
       markLine: retireAt < 0 ? undefined : retirement(),
     },
-    { id: 'p5', name: BAND_LABEL.p5, type: 'line', symbol: 'none', data: low, lineStyle: { color: theme.textMuted, width: 1.5, type: [2, 4] }, itemStyle: { color: theme.textMuted } },
+    {
+      id: 'p5',
+      name: BAND_LABEL.p5,
+      type: 'line',
+      symbol: 'none',
+      data: low,
+      lineStyle: { color: theme.textMuted, width: 1.5, type: [2, 4] },
+      itemStyle: { color: theme.textMuted },
+      // The line at the age that was chosen, whose values stand over the plot.
+      markLine: chosen === null ? undefined : { silent: true, symbol: 'none', animation: false, label: { show: false }, lineStyle: { color: theme.text, width: 1, type: 'solid' }, data: [{ xAxis: chosen }] },
+    },
     ...ending('p50', middle, theme.accent),
     ...ending('p5', low, theme.textMuted),
   ]
   return { column, ages, series }
 }
 
-interface Reading {
-  age: string
-  middle: string
-  band: string
-  low: string
-}
-
-function reading(point: ChartPoint, view: ChartView): Reading {
+/** The values of one age, a row each, led by the mark its line or band is drawn with: the chart's legend too. */
+function Reading({ point, view, notice }: { point: ChartPoint; view: ChartView; notice: string }) {
   const { bands } = chartSeries(point, view)
-  return {
-    age: `${point.label} · 오늘 구매력`,
-    middle: compactAmount(bands.p50, 'KRW'),
-    band: `${compactAmount(bands.p25, 'KRW')}~${compactAmount(bands.p75, 'KRW')}`,
-    low: compactAmount(bands.p5, 'KRW'),
-  }
-}
-
-function longestReading(points: readonly ChartPoint[], view: ChartView): Reading {
-  const longer = (a: string, b: string) => (b.length > a.length ? b : a)
-  return points
-    .map((p) => reading(p, view))
-    .reduce((a, b) => ({ age: longer(a.age, b.age), middle: longer(a.middle, b.middle), band: longer(a.band, b.band), low: longer(a.low, b.low) }))
-}
-
-/** The values of one age, a row each with its name. */
-function Rows({ age, middle, band, low, shown, hidden, testId }: Reading & { shown: boolean; hidden?: boolean; testId?: string }) {
+  const amount = (value: number): string => compactAmount(value, 'KRW')
   return (
-    <dl className="pfut__rows" data-shown={shown} data-testid={testId} aria-hidden={hidden}>
-      <b>{age}</b>
-      {[
-        ['중앙값', middle],
-        ['25–75%', band],
-        ['하위 5%', low],
-      ].map(([name, value]) => (
-        <div key={name}>
-          <dt>{name}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="pfut__reading" data-testid="forecast-reading">
+      <p className="pfut__at">
+        <b>{point.label}</b>
+        {' · '}
+        {/* The words about old figures stand in the place of the unit, so that saying them moves nothing. */}
+        <span className="pfut__when">
+          <span className="pfut__unit" data-shown={!notice}>
+            오늘 구매력
+          </span>
+          <span data-testid="phone-stale" aria-live="polite">
+            {notice}
+          </span>
+        </span>
+      </p>
+      <dl className="pfut__rows">
+        {(
+          [
+            ['line', '중앙값', amount(bands.p50)],
+            // Two pieces, which large text sets one under the other for every age alike.
+            [
+              'band',
+              '25–75%',
+              <>
+                <span>{amount(bands.p25)}~</span>
+                <span>{amount(bands.p75)}</span>
+              </>,
+            ],
+            ['dot', '하위 5%', amount(bands.p5)],
+          ] as const
+        ).map(([mark, name, value]) => (
+          <div key={mark}>
+            <dt>
+              <span className={`pfut__mark pfut__mark--${mark}`} aria-hidden="true" />
+              {name}
+            </dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   )
 }
 
 export const ForecastChart = memo(function ForecastChart({ points, view, axis, unit, theme, emptyMessage, phone }: Props) {
   const viewport = useViewportWidth(phone !== undefined)
-  // The age a finger is on. A phone says its values over the plot, where nothing hides the lines; it keeps the age
-  // until it is pressed again or something outside the chart is.
-  const [picked, setPicked] = useState<string | null>(null)
-  const under = useRef<string | null>(null)
-  const pressed = useRef<string | null>(null)
-  const area = useRef<HTMLDivElement>(null)
-  const ages = useRef(points)
-  ages.current = points
-  const events = useMemo<EChartEvents>(
-    () => ({
-      updateAxisPointer: (event) => {
-        const index = (event as { axesInfo?: { value: number }[] }).axesInfo?.[0]?.value
-        const age = index === undefined ? undefined : ages.current[index]?.label
-        if (age === undefined) return
-        under.current = age
-        setPicked(age)
-      },
-    }),
-    [],
-  )
-  const clear = (): void => {
-    pressed.current = null
-    setPicked(null)
-  }
-  const press = (event: React.MouseEvent): void => {
-    if (!(event.target instanceof HTMLCanvasElement) || under.current === null) return
-    if (pressed.current === under.current) return clear()
-    pressed.current = under.current
-    setPicked(under.current)
-  }
-  useEffect(() => {
-    if (picked === null) return
-    const outside = (event: PointerEvent): void => {
-      if (!area.current?.contains(event.target as Node)) clear()
-    }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [picked])
+  // The age that was pressed or dragged to on a phone; without one the plan's last age is read.
+  const [chosen, setChosen] = useState<string | null>(null)
+  const labels = points.map((p) => p.label)
+  // An age the plan no longer has is forgotten, not kept for when it comes back.
+  if (chosen !== null && points.length > 0 && !labels.includes(chosen)) setChosen(null)
+  const shown = shownAt(labels, chosen)
+  const line = chosen === null || !labels.includes(chosen) ? null : shown
   const option = useMemo<EChartsOption | null>(() => {
     if (points.length === 0) return null
     const base = baseOption(theme)
@@ -229,18 +224,18 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     const dashedColor = theme.series[1]!
     const floor = axis?.min ?? 0
     // A line value under the bottom of a log axis is left out rather than drawn on the edge as if it were that amount.
-    const line = (values: number[]) => values.map((v) => (axis && v < floor ? null : v))
-    const middle = line(points.map((p) => chartSeries(p, view).bands.p50))
-    const phoneLook = phone ? phoneSeries(points, view, floor, middle, line(points.map((p) => chartSeries(p, view).bands.p5)), phone.retirementAge, axis, theme, viewport) : null
+    const cut = (values: number[]) => values.map((v) => (axis && v < floor ? null : v))
+    const middle = cut(points.map((p) => chartSeries(p, view).bands.p50))
+    const phoneLook = phone ? phoneSeries(points, view, floor, middle, cut(points.map((p) => chartSeries(p, view).bands.p5)), phone.retirementAge, axis, theme, viewport, line) : null
     return {
       ...base,
       grid: phoneLook ? phoneLook.column.grid : { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
       legend: { show: false },
-      tooltip: {
+      // A phone reads an age over the plot and draws its own line at it: no pointer that could disagree with it.
+      tooltip: phone ? { show: false } : {
         ...(base.tooltip as object),
         trigger: 'axis',
         axisPointer: crosshair(theme),
-        showContent: !phone,
         formatter: (params: unknown) => {
           const index = (params as { dataIndex: number }[])[0]?.dataIndex
           const point = index === undefined ? undefined : points[index]
@@ -265,52 +260,65 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
       series: phoneLook?.series ?? [
         ...band(points, view, floor, 'p5', 'p95', color, 0.18),
         ...band(points, view, floor, 'p25', 'p75', color, 0.3),
-        { id: 'p50', name: '가운데', type: 'line', symbol: 'none', data: line(points.map((p) => chartSeries(p, view).bands.p50)), lineStyle: { color, width: 2 }, itemStyle: { color } },
-        { id: 'dashed', name: DASHED_NAME[view], type: 'line', symbol: 'none', data: line(points.map((p) => chartSeries(p, view).dashed)), lineStyle: { color: dashedColor, width: 2, type: 'dashed' }, itemStyle: { color: dashedColor } },
+        { id: 'p50', name: '가운데', type: 'line', symbol: 'none', data: cut(points.map((p) => chartSeries(p, view).bands.p50)), lineStyle: { color, width: 2 }, itemStyle: { color } },
+        { id: 'dashed', name: DASHED_NAME[view], type: 'line', symbol: 'none', data: cut(points.map((p) => chartSeries(p, view).dashed)), lineStyle: { color: dashedColor, width: 2, type: 'dashed' }, itemStyle: { color: dashedColor } },
       ],
     } as EChartsOption
-  }, [points, view, axis, theme, phone?.retirementAge, viewport])
+  }, [points, view, axis, theme, phone?.retirementAge, viewport, line])
 
   const dashedNote =
     view === 'spendable' ? '점선은 기대수익률을 2%p 낮춘 가운데 값입니다.' : '점선은 투자자산에 넣은 돈(투자 원금)의 가운데 값이고, 꺼내면 판 비율만큼 줄어듭니다.'
 
-  const at = picked === null ? undefined : points.find((p) => p.label === picked)
+  // A tap or a sideways drag on the plot chooses an age; a drag up or down is the page's scroll (`pan-y`).
+  const finger = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null)
+  const choose = (canvas: Element, x: number): void => {
+    const box = canvas.getBoundingClientRect()
+    const grid = option?.grid as { left: number; right: number }
+    const point = points[ageAt(x - box.left, box.width, grid, points.length)]
+    if (point) setChosen(point.label)
+  }
+  const down = (event: React.PointerEvent): void => {
+    if (event.button !== 0 || !(event.target instanceof HTMLCanvasElement)) return
+    finger.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false }
+  }
+  const move = (event: React.PointerEvent): void => {
+    const held = finger.current
+    if (held?.id !== event.pointerId || !(event.target instanceof HTMLCanvasElement)) return
+    // A button let go of outside the plot was never heard of.
+    if (event.buttons === 0) finger.current = null
+    else if (held.dragging || Math.abs(event.clientX - held.x) > 6) {
+      if (!held.dragging) event.target.setPointerCapture(event.pointerId)
+      held.dragging = true
+      choose(event.target, event.clientX)
+    }
+  }
+  const up = (event: React.PointerEvent): void => {
+    const held = finger.current
+    finger.current = null
+    if (held?.id !== event.pointerId || !(event.target instanceof HTMLCanvasElement)) return
+    if (held.dragging || Math.hypot(event.clientX - held.x, event.clientY - held.y) <= 10) choose(event.target, event.clientX)
+  }
 
   const frame = (
     <ChartFrame
       compact
-      onEvents={phone ? events : undefined}
       title={CHART_TITLE[view]}
       moreLabel={phone ? '그래프 자세히' : '읽는 법 · 표 · 내보내기'}
       testId="forecast-chart"
       option={option}
       emptyMessage={emptyMessage}
-      explanation={`${phone ? `굵은 선은 경로의 가운데 값, 띠는 하위 25%~상위 25%, 점선은 하위 5%, 세로 점선은 은퇴 나이입니다. ${points.length > 0 ? '5~95% 범위와 −2%p 값은 표에 있습니다.' : ''}` : `굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote}`} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${axis ? '로그' : '선형'}입니다.`}
+      explanation={`${phone ? `굵은 선은 경로의 가운데 값, 띠는 하위 25%~상위 25%, 점선은 하위 5%, 세로 점선은 은퇴 나이, 세로 실선은 그래프 위에서 값을 읽는 나이입니다. ${points.length > 0 ? '5~95% 범위와 −2%p 값은 표에 있습니다.' : ''}` : `굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote}`} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${axis ? '로그' : '선형'}입니다.`}
       table={option ? forecastTable(points) : undefined}
       exportName="전망-범위"
     />
   )
   if (!phone) return frame
+  const point = points[shown]
   return (
     <>
-      {/* One place over the plot: what the lines are, the values of a pressed age, or that the figures are old. */}
-      <div className="pfut__over">
-        <p className="pfut__key" data-shown={!at && !phone.notice}>
-          진한 선 중앙값 · 띠 25–75% · 점선 하위 5%
-        </p>
-        <p className="pfut__old" data-testid="phone-stale" aria-live="polite">
-          {phone.notice}
-        </p>
-        {points.length > 0 ? (
-          <div className="pfut__reading">
-            {/* The longest words of any age, unseen: the plot stays where it is whichever age is pressed. */}
-            <Rows {...longestReading(points, view)} shown={false} hidden />
-            {at ? <Rows {...reading(at, view)} shown={!phone.notice} testId="forecast-reading" /> : null}
-          </div>
-        ) : null}
-      </div>
+      {point ? <Reading point={point} view={view} notice={phone.notice} /> : null}
       {/* A press is read from the chart under it; the keys have the table behind 그래프 자세히. */}
-      <div className="pfut__chart" ref={area} onClick={press}>
+      <div className="pfut__chart" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (finger.current = null)}>
         {frame}
       </div>
     </>
