@@ -164,6 +164,7 @@ for (const screen of SCREENS) {
     }
 
     test('the market detail chart names its slider, and dragging an end of it zooms', async ({ page }) => {
+      test.skip(screen.phone, 'the phone graph has no slider: e2e/phone-market.spec.ts')
       const chart = await openMarket(page)
       await nameBesideSlider(chart)
       await explanationNamesSlider(page, '코스피 종가 설명', `“${ZOOM_SLIDER_NAME}”의 양 끝을 끌어 확대합니다.`)

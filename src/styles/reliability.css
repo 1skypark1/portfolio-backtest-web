@@ -2,7 +2,7 @@
  * Reliability panel, the compact summary beside the KPIs, and the export panel.
  *
  * Data levels are ordered (real history first, calculated last), so they get one ordinal ramp rather than five hues.
- * The chrome is achromatic, so the ramp is a cool grey: solid fills are real or index-based history, and the lines
+ * The ramp is a cool grey: solid fills are real or index-based history, and the lines
  * on the three weaker levels say "replaced" without relying on lightness. Textures use 45 and 135 degrees only.
  * Both ramps were checked with the dataviz validator in --ordinal mode against --panel (light #f7f8f9, dark #1b2024):
  *   light #2b343a #505b63 #717c85 #8e99a1 #a9b3ba   monotone, adjacent dL >= 0.06, faintest step 2.01:1

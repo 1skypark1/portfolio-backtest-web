@@ -345,7 +345,7 @@ interface StateProps {
   onOpenPlan(): void
 }
 
-/** The card that says what there is to do. A halt is inverted ink, never red (red means a rising price). */
+/** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
 function StateCard({ status, account, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)

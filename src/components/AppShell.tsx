@@ -1,6 +1,6 @@
 // Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. It owns the
 // address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx). A phone-width app has
-// three tabs, a warning line and its own screen components (src/phone); from 768 nothing of that is drawn.
+// four tabs, a head with 내 메뉴, a warning line and its own screen components (src/phone); from 768 nothing of that is drawn.
 
 import { useEffect, useState } from 'react'
 import { useLabData } from '../data/useLabData'
@@ -10,7 +10,10 @@ import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
 import { watchKeyboardClose } from './shell/scrollReset'
 import { SettingsDialog } from './shell/SettingsDialog'
 import { BREAKPOINTS, useAppWidth } from './shell/useAppWidth'
-import { LabSwitch } from '../phone/LabSwitch'
+import '../phone/kit.css'
+import { PhoneHead } from '../phone/PhoneHead'
+import { TabMenu } from '../phone/TabMenu'
+import { useKeptScroll } from '../phone/useKeptScroll'
 import { PhoneHome } from '../phone/PhoneHome'
 import { PhoneLabFuture } from '../phone/PhoneLabFuture'
 import { PhoneLabPast } from '../phone/PhoneLabPast'
@@ -18,7 +21,7 @@ import { PhoneMarket } from '../phone/PhoneMarket'
 import { WarningLine } from '../phone/WarningLine'
 import type { LabPortfolios } from '../state/types'
 import { initialTab, openTab, useRouter } from '../router/router'
-import { defaultTab, isAccountTab, phoneTabOf } from '../router/tabs'
+import { defaultTab, isAccountTab } from '../router/tabs'
 
 export { daysSince } from './shell/DataFreshness'
 
@@ -31,8 +34,13 @@ export function AppShell() {
   // A share link waits here until the lab, which owns the configuration, is open to take it.
   const [share, setShare] = useState<ShareRequest | null>(null)
   // One listener for the whole address: it names the tab and may carry a share link.
-  useRouter({ onTab: setTab, defaultTab: () => defaultTab(phone), onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // On a phone the settings are a sheet over a screen: they leave with it, as 내 메뉴 does (Back).
+  const showTab = (next: typeof tab): void => {
+    setTab(next)
+    if (phone) setSettingsOpen(false)
+  }
+  useRouter({ onTab: showTab, defaultTab: () => defaultTab(phone), onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [labPortfolios, setLabPortfolios] = useState<LabPortfolios | null>(null)
   // Once the forecast has been opened it stays mounted, so what was typed is still there on the way back.
   const [forecastOpened, setForecastOpened] = useState(tab === 'forecast')
@@ -55,15 +63,17 @@ export function AppShell() {
   const current = TABS.find((t) => t.id === tab)!
   const marketOpen = tab === 'market' && !current.locked
   const marketLoad = useMarketData(marketOpen)
+  const view = useKeptScroll<HTMLElement>(tab, phone)
 
   return (
     <div className="app" ref={appRef} data-testid="app" data-phone={phone}>
       <div className="shell">
         <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
         {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
-        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine screen={tab} onOpenHome={openHome} /> : null}
-        {phone && phoneTabOf(tab) === 'lab' ? <LabSwitch tab={tab} onSelect={select} /> : null}
-        <main className="view">
+        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine onOpenHome={openHome} /> : null}
+        {phone ? <PhoneHead tab={tab} /> : null}
+        {phone && !isAccountTab(tab) && !current.locked ? <TabMenu tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+        <main className="view" ref={view}>
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
             <PhoneLabPast phone={phone} load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />

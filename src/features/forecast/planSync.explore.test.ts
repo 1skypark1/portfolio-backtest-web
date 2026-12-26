@@ -2,6 +2,10 @@
 // model of the gateway (life_plan.rs: a version per save, 0 for nothing saved, a write refused when its number is not the
 // current one). The plan is reduced to one number, the cash amount.
 //
+// Explored: from each of the five starts, every move of `moves` in every order, up to BOUNDS (one write of another device,
+// four requests, two on their way at once). Worlds that differ only in the numbers of their versions, or in versions that
+// nothing names any more, behave alike and are explored once (`keyOf`).
+//
 // The invariants are judged by what the model knows, not by the state's own memory: the version the screen last heard of
 // (`observed`) and the writes it was never answered for (`unanswered`).
 
@@ -144,7 +148,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     const asked = before.op?.kind === 'take' && before.op.text === localText(before)
     const untouched = isPristine(before.form) && (before.base === null || before.base.text === null)
     // an ended session is no answer about what is stored: only `removed` can excuse a wipe
-    const sessionEnded = event.type === 'failed' && event.failure.status === 401
+    const sessionEnded = event.type === 'ended' || (event.type === 'failed' && event.failure.status === 401)
     const saved = !sessionEnded && before.base !== null && before.other === null && w.history[before.base.version]?.text === localText(before)
     // forgotten with the session: the gateway was last seen holding this, and no write since could have changed that
     const removed = sessionEnded && !moved && w.history[observed]?.text === localText(before) && !unanswered.some((u) => u.base >= observed)
@@ -156,7 +160,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     if (after.base.text !== localText(after) && !explained) fail('another device’s plan taken as the base without showing it')
   }
   // 5. When the session ends, a plan the gateway holds as it is on screen does not stay there; anything else does.
-  if (event.type === 'failed' && event.failure.status === 401 && before.op?.id === event.id) {
+  if (event.type === 'ended' || (event.type === 'failed' && event.failure.status === 401 && before.op?.id === event.id)) {
     const held = !moved && !w.unreadable && w.server.text === localText(before) && observed === w.server.version && unanswered.length === 0
     const gone = isPristine(after.form) && after.base === null && after.other === null && after.locked === null && after.pending.length === 0 && after.firsts.length === 0
     if (held && !isPristine(before.form) && !gone) fail('a saved plan stays after the session ended')
@@ -279,6 +283,17 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
     ])
   }
   out.push([w.session ? 'session ends' : 'log in', () => (w.session ? endSession(w) : { ...w, session: true })])
+  // the screen may be told at any time after the session ended: a log out, or a 401 another read got
+  if (!w.session && step(s, { type: 'ended' })[0] !== s) {
+    out.push([
+      'the screen is told the session ended',
+      (trail) => {
+        const next = apply(w, { type: 'ended' }, trail)
+        // an answer to the operation it dropped is waited for by nobody
+        return { ...next, net: next.net.filter((n) => n.request.id !== s.op?.id || n.answer === null) }
+      },
+    ])
+  }
   if (w.others < bounds.others) {
     for (const cash of [1, 2]) {
       out.push([
@@ -295,29 +310,59 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
   return out
 }
 
-/** Two worlds with the same key behave the same from here on. */
+/**
+ * Two worlds with the same key behave the same from here on. A version counts only by which others it equals and which
+ * are newer (0 is "nothing saved"; a new one is newer than all), so the key numbers the versions something still names, in
+ * their order, and keeps of the history only those. A version that nothing names can never be named again.
+ * This holds while planSync.ts asks of a version only whether it is 0, equal to another or newer than it. Code that
+ * reckons with the numbers themselves (base + 1) needs them back in the key.
+ */
 function keyOf(w: World): string {
-  const { form: f, generation: _, seq: __, note, wipes, op, ...client } = w.client
+  const { form: f, generation: _, seq: __, note, wipes, op, base, other, locked, pending, ...client } = w.client
   const current = op?.id
+  const opBase = op && 'base' in op ? op.base : 0
+  const named = [...new Set([
+    w.server.version,
+    w.observed,
+    base?.version ?? 0,
+    other?.version ?? 0,
+    locked?.version ?? 0,
+    opBase,
+    ...pending.map((p) => p.base),
+    ...w.unanswered.map((u) => u.base),
+    ...w.net.flatMap((n) => [
+      'version' in n.request ? n.request.version : 0,
+      typeof n.answer === 'object' && n.answer && 'version' in n.answer ? n.answer.version : 0,
+      typeof n.answer === 'object' && n.answer && 'saved' in n.answer ? n.answer.saved : 0,
+    ]),
+  ])].filter((v) => v > 0).sort((a, b) => a - b)
+  const rank = (version: number) => (version === 0 ? 0 : named.indexOf(version) + 1)
+  const answerKey = (a: Answer | null) =>
+    a === null || a === 'deleted' || 'status' in a ? a : 'saved' in a ? { saved: rank(a.saved) } : { version: rank(a.version), text: a.text }
   return JSON.stringify([
     documentText(f, MONTH),
     client,
+    base && { ...base, version: rank(base.version) },
+    other && { ...other, version: rank(other.version) },
+    locked && { ...locked, version: rank(locked.version) },
+    pending.map((p) => ({ ...p, base: rank(p.base) })),
     wipes > 0,
     // the wording reads these notes
     note?.kind === 'deleted' || note?.kind === 'reappeared' ? note.kind : null,
     note?.kind === 'saveFailed' || note?.kind === 'deleteFailed' ? [note.kind, note.code] : null,
-    op && { ...op, id: 0 },
-    w.server,
+    op && { ...op, id: 0, base: rank(opBase) },
+    [rank(w.server.version), w.server.text],
     w.unreadable,
     // of a request's number only this counts: whether the screen still waits to see that write arrive
-    Object.values(w.history).map((h) => [h.by, h.text, w.unanswered.some((u) => u.id === h.id)]),
-    w.counter,
+    named.map((v) => [w.history[v]!.by, w.history[v]!.text, w.unanswered.some((u) => u.id === w.history[v]!.id)]),
+    // what another device ever wrote: a write of the screen's with that very text is not told apart from it
+    [...new Set(Object.values(w.history).flatMap((h) => (h.by === 'other' ? [h.text] : [])))].sort(),
     w.session,
-    w.observed,
+    rank(w.observed),
     w.moved,
     w.sawGone,
-    w.unanswered.map((u) => [u.id === current, u.base, u.text, u.failed, u.afterDelete]),
-    w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? n.request.version : 0, 'body' in n.request ? n.request.body : '', n.answer]),
+    w.unanswered.map((u) => [u.id === current, rank(u.base), u.text, u.failed, u.afterDelete]),
+    w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? rank(n.request.version) : 0, 'body' in n.request ? n.request.body : '', answerKey(n.answer)]),
     w.others,
     w.sent,
   ])

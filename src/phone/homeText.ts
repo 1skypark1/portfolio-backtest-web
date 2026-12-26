@@ -1,5 +1,7 @@
 // The short words of the phone's first screen. The exact values and times stay in the sheets (money.ts).
 
+import { dayText } from '../lib/dates'
+
 /** A decimal string as a whole number, half away from zero. Text that is not a decimal is returned as it is. */
 export function roundWhole(text: string): string {
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
@@ -16,12 +18,6 @@ function inSeoul(at: Date): { day: string; time: string } {
   const parts = seoul.formatToParts(at)
   const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? ''
   return { day: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}` }
-}
-
-/** A `YYYY-MM-DD` day as `M월 D일`. */
-export function dayText(day: string, withYear: boolean): string {
-  const [year, month, date] = day.split('-')
-  return `${withYear ? `${year}년 ` : ''}${Number(month)}월 ${Number(date)}일`
 }
 
 /** A deadline by the calendar in Korea: today and tomorrow by name, any other day by its date. */

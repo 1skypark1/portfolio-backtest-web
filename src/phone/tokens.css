@@ -1,30 +1,48 @@
 /*
- * The phone's look (docs/design/phone-draft.html), in the one place that redefines tokens. AppShell marks `.app` with
- * data-phone when the app container is narrower than 768, so nothing here reaches a wider screen. The tokens sit on
- * :root so that the dialogs, the "?" sheets, the body behind the frame and the charts read the same values.
- * Text is in rem, so a reader's larger text still scales it.
+ * The phone's look (docs/design/phone-v2.html), in the one place that redefines tokens. AppShell marks `.app` with
+ * data-phone when the app container is narrower than 768. The tokens sit on :root so that the dialogs, the "?" sheets,
+ * the body behind the frame and the charts read the same values. Text is in rem, so a reader's larger text scales it.
  */
 
-/* A chart reads its colours on its first paint, before the app has said it is a phone, so the colour of a phone's mark is
-   defined at every width; only the phone's own rules and marks use it. */
+/* A chart reads its colours on its first paint, before the app has said it is a phone, so the accent, the danger colours
+   and the phone's warning are defined at every width; from 768 nothing else uses them. */
 :root {
-  --phone-warning: #b84300;
+  --accent: #4b4ded;
+  --accent-fill: #4b4ded;
+  --accent-wash: rgba(75, 77, 237, 0.1);
+  --danger: #c90014;
+  --danger-fill: #d70015;
+  --danger-wash: #ffeceb;
+  --phone-warning: #a63c00;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])) {
+    --accent: #9d9bff;
+    --accent-fill: #5b59f0;
+    --accent-wash: rgba(133, 131, 255, 0.18);
+    --danger: #ff7a73;
+    --danger-fill: #d70015;
+    --danger-wash: #3a1416;
     --phone-warning: #ffb340;
   }
 }
 
 :root[data-theme='dark'] {
+  --accent: #9d9bff;
+  --accent-fill: #5b59f0;
+  --accent-wash: rgba(133, 131, 255, 0.18);
+  --danger: #ff7a73;
+  --danger-fill: #d70015;
+  --danger-wash: #3a1416;
   --phone-warning: #ffb340;
 }
 
 :root:has(.app[data-phone='true']) {
   --plate: #f2f2f7;
   --panel: #ffffff;
-  --well: #e6e6eb;
+  --fill: #e9e9ee;
+  --well: #e9e9ee;
   --ink: #000000;
   --ink-2: #636368;
   --ink-3: #636368;
@@ -32,27 +50,27 @@
   --rule-strong: #c7c7cc;
   --control: #ffffff;
   --inverse-ink: #ffffff;
-  --inverse-warning: #ffb340;
-  --inverse-up: #ff6b64;
-  --inverse-down: #5ca8ff;
-  --inverse-good: #3ddc64;
   --hover: rgba(0, 0, 0, 0.04);
-  --up: #d70015;
-  --down: #0058d0;
+  --up: #c90014;
+  --up-wash: rgba(215, 0, 21, 0.09);
+  --down: #0052c4;
+  --down-wash: rgba(0, 88, 208, 0.09);
   --flat: #636368;
-  --diverging-negative: #0058d0;
-  --diverging-positive: #d70015;
+  --diverging-negative: #0052c4;
+  --diverging-positive: #c90014;
+  --status-critical: var(--danger);
+  --status-critical-wash: var(--danger-wash);
   --status-warning: var(--phone-warning);
-  /* The words on two of the data-level bars of the evidence sheet: the page's softer ink reads under 4.5 there. */
-  --level-backtested-ink: #000000;
   --status-warning-wash: #fff1dc;
   --status-good: #1f7a35;
+  --warning-fill: #ff9500;
+  --warning-wash: var(--status-warning-wash);
   --good-fill: #34c759;
-  --warn-fill: #ff9500;
+  --warn-fill: var(--warning-fill);
   --quiet-fill: #6b6b72;
-  --fill: #e6e6eb;
-  --glass: rgba(255, 255, 255, 0.72);
-  --glass-solid: #ffffff;
+  /* The words on two of the data-level bars of the evidence sheet: the page's softer ink reads under 4.5 there. */
+  --level-backtested-ink: #000000;
+  --bar: rgba(249, 249, 251, 0.97);
   --shade: 0 6px 26px rgba(0, 0, 0, 0.14);
   --seg-on: #ffffff;
   --grid-line: #e2e2e7;
@@ -60,28 +78,42 @@
   --axis-text: #636368;
   --plate-edge: none;
 
-  --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-md: 1.0625rem;
-  --text-lg: 1.25rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
-  --text-hero: min(3rem, 12.4vw);
+  /* The seven sizes of the phone (docs/design/phone.md). Every font size on a phone is one of them
+     (src/phone/fontSizes.test.ts); the app's own size names are pointed at them. */
+  --t-hero: 2.5rem;
+  --t-title: 1.75rem;
+  --t-head: 1.25rem;
+  --t-body: 1.0625rem;
+  --t-sub: 0.9375rem;
+  --t-cap: 0.8125rem;
+  --t-tab: 0.6875rem;
 
-  --radius-plate: 26px;
-  --radius-well: 14px;
-  --radius-control: 14px;
+  --text-xs: var(--t-cap);
+  --text-sm: var(--t-sub);
+  --text-md: var(--t-body);
+  --text-lg: var(--t-head);
+  --text-xl: var(--t-head);
+  --text-2xl: var(--t-title);
+  --text-hero: var(--t-hero);
+
+  --r-card: 20px;
+  --r-ctl: 12px;
+  --h-ctl: 50px;
+  --pad: 16px;
+  --gap: 12px;
+  --section: 24px;
+  --radius-plate: var(--r-card);
+  --radius-well: var(--r-ctl);
+  --radius-control: var(--r-ctl);
   --gutter: 16px;
-  /* The floating tab bar: its height, how far it sits from the bottom, and what a scroller keeps free under its last line. */
-  --dock-gap: max(16px, var(--safe-b));
-  --dock: calc(66px + var(--dock-gap) + 8px);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])):has(.app[data-phone='true']) {
     --plate: #000000;
     --panel: #1c1c1e;
-    --well: #38383c;
+    --fill: #2c2c2e;
+    --well: #2c2c2e;
     --ink: #ffffff;
     --ink-2: #a1a1a8;
     --ink-3: #a1a1a8;
@@ -89,26 +121,22 @@
     --rule-strong: #4a4a4f;
     --control: #2c2c2e;
     --inverse-ink: #000000;
-    --inverse-warning: #b84300;
-    --inverse-up: #d70015;
-    --inverse-down: #0058d0;
-    --inverse-good: #1f7a35;
     --level-proxy-ink: #000000;
     --hover: rgba(255, 255, 255, 0.08);
-    --up: #ff6b64;
-    --down: #5ca8ff;
+    --up: #ff7a73;
+    --up-wash: rgba(255, 107, 100, 0.12);
+    --down: #6cb0ff;
+    --down-wash: rgba(92, 168, 255, 0.16);
     --flat: #a1a1a8;
-    --diverging-negative: #5ca8ff;
-    --diverging-positive: #ff6b64;
+    --diverging-negative: #6cb0ff;
+    --diverging-positive: #ff7a73;
     --status-warning-wash: #33240c;
     --status-good: #3ddc64;
+    --warning-fill: #ff9f0a;
     --good-fill: #30d158;
-    --warn-fill: #ff9f0a;
-    --fill: #38383c;
-    --glass: rgba(44, 44, 48, 0.74);
-    --glass-solid: #2c2c2f;
+    --bar: rgba(22, 22, 24, 0.97);
     --shade: 0 6px 26px rgba(0, 0, 0, 0.6);
-    --seg-on: #6a6a70;
+    --seg-on: #5a5a60;
     --grid-line: #323236;
     --axis-line: #4a4a4f;
     --axis-text: #a1a1a8;
@@ -118,7 +146,8 @@
 :root[data-theme='dark']:has(.app[data-phone='true']) {
   --plate: #000000;
   --panel: #1c1c1e;
-  --well: #38383c;
+  --fill: #2c2c2e;
+  --well: #2c2c2e;
   --ink: #ffffff;
   --ink-2: #a1a1a8;
   --ink-3: #a1a1a8;
@@ -126,26 +155,22 @@
   --rule-strong: #4a4a4f;
   --control: #2c2c2e;
   --inverse-ink: #000000;
-  --inverse-warning: #b84300;
-  --inverse-up: #d70015;
-  --inverse-down: #0058d0;
-  --inverse-good: #1f7a35;
   --level-proxy-ink: #000000;
   --hover: rgba(255, 255, 255, 0.08);
-  --up: #ff6b64;
-  --down: #5ca8ff;
+  --up: #ff7a73;
+  --up-wash: rgba(255, 107, 100, 0.12);
+  --down: #6cb0ff;
+  --down-wash: rgba(92, 168, 255, 0.16);
   --flat: #a1a1a8;
-  --diverging-negative: #5ca8ff;
-  --diverging-positive: #ff6b64;
+  --diverging-negative: #6cb0ff;
+  --diverging-positive: #ff7a73;
   --status-warning-wash: #33240c;
   --status-good: #3ddc64;
+  --warning-fill: #ff9f0a;
   --good-fill: #30d158;
-  --warn-fill: #ff9f0a;
-  --fill: #38383c;
-  --glass: rgba(44, 44, 48, 0.74);
-  --glass-solid: #2c2c2f;
+  --bar: rgba(22, 22, 24, 0.97);
   --shade: 0 6px 26px rgba(0, 0, 0, 0.6);
-  --seg-on: #6a6a70;
+  --seg-on: #5a5a60;
   --grid-line: #323236;
   --axis-line: #4a4a4f;
   --axis-text: #a1a1a8;

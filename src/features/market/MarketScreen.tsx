@@ -40,12 +40,13 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
 }
 
 /** The title, the warnings and the reading/absent/unreadable states around the screen's body, the same at every width. */
-export function MarketFrame({ state, today = utcToday(), className, staleIcon, children }: { state: MarketLoad | null; today?: string; className?: string; /** The phone's one-line warning. */ staleIcon?: boolean; children(file: MarketFile): ReactNode }) {
+export function MarketFrame({ state, today = utcToday(), className, staleIcon, titleInHead, children }: { state: MarketLoad | null; today?: string; className?: string; /** The phone's one-line warning. */ staleIcon?: boolean; titleInHead?: boolean; children(file: MarketFile): ReactNode }) {
   const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null
   return (
     <div className={className ? `acct mkt ${className}` : 'acct mkt'} data-testid="market">
       <div className="acct__in">
-        <h1 className="acct-h1">시장</h1>
+        {/* A phone's head shows the title (src/phone/PhoneHead). */}
+        <h1 className={titleInHead ? 'visually-hidden' : 'acct-h1'}>시장</h1>
         {state?.status === 'ready' ? <StaleDataWarning generatedAt={state.file.generatedAt} /> : null}
         {stale === null ? null : (
           <p className="mkt__stale" role="status" data-testid="market-stale">
