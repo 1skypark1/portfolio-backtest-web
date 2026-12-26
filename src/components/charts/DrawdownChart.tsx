@@ -49,7 +49,8 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     const marks = zoneMarks(zones, n, theme, { labels: !narrow, labelPosition: 'insideBottom' })
     const range = zoom.read()
     // Fit to what the zoom shows, so a shallow year is not squeezed against the top of a deep range.
-    const floor = drawdownFloor(visibleResults.map((r) => r.drawdown.subarray(view.from, view.to + 1)))
+    // With large text in a small chart the deepest point's name and the zones' need their own lines at the bottom.
+    const floor = drawdownFloor(visibleResults.map((r) => r.drawdown.subarray(view.from, view.to + 1)), compact && largeText() ? 1.5 : undefined)
     let column: ReturnType<typeof phoneValueAxis> | null = null
     if (phone) {
       // From 0% down to the deepest value shown, and at least a point so that a line at 0% has a scale.

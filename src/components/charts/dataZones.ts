@@ -401,14 +401,15 @@ export const drawdownStep = (floor: number): number => (floor >= -0.25 ? 0.05 : 
 
 /**
  * Lower bound of the drawdown axis: a little past the deepest value, so the line never touches the bottom edge and the
- * zone labels have room, on a step so that the last two words never stand close together (#189). Never above -5 points.
+ * zone labels have room, on a step so that the last two words never stand close together (#189). Never above -5 points
+ * nor below -100%. A larger `reach` leaves more room under the deepest point.
  */
-export function drawdownFloor(series: readonly ArrayLike<number>[]): number {
+export function drawdownFloor(series: readonly ArrayLike<number>[], reach = 1.12): number {
   let low = 0
   for (const values of series) {
     for (let i = 0; i < values.length; i++) if (values[i]! < low) low = values[i]!
   }
-  const past = Math.min(-0.05, low * 1.12)
+  const past = Math.max(-1, Math.min(-0.05, low * reach))
   const step = drawdownStep(past)
   return Math.round(Math.floor(past / step + 1e-9) * step * 100) / 100
 }

@@ -191,6 +191,13 @@ describe('axis choices', () => {
     expect(drawdownFloor([[0, -0.5, -0.2]])).toBeCloseTo(-0.6)
     // Past −40% the axis labels every ten points, so it ends on ten: not at −45%, a label's height under −40% (#189).
     expect(drawdownFloor([[0, -0.3605], [0, -0.3206]])).toBeCloseTo(-0.5)
+    // Where the large text needs more room under the trough, a third of the axis is left there, and never past −100%.
+    for (const low of [-0.01, -0.2, -0.32, -0.36, -0.52, -0.66]) {
+      const floor = drawdownFloor([[0, low]], 1.5)
+      expect(floor, `${low}`).toBeLessThanOrEqual(low * 1.5 + 1e-9)
+      expect(floor / drawdownStep(floor), `${low}`).toBeCloseTo(Math.round(floor / drawdownStep(floor)))
+    }
+    expect(drawdownFloor([[0, -0.95]], 1.5)).toBeCloseTo(-1)
     for (const low of [-0.01, -0.13, -0.2, -0.29, -0.36, -0.52, -0.6, -0.77]) {
       const floor = drawdownFloor([[0, low]])
       expect(floor / drawdownStep(floor), `${low}`).toBeCloseTo(Math.round(floor / drawdownStep(floor)))

@@ -196,6 +196,11 @@ for (const [width, zoom] of [[820, false], [1180, false], [1280, false], [1440, 
       // Each chart says where the record begins, and the drawdown its deepest point, with large text too.
       const drawn = (await shown())[0]!.words.map(([text]) => text).join(' | ')
       for (const word of ['대체 자산 포함', '실측', ...(chart === 'chart-drawdown' ? ['최대 낙폭'] : [])]) expect(drawn, `${chart} at ${width}`).toContain(word)
+      // And the names do not lie on one another: the deepest point's stands a line clear of the zones'.
+      const spans = (await shown())[0]!.words
+      const names = spans.filter(([text]) => /^(대체 자산 포함|실측|최대 낙폭)/.test(text))
+      const covered = names.flatMap(([a, left, right, y], i) => names.slice(i + 1).filter(([, l, r, other]) => l < right && r > left && Math.abs(other - y) < (zoom ? 26 : 13)).map(([b]) => `${a} / ${b}`))
+      expect(covered, `${chart} at ${width}`).toEqual([])
     }
   })
 }
