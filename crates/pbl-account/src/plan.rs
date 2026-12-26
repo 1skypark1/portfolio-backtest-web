@@ -240,13 +240,11 @@ pub fn gate(
     ctx: &GateContext,
     now: Millis,
 ) -> Vec<Code> {
-    let mut codes = Vec::new();
-    // first, so that the record of the check shows it: a new target lifts it, not the next check
+    // alone: the others may pass at the next check, and beside them the log would hide the one that only a new target lifts
     if target.has_won_symbol() {
-        codes.push(Code::ConfigInvalid);
+        return vec![Code::ConfigInvalid];
     }
-    codes.extend(gate_observation(snapshot, target, cfg, ctx, now));
-    codes
+    gate_observation(snapshot, target, cfg, ctx, now)
 }
 
 /// The part of [`gate`] that does not look at what the target holds.

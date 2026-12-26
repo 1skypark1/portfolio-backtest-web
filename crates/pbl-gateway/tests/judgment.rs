@@ -2682,3 +2682,31 @@ fn p4_with_nothing_due_money_waiting_in_the_account_is_a_contribution_plan() {
     };
     assert_eq!(p.plan.reason, Reason::Contribution);
 }
+
+/// Issue #190: such a target is blocked for what it holds, also when the broker did not say what kind of day it is.
+#[test]
+fn p2_a_recorded_target_with_a_korean_symbol_says_so_without_the_day_facts() {
+    let mut target = half_half();
+    target.assets[0].symbol = "005930".into();
+    target.rule = Rule::Calendar {
+        period: pbl_account::target::Period::Monthly,
+    };
+    let hash = canon::hex(&target.hash().unwrap());
+    let at = "2000-01-03T14:35:00.000Z";
+    let (view, snap) = planning_world(vec![
+        (
+            at,
+            Event::TargetProposed(TargetProposed {
+                target,
+                target_hash: hash.clone(),
+                effective_at: t(at),
+            }),
+        ),
+        (at, Event::TargetEffective(TargetRef { target_hash: hash })),
+    ]);
+    let j = judge_plan_at(&view, &snap, true, &[]);
+    assert_eq!(j.codes, [Code::ConfigInvalid]);
+    assert!(j.events.is_empty() && j.halted_by_check.is_empty());
+    let j = judge_plan_at(&view, &snap, true, &[Code::OwnerHalt]);
+    assert_eq!(j.codes, [Code::OwnerHalt]);
+}

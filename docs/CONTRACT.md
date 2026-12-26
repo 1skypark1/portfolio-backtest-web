@@ -588,7 +588,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - 계획에 든 종목에 미체결 주문이 없다.
   - 마지막 대사가 OK이고 `maxReconcileAgeSec`(기본 600) 안에 했다.
   - UNKNOWN 주문이 없고 정지 상태가 아니다.
-  - 목표에 국내 종목이 없다(T1). 있으면 `CONFIG_INVALID`이고, 정지가 아닌 다른 막음 코드보다 먼저 적는다.
+  - 목표에 국내 종목이 없다(T1). 있으면 이 절의 다른 막음 코드는 판정하지 않고 `CONFIG_INVALID` 하나만 낸다. 다음 점검에서 풀리는 코드와 섞이면 기록 화면이 진짜 이유를 가린다. 정지 중이면 정지 코드만 낸다. 대사가 목록을 기다린다는 `RECONCILE_STALE`(§8.9 R7)은 계획 판정 전에 적으므로 함께 남을 수 있다.
 - **P3. 컷오프.** 컷오프 `cutoffAt`은 정규장 마감에서 `leadMin`(기본 60분)을 뺀 시각이다. 마감은 브로커 장 캘린더 값을 쓰고, 조기 마감일도 그 값을 따른다(가정 A11·A19). 컷오프는 계획을 만들 수 있는 시한(P2)이고, 계획의 모든 다리가 묶여야 하는 시한(P13)이다. 계획의 수명이 끝나는 시각이 아니다. 컷오프에 만료되는 것은 `PROPOSED` 계획뿐이다(P11).
 - **P4. 판정과 크기.** 언제 하고 목표를 어디로 맞추는지는 §4가 정한다. 아래는 실계좌에서 §4와 다르거나 §4가 정하지 않은 곳이다.
   - **대상 종목.** 계획은 목표의 종목만 다룬다. 목표 밖 보유는 판정 분모와 T0에서 빼고 화면에 따로 보여 준다. 계획을 막지 않고, 계획이 사거나 팔지 않는다.
@@ -850,7 +850,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `GET /api/v1/account` | 세션 | `asOf`, `stale`, `totalUsd`, `totalKrw`, `fxUsdKrw`, `cashUsd`, `cashKrw`, `positions[{symbol, qty, priceUsd, valueUsd, weightPct, targetPct, lowerPct, upperPct, band}]`, `curve[{date, totalUsd}]` |
 | `GET /api/v1/plans/current` | 세션 | `plan`: null 또는 `{planId, planHashPrefix, state, variant, funded, reason, createdAt, cutoffAt, legs[{legNo, symbol, side, qty, orderType, timeInForce, limitPriceUsd, estNotionalUsd, match}], totals{sellUsd, buyUsd, feeUsd, slippageUsd}, dollars{haveUsd, needUsd, shortUsd}, after[{symbol, weightPct}], alternatives[{variant, planId, funded}]}` |
 | `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
-| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd`. 유효한 목표에 국내 종목이 있으면 409 `invalid_target`(T1) |
+| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd`. 유효한 목표에 국내 종목이 있으면 409 `invalid_target`(T1). 정지 중이거나 관측이 없으면 목표와 관계없이 빈 `legs`다 |
 | `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next`. 체결 행은 `side`를 갖고, `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도 (기준−평균)/기준). `meanDiffPct`와 같은 부호다 |
 | `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `meanCloseDiffPct?`, `assumedSlipPct`. `meanCloseDiffPct`는 종가 대비 차이가 있는 체결만의 평균이고 없으면 빠진다. `/log` 체결 행도 `closeDiffPct?`를 갖는다. 부호는 `diffPct`와 같다(불리한 쪽이 양수) |
 | `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |

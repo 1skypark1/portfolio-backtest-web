@@ -7047,6 +7047,131 @@
       "why": "T1, P2: 005930 is a KRX code, so the target gives no plan. Everything else about the case is fresh."
     },
     {
+      "name": "block_korean_symbol_stale_quote",
+      "op": "build",
+      "reason": "band",
+      "variant": "full",
+      "target": {
+        "assets": [
+          {
+            "symbol": "005930",
+            "weightBp": 5000,
+            "lowerBp": 4000,
+            "upperBp": 6000
+          },
+          {
+            "symbol": "BBB",
+            "weightBp": 3000,
+            "lowerBp": 2000,
+            "upperBp": 4000
+          },
+          {
+            "symbol": "CCC",
+            "weightBp": 2000,
+            "lowerBp": 1000,
+            "upperBp": 3000
+          }
+        ],
+        "rule": {
+          "kind": "band",
+          "bandBp": 500,
+          "policy": "full"
+        },
+        "cooldownHours": 72
+      },
+      "snapshot": {
+        "takenAt": "2026-03-10T16:59:40.000Z",
+        "tradingDate": "2026-03-10",
+        "session": {
+          "state": "OPEN",
+          "closeAt": "2026-03-10T20:00:00.000Z",
+          "cutoffAt": "2026-03-10T19:00:00.000Z"
+        },
+        "holdings": [
+          {
+            "symbol": "005930",
+            "qty": 60,
+            "sellableQty": 60
+          },
+          {
+            "symbol": "BBB",
+            "qty": 30,
+            "sellableQty": 30
+          },
+          {
+            "symbol": "CCC",
+            "qty": 10,
+            "sellableQty": 10
+          }
+        ],
+        "cash": {
+          "usdBuyingPower": "500.00",
+          "krwBuyingPower": "0"
+        },
+        "openOrders": [],
+        "quotes": [
+          {
+            "symbol": "005930",
+            "priceUsd": "100.00",
+            "quoteAt": "2026-03-10T06:30:00.000Z"
+          },
+          {
+            "symbol": "BBB",
+            "priceUsd": "50.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "CCC",
+            "priceUsd": "200.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          }
+        ],
+        "prevClose": [
+          {
+            "symbol": "005930",
+            "closeUsd": "100.00"
+          },
+          {
+            "symbol": "BBB",
+            "closeUsd": "50.00"
+          },
+          {
+            "symbol": "CCC",
+            "closeUsd": "200.00"
+          }
+        ],
+        "fxUsdKrw": "1300.50",
+        "commissionRate": "0.0001",
+        "parts": {
+          "holdings": "2026-03-10T16:59:36.000Z",
+          "cash": "2026-03-10T16:59:38.000Z",
+          "quotes": "2026-03-10T16:59:40.000Z"
+        }
+      },
+      "openOrdersBefore": [],
+      "config": {
+        "now": "2026-03-10T17:00:00.000Z",
+        "ruleVersion": "1",
+        "slipBp": 100,
+        "feeReserveUsd": "0.00",
+        "maxQuoteAgeSec": 60,
+        "maxSpreadSec": 20,
+        "maxReconcileAgeSec": 600,
+        "leadMin": 60
+      },
+      "state": {
+        "reconcileOk": true,
+        "reconcileAt": "2026-03-10T16:55:00.000Z",
+        "halted": false
+      },
+      "expected": {
+        "blocked": [
+          "CONFIG_INVALID"
+        ]
+      },
+      "why": "P2: the Korean quote is from the Korean close; STALE_QUOTE is not judged beside CONFIG_INVALID."
+    },
+    {
       "name": "check_good_plan_unfunded",
       "op": "check",
       "reason": "band",

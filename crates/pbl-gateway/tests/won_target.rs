@@ -47,6 +47,27 @@ fn korean_close(h: &Harness) {
     );
 }
 
+/// `T0` is a Wednesday, so 72 hours later is a Saturday; the next session is two days on.
+fn to_the_monday_after(h: &Harness, saturday: Millis) {
+    h.advance(saturday.0 + 48 * 3_600_000 - h.clock_ms());
+    h.refresh_days();
+    korean_close(h);
+}
+
+/// What a gateway before the fix left in the ledger for a change that waits. Returns when it becomes valid.
+fn record_pending(h: &Harness, target: Target) -> Millis {
+    let target_hash = canon::hex(&target.hash().unwrap());
+    let at = h.gw.clock.now();
+    let effective_at = Millis(at.0 + 72 * 3_600_000);
+    let proposed = Event::TargetProposed(TargetProposed {
+        target,
+        target_hash,
+        effective_at,
+    });
+    h.gw.core.lock().unwrap().commit(at, &proposed).unwrap();
+    effective_at
+}
+
 /// What a gateway before the fix left in the ledger: the target proposed and in effect.
 fn record_target(h: &Harness, target: Target) {
     let target_hash = canon::hex(&target.hash().unwrap());
@@ -132,7 +153,7 @@ async fn a_recorded_korean_target_is_read_but_not_planned_and_nothing_halts() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_recorded_korean_target_gives_its_reason_first_under_every_rule() {
+async fn a_recorded_korean_target_gives_only_its_reason_under_every_rule() {
     for rule in [
         Rule::None {},
         Rule::Calendar {
@@ -147,7 +168,9 @@ async fn a_recorded_korean_target_gives_its_reason_first_under_every_rule() {
         h.ctl
             .set_quote("005930", "70000", QuoteTime::AgeSec(8 * 3600));
         let r = h.check(CheckKind::Regular).await;
-        assert_eq!(r.codes.first(), Some(&Code::ConfigInvalid), "{r:?}");
+        assert_eq!(r.codes, [Code::ConfigInvalid], "{r:?}");
+        let log = api::log(&h.gw, Some("CHECK"), None);
+        assert_eq!(log["items"][0]["code"], "CONFIG_INVALID", "{log}");
         assert_eq!(h.count("PLAN_PROPOSED"), 0);
         assert!(h.halt_codes().is_empty());
     }
@@ -178,13 +201,35 @@ async fn a_valid_target_replaces_a_recorded_korean_one_and_the_holding_does_not_
     let h = old_ledger(won_target()).await;
     h.check(CheckKind::Regular).await;
     let at = h.gw.propose_target(target_3()).unwrap();
-    h.advance(at.0 - h.clock_ms());
-    h.refresh_days();
-    korean_close(&h);
+    to_the_monday_after(&h, at);
     let r = h.check(CheckKind::Regular).await;
     assert!(!r.codes.contains(&Code::ConfigInvalid), "{r:?}");
     assert!(h.count("PLAN_PROPOSED") > 0, "{r:?}");
     assert!(api::contribution(&h.gw, "2000").is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_korean_change_that_waits_becomes_valid_and_blocks_or_can_be_cancelled() {
+    for cancel in [false, true] {
+        let h = start(Scenario::baseline_fixed(T0)).await;
+        korean_holding(&h);
+        h.gw.propose_target(target_3()).unwrap();
+        let effective_at = record_pending(&h, won_target());
+        let h = h.restart();
+        h.past_first_reconcile_grace();
+        // while it waits, the target in effect is planned
+        let r = h.check(CheckKind::Regular).await;
+        assert!(!r.codes.contains(&Code::ConfigInvalid), "{r:?}");
+        if cancel {
+            h.gw.cancel_pending_target(&h.shown_change()).unwrap();
+        }
+        to_the_monday_after(&h, effective_at);
+        let planned = h.count("PLAN_PROPOSED");
+        let r = h.check(CheckKind::Regular).await;
+        assert_eq!(r.codes.contains(&Code::ConfigInvalid), !cancel, "{r:?}");
+        assert_eq!(h.count("PLAN_PROPOSED") > planned, cancel, "{r:?}");
+        assert!(h.halt_codes().is_empty());
+    }
 }
 
 /// A check of an older gateway did record plan hashes for such a target. The replay still derives them, so the shadow report
