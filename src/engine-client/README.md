@@ -55,7 +55,7 @@ UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(�
 - 워커는 요청을 도착 순서대로 하나씩 처리한다(`load`가 비동기여도 그 뒤의 `run`은 기다린다. wasm 초기화는 `load`에서 한다).
 - 클라이언트는 한 번에 하나만 보내고 채널당 하나만 대기시킨다. 슬라이더를 끄는 동안 워커에 요청이 쌓이지 않고, 대기 중에 밀려난 요청은 `{ status: 'stale' }`로 끝난다. 이미 적용한 것보다 오래된 응답도 `stale`이다.
 - 채널: `main`(화면의 계산)이 먼저, 나머지(`preview`, `sensitivity`, `forecast`, `scenarios`)는 그 뒤.
-- 전망은 `getForecastClient()`의 **두 번째 워커**가 받는다(제한 시간 120초). 5,000경로를 도는 동안에도 실험실의 `getEngineClient()` 워커는 기다리지 않는다(`forecast.test.ts`, `e2e/forecast.spec.ts`).
+- 전망은 `getForecastClient()`의 **두 번째 워커**가 받는다(제한 시간 120초). 5,000경로를 도는 동안에도 백테스트의 `getEngineClient()` 워커는 기다리지 않는다(`forecast.test.ts`, `e2e/forecast.spec.ts`).
 - 은퇴 가능 시점 탐색은 `getSearchClient()`의 **세 번째 워커**가 받는다(제한 시간 600초, 탐색은 전망 여러 번이라 오래 걸린다). 바뀐 계획의 첫 결과가 탐색 뒤에서 기다리지 않고, 시나리오 비교의 은퇴 가능 시점도 이 워커가 센다(엔진이 가진 기본 계획의 탐색을 다시 쓴다).
 - `cancel()`은 돌고 있거나 대기 중인 요청을 `stale`로 끝내고, 돌던 것이 있으면 워커를 버린다(계산은 달리 끊을 수 없다). 사라진 계획의 탐색이 다음 탐색을 막지 않게 하는 데 쓴다.
 - `forget()`은 `cancel()` 뒤에 놀고 있는 워커까지 버린다. 엔진의 탐색 캐시는 인생 계획 전체를 쥐고 있으므로, 계획이 화면에서 걷힐 때(로그아웃, `useSavedPlan`의 `wipes`) 전망의 두 클라이언트에 부른다(`features/forecast/computed.ts`의 `forgetComputations`).
@@ -63,7 +63,7 @@ UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(�
 - 워커가 죽거나(`onerror`, `onmessageerror`) `timeoutMs`(기본 30초) 안에 답이 없으면 그 요청은 거절되고 워커를 새로 띄운다(다음 요청에서 데이터셋을 다시 보낸다). 화면은 이전 결과를 흐리게 두고 신뢰도 줄과 실행 상태에 `view.error`를 보인다.
 - wasm이 트랩(`unreachable`, 메모리 부족)으로 죽으면 그 인스턴스는 다시 쓰지 않는다. 엔진이 `EngineCrashedError`를 던지고, 호스트가 `fatal` 오류 응답을 보내고, 클라이언트가 워커를 버린다. 다음 요청은 새 워커를 띄우고 데이터셋을 다시 보낸다. 엔진은 입력 때문에 패닉하지 않는다는 계약이라 이 길은 닿지 않아야 한다. 인-프로세스 전송에서는 wasm 모듈 인스턴스를 스레드 안에서 공유하고 글루가 모듈을 다시 만들지 않으므로(새 `Engine`을 만들어도 모듈은 그대로다) 그 충돌은 최종이다. 클라이언트는 이후 요청을 "페이지를 새로 고쳐 주세요"로 거절한다(`client.ts`).
 - 데이터셋 `load`가 실패하면(wasm을 못 불러옴 등) 호스트는 다음 요청에 `datasetLost` 오류로 답하고, 클라이언트는 데이터셋을 보냈다고 표시하지 않는다. 다음 요청이 데이터셋을 다시 올리며 wasm 초기화도 다시 시도한다.
-- 워커 스크립트가 한 번도 응답하기 전에 실패하거나 `new Worker`가 던지면(막힌 환경, 모듈 워커를 못 읽는 페이지) 클라이언트는 `inProcess` 전송으로 바꾸고 같은 요청을 다시 보낸다. 그 경우 wasm 엔진은 페이지 스레드에서 돌아 계산 중 화면이 끊길 수 있지만 동작한다. `client.mode`와 `view.mode`가 어느 쪽인지 알려주고, 실험실 화면의 `data-engine-mode`와 e2e(`flow.spec.ts`)가 `worker`임을 확인한다. 이미 돌던 워커의 충돌은 숨기지 않는다.
+- 워커 스크립트가 한 번도 응답하기 전에 실패하거나 `new Worker`가 던지면(막힌 환경, 모듈 워커를 못 읽는 페이지) 클라이언트는 `inProcess` 전송으로 바꾸고 같은 요청을 다시 보낸다. 그 경우 wasm 엔진은 페이지 스레드에서 돌아 계산 중 화면이 끊길 수 있지만 동작한다. `client.mode`와 `view.mode`가 어느 쪽인지 알려주고, 백테스트 화면의 `data-engine-mode`와 e2e(`flow.spec.ts`)가 `worker`임을 확인한다. 이미 돌던 워커의 충돌은 숨기지 않는다.
 
 ## 빌드와 테스트
 
