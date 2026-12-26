@@ -134,7 +134,7 @@ pub struct OrderSpec {
 }
 
 impl OrderSpec {
-    /// A pending LIMIT+CLS (LOC) order with no fills.
+    /// A pending LIMIT+CLS (LOC) order with no fills, in the currency of the symbol's market.
     pub fn pending(
         symbol: &str,
         side: &str,
@@ -155,7 +155,7 @@ impl OrderSpec {
             quantity: Dec::int(qty),
             filled_quantity: Dec::ZERO,
             avg_fill_price: None,
-            currency: "USD".into(),
+            currency: market_of(symbol).1.into(),
             ordered_at_ms,
             canceled_at_ms: None,
             filled_at_ms: None,

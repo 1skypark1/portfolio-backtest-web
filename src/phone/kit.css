@@ -237,4 +237,26 @@
     font-size: var(--t-body);
     font-weight: 600;
   }
+
+  /* Rows as a list: a hairline between its items. */
+  ul.pcard--rows {
+    margin: 0;
+    list-style: none;
+  }
+
+  .pcard--rows > li + li {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  /* A choice too wide for its line (larger text) scrolls; no word of it breaks. */
+  .pseg--scroll {
+    overflow-x: auto;
+  }
+
+  .pseg--scroll > button {
+    flex: 1 0 auto;
+    min-width: 44px;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
 }

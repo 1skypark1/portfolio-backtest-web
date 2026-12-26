@@ -418,8 +418,9 @@ HaltIsFlushed ==  \* Core::flush_system_halts
   /\ CoreFree /\ memHalt /\ memHalt' = FALSE /\ halted' = TRUE
   /\ UNCHANGED <<firstSeen, broker, order, base, lastSnap, lastOk, blocked, ackDue, check, ghosts>>
 
-Restart ==  \* a crash at any point, then Core::open: the ledger is folded again, the memory is gone
-  /\ Faults /\ memHalt' = FALSE /\ EndCheck /\ firstSeen' = NotListed
+Restart ==  \* a crash at any point, then Core::open: the ledger is folded again, the memory is gone. A memory halt comes back from
+            \* its file (#116), unless the process died before the file was written
+  /\ Faults /\ memHalt' \in {FALSE, memHalt} /\ EndCheck /\ firstSeen' = NotListed
   /\ IF Variant = "listed-fill-not-in-ledger"
      THEN base' = [base EXCEPT !.orderFill = IF @ = NotListed THEN @ ELSE orderFill] /\ listedFill' = orderFill
      ELSE UNCHANGED <<base, listedFill>>
