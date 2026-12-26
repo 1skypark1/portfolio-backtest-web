@@ -12,7 +12,7 @@ import { TrendChart } from '../../components/charts/TrendChart'
 import { useTheme } from '../../lib/theme'
 import type { MarketSeries } from '../../lib/market'
 import { periodDays, type ChartPeriod } from './periodCloses'
-import { axisBounds, isRateSeries, levelText, tableRows } from './marketChartData'
+import { axisBounds, axisUnit, isRateSeries, levelText, tableRows } from './marketChartData'
 
 interface TooltipPoint {
   value: [number, number]
@@ -39,7 +39,7 @@ function PhoneMarketChart({ series, period }: { series: MarketSeries; period: Ch
       {dates.length < 2 ? (
         <p className="acct-muted">그릴 종가가 모자랍니다(2개 미만).</p>
       ) : (
-        <TrendChart testId="market-trend" label={`${series.name} 종가 그래프에서 날짜 고르기`} unit={rate ? 'rate' : 'number'} dates={dates} values={levels} value={read} />
+        <TrendChart testId="market-trend" label={`${series.name} 종가 그래프에서 날짜 고르기`} unit={axisUnit(series)} dates={dates} values={levels} value={read} />
       )}
     </div>
   )

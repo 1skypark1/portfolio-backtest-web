@@ -89,6 +89,18 @@ test('writes three years under the chart and amounts beside it, without a press'
   expect((await canvas(page).boundingBox())!.width).toBe((await page.getByTestId('display-charts').boundingBox())!.width)
 })
 
+test('at 320 with doubled text the first and the last year stay under the chart and the middle one goes', async ({ page }) => {
+  await recordCanvasText(page)
+  await page.setViewportSize({ width: 320, height: 700 })
+  // Set before the app starts, as a reader's own text size is: a chart reads it when it is drawn.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')))
+  await open(page)
+  await canvas(page).scrollIntoViewIfNeeded()
+  const years = () =>
+    canvas(page).evaluate((el) => (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement).map(([text]) => text).filter((text) => /^\d{4}$/.test(text)))
+  await expect.poll(years).toEqual(['2000', '2014'])
+})
+
 test('the two statistics switch the chart and the large figure', async ({ page }) => {
   await open(page)
   await expect(page.getByTestId('phone-stat-cagr')).toHaveAttribute('aria-pressed', 'true')

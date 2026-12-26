@@ -9,7 +9,7 @@ import { Segmented } from '../controls'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
-import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, spanEdges, splitByRecord } from './phoneLines'
+import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
 import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import type { ChartProps } from './types'
@@ -39,6 +39,7 @@ interface TooltipPoint {
 
 export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact, phone, aside }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
+  const viewport = useViewportWidth()
   const touch = useMediaQuery(COARSE_POINTER_QUERY)
   const [chosen, setChosen] = useState<Scale | null>(null)
   const dates = results[0]?.dates ?? []
@@ -75,7 +76,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     if (phone) {
       const shown = visibleResults.flatMap((r) => Array.from(r.value.subarray(view.from, view.to + 1), money.toDisplay))
       const bounds = { lo: log?.min ?? shown.reduce((a, b) => Math.min(a, b)), hi: log?.max ?? shown.reduce((a, b) => Math.max(a, b)) }
-      column = phoneValueAxis(theme, valueScale({ ...bounds, last: money.toDisplay(first.value[view.to]!), unit: money.currency, log: log !== null }), log !== null)
+      column = phoneValueAxis(theme, valueScale({ ...bounds, unit: money.currency, log: log !== null }), log !== null)
     }
 
     return {
@@ -101,7 +102,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           return tooltipRows(date, rows, theme, phone ? phoneFontSize() : undefined)
         },
       },
-      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled) : {
+      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid)) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -165,7 +166,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, phone, colorOf, money, theme, zoom.version, zoom.settled])
+  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, phone, colorOf, money, theme, viewport, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({

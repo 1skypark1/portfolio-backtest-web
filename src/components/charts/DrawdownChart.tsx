@@ -8,7 +8,7 @@ import { pct } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
-import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, spanEdges, splitByRecord } from './phoneLines'
+import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
@@ -23,6 +23,7 @@ interface TooltipPoint {
 
 export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme, compact, phone, aside }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
+  const viewport = useViewportWidth()
   const dates = results[0]?.dates ?? []
   const zoom = useChartZoom(dates)
   const names = useMemo(() => uniqueNames(visibleResults.map((r) => r.portfolioName)), [visibleResults])
@@ -50,7 +51,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     if (phone) {
       // From 0% down to the deepest value shown, and at least a point so that a line at 0% has a scale.
       const low = visibleResults.reduce((found, r) => r.drawdown.subarray(view.from, view.to + 1).reduce((a, b) => Math.min(a, b), found), -0.01)
-      column = phoneValueAxis(theme, valueScale({ lo: low, hi: 0, last: first.drawdown[view.to]!, unit: 'pct' }), false)
+      column = phoneValueAxis(theme, valueScale({ lo: low, hi: 0, unit: 'pct' }), false)
     }
 
     return {
@@ -76,7 +77,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
           return tooltipRows(date, rows, theme, phone ? phoneFontSize() : undefined)
         },
       },
-      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled) : {
+      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid)) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -164,7 +165,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, phone, colorOf, theme, zoom.version, zoom.settled])
+  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, phone, colorOf, theme, viewport, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({

@@ -2,6 +2,7 @@
 // Pure, so the cases can be tested without a canvas.
 
 import { yearEndIndices } from '../../components/charts/dataZones'
+import type { AxisUnit } from '../../components/charts/axisTicks'
 import { niceExtent } from '../../components/charts/riskReturnData'
 import { plain } from '../../lib/format'
 import type { MarketSeries } from '../../lib/market'
@@ -9,6 +10,12 @@ import type { MarketSeries } from '../../lib/market'
 /** A 금리 자산 is drawn on a % axis. The type has only 'price' until the rate assets arrive, so the kind is compared as text. */
 export function isRateSeries(series: MarketSeries): boolean {
   return (series.kind as string) === 'rate'
+}
+
+/** The unit beside the phone's graph: dollars for what is bought with them. An index and an exchange rate are not. */
+export function axisUnit(series: Pick<MarketSeries, 'currency' | 'group' | 'kind'>): AxisUnit {
+  if (isRateSeries(series as MarketSeries)) return 'rate'
+  return series.currency === 'USD' && series.group !== '지수' && series.group !== '환율' ? 'USD' : 'number'
 }
 
 /** A close level as text: a rate with a percent sign (the level is already in percent), a price as a plain number. */

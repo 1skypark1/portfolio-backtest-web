@@ -3,7 +3,8 @@
 // instead, so it still reads apart.
 
 import type { ChartTheme } from '../../lib/theme'
-import type { ValueScale } from './axisTicks'
+import { useSyncExternalStore } from 'react'
+import { dateLabels, type ValueScale } from './axisTicks'
 import { utcToDate } from './chartBase'
 import { shownTimes, zoneAt, type DataZone, type ZoomRange } from './dataZones'
 
@@ -39,13 +40,30 @@ export function phoneFontSize(): number {
 }
 
 /** The width of the longest word; a guess from the letters where there is no canvas to measure with. */
-function widest(words: readonly string[], size: number, font: string): number {
+export function widest(words: readonly string[], size: number, font: string): number {
   const context = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
   if (context) context.font = `${size}px ${font}`
   return Math.max(0, ...words.map((word) => (context ? context.measureText(word).width : word.length * size * 0.7)))
 }
 
 const COLUMN_GAP = 8
+/** The room two words under or beside each other keep between them. */
+export const WORD_GAP = 8
+
+const onResize = (changed: () => void): (() => void) => {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}
+
+/** The width of the phone, from which a chart's plot is reckoned before it is drawn. */
+export function useViewportWidth(): number {
+  return useSyncExternalStore(onResize, () => window.innerWidth, () => 390)
+}
+
+/** The plot's width: the viewport less the page's two margins and what the grid keeps at its sides. */
+export function plotWidth(viewport: number, grid: { left: number; right: number }): number {
+  return viewport - 32 - grid.left - grid.right
+}
 
 /**
  * The grid and the value axis of a phone chart. The column on the right is as wide as its longest word, so a line never
@@ -93,18 +111,22 @@ export function spanEdges(zones: readonly DataZone[]): number[] {
 }
 
 /** The three times written under a phone chart: both ends of what the zoom shows and the one half-way between. */
-export function phoneTimeAxis(theme: ChartTheme, dates: readonly string[], range: ZoomRange | null) {
+export function phoneTimeAxis(theme: ChartTheme, dates: readonly string[], range: ZoomRange | null, width: number) {
   const [from, to] = shownTimes(dates, range)
-  const marks = [from, Math.round((from + to) / 2), to]
-  // The coarsest words that tell the three apart: years, then months, then days.
-  const length = [4, 7].find((n) => new Set(marks.map((time) => utcToDate(time).slice(0, n))).size === marks.length) ?? 10
-  const label = (value: number): string => utcToDate(value).slice(0, length).replaceAll('-', '.')
+  const three = [from, Math.round((from + to) / 2), to]
+  const words = dateLabels(three.map(utcToDate))
+  const size = phoneFontSize()
+  const [first, middle, last] = words.map((word) => widest([word], size, theme.font)) as [number, number, number]
+  // The middle one stands half-way; where it would touch an end, it goes and the ends stay.
+  const room = width / 2 - middle / 2 - WORD_GAP
+  const marks = first <= room && last <= room ? three : [from, to]
+  const label = (value: number): string => words[three.indexOf(value)] ?? ''
   return {
     type: 'time' as const,
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
-    axisLabel: { color: theme.axisText, fontSize: phoneFontSize(), customValues: marks, formatter: label, hideOverlap: true, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
+    axisLabel: { color: theme.axisText, fontSize: size, customValues: marks, formatter: label, hideOverlap: first + last + WORD_GAP > width, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
   }
 }
 

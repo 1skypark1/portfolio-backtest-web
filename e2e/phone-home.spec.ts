@@ -301,6 +301,26 @@ test('the trend reads a date and an amount under the finger and from the keys, a
   await expect(page.getByTestId('home')).not.toContainText('수익')
 })
 
+for (const [size, shown] of [['100%', 3], ['200%', 2]] as const) {
+  test(`the dates under the trend are those there is room for at 320 with ${size} text`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    const gw = quiet()
+    gw.account.curve = [
+      { date: '1999-06-20', totalUsd: '12000.00' },
+      { date: '1999-09-28', totalUsd: '12500.00' },
+      { date: '2000-01-05', totalUsd: '13250.00' },
+    ]
+    await open(page, gw)
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    const words = page.getByTestId('curve').locator('figcaption span')
+    // Seen words, so that one hidden by mistake is not counted. The ends always stay.
+    await expect.poll(() => words.evaluateAll((all) => all.filter((el) => getComputedStyle(el).visibility === 'visible').map((el) => el.textContent))).toEqual(shown === 3 ? ['1999.06', '1999.09', '2000.01'] : ['1999.06', '2000.01'])
+    // None of them runs off the side.
+    for (const word of await words.filter({ visible: true }).all()) expect(await word.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320)
+    await expect(page.getByTestId('curve').locator('.trend__values span').filter({ hasText: /^\$12\.5K$/ })).toHaveCount(1)
+  })
+}
+
 for (const width of [320, 390, 402]) {
   test(`the home does not overflow sideways and every press area is 44px at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })

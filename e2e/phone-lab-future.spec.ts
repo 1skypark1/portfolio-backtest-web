@@ -636,18 +636,18 @@ test('warns on the first screen that a fixed rate has no ups and downs', async (
   await expect(page.getByTestId('phone-fixed')).toContainText('오르내림이 없어')
 })
 
-/** How many pixels of the chart are exactly this colour. */
-const inked = (page: Page, rgb: readonly number[]) =>
+/** Across how many columns of the chart, in CSS pixels, this colour is drawn: a line crosses them, a dot does not. */
+const spanned = (page: Page, rgb: readonly number[]) =>
   page
     .getByTestId('forecast')
     .locator('.pfut__chart canvas')
     .evaluateAll((canvases, [r, g, b]) => {
-      let found = 0
+      const columns = new Set<number>()
       for (const canvas of canvases as HTMLCanvasElement[]) {
         const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
-        for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.abs(data[i]! - r!) < 4 && Math.abs(data[i + 1]! - g!) < 4 && Math.abs(data[i + 2]! - b!) < 4) found++
+        for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.abs(data[i]! - r!) < 4 && Math.abs(data[i + 1]! - g!) < 4 && Math.abs(data[i + 2]! - b!) < 4) columns.add(Math.floor((i / 4) % canvas.width / devicePixelRatio))
       }
-      return found
+      return columns.size
     }, rgb)
 
 for (const [colorScheme, accent] of [['light', [0x4b, 0x4d, 0xed]], ['dark', [0x9d, 0x9b, 0xff]]] as const) {
@@ -655,12 +655,12 @@ for (const [colorScheme, accent] of [['light', [0x4b, 0x4d, 0xed]], ['dark', [0x
     await page.emulateMedia({ colorScheme })
     await gateway(page)
     await open(page)
-    await expect.poll(() => inked(page, accent)).toBeGreaterThan(20)
+    await expect.poll(() => spanned(page, accent)).toBeGreaterThan(150)
     await page.setViewportSize({ width: 1024, height: 844 })
     await expect(page.locator('.pfut__chart')).toHaveCount(0)
     await page.setViewportSize({ width: 390, height: 844 })
     await settled(page)
-    await expect.poll(() => inked(page, accent)).toBeGreaterThan(20)
+    await expect.poll(() => spanned(page, accent)).toBeGreaterThan(150)
   })
 }
 

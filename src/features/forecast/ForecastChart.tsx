@@ -6,9 +6,10 @@
 import { memo, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { baseOption, crosshair, tooltipRows, valueAxisStyle, timeAxisStyle } from '../../components/charts/chartBase'
-import { logBounds, valueScale } from '../../components/charts/axisTicks'
+import { valueScale } from '../../components/charts/axisTicks'
+import { logAxisBounds } from '../../components/charts/dataZones'
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
-import { lastDot, phoneFontSize, phoneValueAxis } from '../../components/charts/phoneLines'
+import { lastDot, phoneFontSize, phoneValueAxis, plotWidth, useViewportWidth, widest, WORD_GAP } from '../../components/charts/phoneLines'
 import { compactAmount, fullAmount } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
 import { BAND_KEYS, BAND_LABEL, chartSeries, type ChartPoint, type ChartView, type LogAxis, type Unit } from './resultModel'
@@ -54,36 +55,102 @@ function band(points: readonly ChartPoint[], view: ChartView, floor: number, low
   ]
 }
 
-/** The ages written under a phone chart: the start, the retirement age, the end and one between those two. */
-function writtenAges(count: number, retireAt: number, gap: number): Set<number> {
-  const last = count - 1
-  const wanted = [0, last, retireAt, Math.round(((retireAt < 0 ? 0 : retireAt) + last) / 2)]
-  const written: number[] = []
-  // One that would crowd a word already there is left out. `gap` is the room a word takes, as a share of the span.
-  for (const at of wanted) if (at >= 0 && written.every((other) => Math.abs(other - at) >= last * gap)) written.push(at)
+/** About how tall the plot of the phone chart is, in pixels. */
+const PLOT_HEIGHT = 150
+
+/**
+ * The ages written under a phone chart, by their place among `count` points: the start and the end, then the retirement
+ * age and one between it and the end, each only where its word has room.
+ */
+function writtenAges(labels: readonly string[], retireAt: number, width: number, measure: (word: string) => number): Set<number> {
+  const last = labels.length - 1
+  const box = (at: number): [number, number] => {
+    const wide = measure(labels[at]!)
+    const left = at === 0 ? 0 : at === last ? width - wide : (at / last) * width - wide / 2
+    return [left, left + wide]
+  }
+  const written = [0, last]
+  for (const at of [retireAt, Math.round((Math.max(retireAt, 0) + last) / 2)]) {
+    if (at < 0 || written.includes(at)) continue
+    const [left, right] = box(at)
+    if (written.every((other) => box(other)[0] >= right + WORD_GAP || box(other)[1] <= left - WORD_GAP)) written.push(at)
+  }
   return new Set(written)
 }
 
-function phoneSeries(points: readonly ChartPoint[], view: ChartView, floor: number, middle: (number | null)[], low: (number | null)[], retirementAge: number, axis: LogAxis | null, theme: ChartTheme) {
+/**
+ * Where the name of a line stands by the line's end at `x`: before it, or after it when the retirement line would run
+ * through the word there, broken into two lines when one is too wide for either side.
+ */
+export function namePlace(words: string, x: number, ruleX: number | null, width: number, measure: (word: string) => number): { text: string; align: 'left' | 'right'; dx: number } {
+  const places = [
+    { align: 'right' as const, dx: -4 },
+    { align: 'left' as const, dx: 6 },
+  ].flatMap((side) => [words, words.replace(' ', '\n')].map((text) => ({ text, ...side })))
+  const clear = places.find(({ text, align, dx }) => {
+    const wide = Math.max(...text.split('\n').map(measure))
+    const left = align === 'right' ? x + dx - wide : x + dx
+    return left >= 0 && left + wide <= width && (ruleX === null || ruleX < left - 3 || ruleX > left + wide + 3)
+  })
+  return clear ?? places[0]!
+}
+
+export function phoneSeries(points: readonly ChartPoint[], view: ChartView, floor: number, middle: (number | null)[], low: (number | null)[], retirementAge: number, axis: LogAxis | null, theme: ChartTheme, viewport: number) {
   const size = phoneFontSize()
+  const measure = (word: string): number => widest([word], size, theme.font)
   const lastAt = points.length - 1
   const retireAt = points.findIndex((p) => p.label === `${retirementAge}세`)
   const endOf = (values: (number | null)[]): number => values.reduce<number>((found, v, i) => (v === null ? found : i), -1)
   // Fitted to what the phone draws: the middle, the 25–75 % band and the lower edge.
   const drawn = [...middle, ...low, ...points.map((p) => chartSeries(p, view).bands.p75)].filter((v): v is number => v !== null)
   const top = Math.max(0, ...drawn)
-  const bounds = axis ? { lo: axis.min, hi: logBounds([axis.min, top])?.max ?? axis.max } : { lo: Math.min(0, ...drawn), hi: top }
-  const middleEnd = endOf(middle)
-  const scale = valueScale({ ...bounds, last: middle[middleEnd] ?? bounds.lo, unit: 'KRW', log: axis !== null })
+  const bounds = axis ? { lo: axis.min, hi: logAxisBounds([[axis.min, top]])?.max ?? axis.max } : { lo: Math.min(0, ...drawn), hi: top }
+  const scale = valueScale({ ...bounds, unit: 'KRW', log: axis !== null })
   const column = phoneValueAxis(theme, scale, axis !== null, size + 10)
-  const named = (text: string, color: string) => ({ show: true, position: [-4, -size - 3] as [number, number], align: 'right' as const, color, fontSize: size, formatter: text })
+  const width = plotWidth(viewport, column.grid)
+  const at = (i: number): number => (lastAt > 0 ? (i / lastAt) * width : 0)
+  const written = writtenAges(points.map((p) => p.label), retireAt, width, measure)
+
   // The two lines are named where they end: a line under the bottom of a log axis ends before the plan does.
-  const atEnd = (id: string, values: (number | null)[], text: string, color: string) => {
+  const nameAt = (values: (number | null)[], words: string) => {
     const end = endOf(values)
-    return { id, type: 'scatter', silent: true, animation: false, symbolSize: 1, tooltip: { show: false }, itemStyle: { color }, data: end < 0 ? [] : [{ value: [end, values[end]!], label: named(text, color) }] }
+    if (end < 0) return null
+    const value = values[end]!
+    const { text, align, dx } = namePlace(words, at(end), retireAt < 0 ? null : at(retireAt), width, measure)
+    const lines = text.split('\n')
+    const wide = Math.max(...lines.map(measure))
+    const left = align === 'right' ? at(end) + dx - wide : at(end) + dx
+    const { min, max } = scale
+    const height = axis ? Math.log(value / min) / Math.log(max / min) : (value - min) / (max - min || 1)
+    // `y` is from the plot's top, by the height a phone's plot has: enough to tell whether two words would meet.
+    const y = (1 - height) * PLOT_HEIGHT
+    return { end, value, text, align, dx, left, right: left + wide, y, top: -lines.length * size - 3, tall: lines.length * size }
   }
-  const written = writtenAges(points.length, retireAt, size > 16 ? 0.33 : 0.2)
-  const lowEnd = endOf(low)
+  const middleName = nameAt(middle, '중앙값')
+  const lowName = nameAt(low, '하위 5%')
+  if (middleName && lowName && lowName.left < middleName.right && middleName.left < lowName.right) {
+    const upper = middleName.y + middleName.top
+    const own = lowName.y + lowName.top
+    if (own < upper + middleName.tall && upper < own + lowName.tall) lowName.top = upper - lowName.tall - lowName.y
+  }
+  const atEnd = (id: string, place: ReturnType<typeof nameAt>, color: string) => {
+    const label = place && { show: true, position: [place.dx, place.top] as [number, number], align: place.align, color, fontSize: size, lineHeight: size, formatter: place.text }
+    return { id, type: 'scatter', silent: true, animation: false, symbolSize: 1, tooltip: { show: false }, itemStyle: { color }, data: place && label ? [{ value: [place.end, place.value], label }] : [] }
+  }
+  // A filled dot on the last value of the plan; an open ring where a line stops short of its end, so that the cut is seen.
+  const ending = (id: string, values: (number | null)[], color: string) => {
+    const end = endOf(values)
+    if (end < 0) return []
+    if (end === lastAt) return id === 'p50' ? [{ ...lastDot(theme, color, [end, values[end]!]), id: `${id}-last` }] : []
+    return [{ ...lastDot(theme, color, [end, values[end]!]), id: `${id}-cut`, symbolSize: 7, itemStyle: { color: theme.surface, borderColor: color, borderWidth: 1.5 } }]
+  }
+  const retirement = () => {
+    // With no room for the age under the chart, the word on the line says it.
+    const words = written.has(retireAt) ? '은퇴' : `${retirementAge}세 은퇴`
+    const half = measure(words) / 2
+    const align = at(retireAt) < half ? 'left' : at(retireAt) > width - half ? 'right' : 'center'
+    return { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: theme.textSecondary, width: 1, type: [3, 3] }, label: { formatter: words, position: 'end', align, color: theme.textSecondary, fontSize: size } }
+  }
   const ages = {
     type: 'category',
     boundaryGap: false,
@@ -102,22 +169,19 @@ function phoneSeries(points: readonly ChartPoint[], view: ChartView, floor: numb
       data: middle,
       lineStyle: { color: theme.accent, width: 2.2 },
       itemStyle: { color: theme.accent },
-      markLine:
-        retireAt < 0
-          ? undefined
-          : { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: theme.textSecondary, width: 1, type: [3, 3] }, label: { formatter: '은퇴', position: 'end', color: theme.textSecondary, fontSize: size } },
+      markLine: retireAt < 0 ? undefined : retirement(),
     },
     { id: 'p5', name: BAND_LABEL.p5, type: 'line', symbol: 'none', data: low, lineStyle: { color: theme.textMuted, width: 1.5, type: [2, 4] }, itemStyle: { color: theme.textMuted } },
-    ...(middleEnd < 0 ? [] : [{ ...lastDot(theme, theme.accent, [middleEnd, middle[middleEnd]!]), id: 'p50-last' }]),
-    // An open ring where the lower line stops short of the end, so that the cut is seen.
-    ...(lowEnd < 0 || lowEnd === lastAt ? [] : [{ ...lastDot(theme, theme.surface, [lowEnd, low[lowEnd]!]), id: 'p5-cut', symbolSize: 7, itemStyle: { color: theme.surface, borderColor: theme.textMuted, borderWidth: 1.5 } }]),
-    atEnd('p50-name', middle, '중앙값', theme.text),
-    atEnd('p5-name', low, '하위 5%', theme.textMuted),
+    ...ending('p50', middle, theme.accent),
+    ...ending('p5', low, theme.textMuted),
+    atEnd('p50-name', middleName, theme.text),
+    atEnd('p5-name', lowName, theme.textMuted),
   ]
   return { column, ages, series }
 }
 
 export const ForecastChart = memo(function ForecastChart({ points, view, axis, unit, theme, emptyMessage, phone }: Props) {
+  const viewport = useViewportWidth()
   const option = useMemo<EChartsOption | null>(() => {
     if (points.length === 0) return null
     const base = baseOption(theme)
@@ -127,7 +191,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     // A line value under the bottom of a log axis is left out rather than drawn on the edge as if it were that amount.
     const line = (values: number[]) => values.map((v) => (axis && v < floor ? null : v))
     const middle = line(points.map((p) => chartSeries(p, view).bands.p50))
-    const phoneLook = phone ? phoneSeries(points, view, floor, middle, line(points.map((p) => chartSeries(p, view).bands.p5)), phone.retirementAge, axis, theme) : null
+    const phoneLook = phone ? phoneSeries(points, view, floor, middle, line(points.map((p) => chartSeries(p, view).bands.p5)), phone.retirementAge, axis, theme, viewport) : null
     return {
       ...base,
       grid: phoneLook ? phoneLook.column.grid : { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
@@ -166,7 +230,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
         { id: 'dashed', name: DASHED_NAME[view], type: 'line', symbol: 'none', data: line(points.map((p) => chartSeries(p, view).dashed)), lineStyle: { color: dashedColor, width: 2, type: 'dashed' }, itemStyle: { color: dashedColor } },
       ],
     } as EChartsOption
-  }, [points, view, axis, theme, phone?.retirementAge])
+  }, [points, view, axis, theme, phone?.retirementAge, viewport])
 
   const dashedNote =
     view === 'spendable' ? '점선은 기대수익률을 2%p 낮춘 가운데 값입니다.' : '점선은 투자자산에 넣은 돈(투자 원금)의 가운데 값이고, 꺼내면 판 비율만큼 줄어듭니다.'

@@ -54,8 +54,8 @@ describe('phoneTimeAxis', () => {
     for (let t = dateToUtc(first); t <= dateToUtc(last); t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10))
     return out
   }
-  const written = (first: string, last: string, range: ZoomRange | null = null): string[] => {
-    const { customValues, formatter } = phoneTimeAxis(theme, days(first, last), range).axisLabel
+  const written = (first: string, last: string, range: ZoomRange | null = null, width = 300): string[] => {
+    const { customValues, formatter } = phoneTimeAxis(theme, days(first, last), range, width).axisLabel
     return customValues.map(formatter)
   }
 
@@ -68,13 +68,17 @@ describe('phoneTimeAxis', () => {
   })
 
   it('writes days when the months would repeat', () => {
-    expect(written('2019-03-04', '2019-03-20')).toEqual(['2019.03.04', '2019.03.12', '2019.03.20'])
+    expect(written('2019-03-04', '2019-03-20')).toEqual(['3월 4일', '3월 12일', '3월 20일'])
+  })
+
+  it('leaves out the middle word, not an end, when there is no room for three', () => {
+    expect(written('2000-01-01', '2020-01-01', null, 100)).toEqual(['2000', '2020'])
   })
 
   it('puts the first and last words where the zoom starts and ends, not on a day before it', () => {
     const dates = days('2000-01-01', '2000-12-31')
     const [t0, t1] = [dateToUtc(dates[0]!), dateToUtc(dates.at(-1)!)]
-    const { customValues } = phoneTimeAxis(theme, dates, { start: 10.3, end: 60.7 }).axisLabel
+    const { customValues } = phoneTimeAxis(theme, dates, { start: 10.3, end: 60.7 }, 300).axisLabel
     expect(customValues[0]).toBeGreaterThanOrEqual(t0 + (t1 - t0) * 0.103 - 1)
     expect(customValues[2]).toBeLessThanOrEqual(t0 + (t1 - t0) * 0.607 + 1)
   })

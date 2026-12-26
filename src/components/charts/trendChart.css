@@ -22,6 +22,10 @@
   font-weight: 600;
 }
 
+.trend__reading span {
+  white-space: nowrap;
+}
+
 .trend__reading[data-picked='false'] {
   visibility: hidden;
 }
@@ -106,7 +110,7 @@
 }
 
 .trend__days {
-  container-type: inline-size;
+  position: relative;
   min-width: 0;
   grid-column: 1;
   display: flex;
@@ -116,9 +120,8 @@
   white-space: nowrap;
 }
 
-/* Too narrow for three, as with large text: the middle one goes. */
-@container (max-width: 18em) {
-  .trend__days span:nth-child(2):not(:last-child) {
-    display: none;
-  }
+/* No room for three: the middle one goes. It stays measurable, so that it can come back. */
+.trend__days[data-tight='true'] span:nth-child(2) {
+  position: absolute;
+  visibility: hidden;
 }

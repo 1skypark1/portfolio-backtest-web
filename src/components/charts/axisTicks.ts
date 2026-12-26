@@ -1,9 +1,8 @@
 // What the phone charts write on their two axes (docs/design/phone.md §그래프): three or four grid values in short units
 // for the column on the right, and a few dates for the line below. Pure, so the cases are tested without a canvas.
 
-import { dayText } from '../../phone/homeText'
+import { dayText } from '../../lib/dates'
 import { plain } from '../../lib/format'
-import { logAxisBounds } from './dataZones'
 
 /** `pct` is a fraction (-0.4 is −40%); `rate` is a level that is already in percent. */
 export type AxisUnit = 'KRW' | 'USD' | 'pct' | 'rate' | 'number'
@@ -18,7 +17,8 @@ export function linearTicks(lo: number, hi: number, max = 4): number[] {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1, 2]
   if (!(hi - lo > 1e-9 * Math.max(Math.abs(hi), Math.abs(lo), 1e-9))) {
     const room = Math.abs(lo) * 0.05 || 1
-    return linearTicks(lo - room, hi + room, max)
+    // Data with nothing below zero takes no value below zero.
+    return linearTicks(lo >= 0 ? Math.max(0, lo - room) : lo - room, hi + room, max)
   }
   for (let power = 10 ** (Math.floor(Math.log10((hi - lo) / max)) - 1); ; power *= 10) {
     for (const n of STEPS) {
@@ -92,35 +92,17 @@ export function tickLabels(ticks: readonly number[], unit: AxisUnit): string[] {
   })
 }
 
-/** The share of the plot's height within which a grid word would crowd the dot of the last value. */
-const CROWDED = 0.07
-
 export interface ValueScale {
   min: number
   max: number
   ticks: number[]
-  /** One per tick; empty where the word is left out. */
+  /** One per tick. */
   labels: string[]
 }
 
-export function valueScale({ lo, hi, last, unit, log }: { lo: number; hi: number; last: number; unit: AxisUnit; log?: boolean }): ValueScale {
-  let found: ValueScale | null = null
-  // Leaving out the word at the last value must not leave fewer than three, so a finer grid is tried then.
-  for (const count of [4, 5, 6]) {
-    const ticks = log ? logTicks(lo, hi, count) : linearTicks(lo, hi, count)
-    const min = log ? lo : ticks[0]!
-    const max = log ? hi : ticks[ticks.length - 1]!
-    const at = (v: number): number => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min))
-    const labels = tickLabels(ticks, unit).map((label, i) => (Math.abs(at(ticks[i]!) - at(last)) < CROWDED ? '' : label))
-    found = { min, max, ticks, labels }
-    if (labels.filter(Boolean).length >= 3) break
-  }
-  return found!
-}
-
-/** The bounds of a log axis for these values; `null` when nothing positive is drawn. */
-export function logBounds(values: readonly number[]): { min: number; max: number } | null {
-  return logAxisBounds([values])
+export function valueScale({ lo, hi, unit, log }: { lo: number; hi: number; unit: AxisUnit; log?: boolean }): ValueScale {
+  const ticks = log ? logTicks(lo, hi) : linearTicks(lo, hi)
+  return { min: log ? lo : ticks[0]!, max: log ? hi : ticks[ticks.length - 1]!, ticks, labels: tickLabels(ticks, unit) }
 }
 
 /** A few days as the coarsest words that tell them apart: years, months of one year, days, or year and month. */

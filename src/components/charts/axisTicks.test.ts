@@ -39,6 +39,20 @@ describe('logTicks', () => {
   })
 })
 
+describe('logTicks over any range', () => {
+  it('gives three or four values inside the bounds', () => {
+    expect(logTicks(10_000_000, 45_000_000).length).toBeGreaterThanOrEqual(3)
+    for (const low of [1, 1.5, 2, 3, 4.5, 7, 9]) {
+      for (const ratio of [1.01, 1.3, 2, 2.5, 4, 4.5, 6, 11, 30, 120, 999, 40_000]) {
+        const min = low * 1_000_000
+        const ticks = logTicks(min, min * ratio)
+        expect({ low, ratio, count: ticks.length >= 3 && ticks.length <= 4 }).toEqual({ low, ratio, count: true })
+        expect(ticks.every((t) => t >= min * (1 - 1e-9) && t <= min * ratio * (1 + 1e-9))).toBe(true)
+      }
+    }
+  })
+})
+
 describe('tickLabels', () => {
   it('writes won in 만 and 억, dollars with $, K and M', () => {
     expect(tickLabels([0, 30_000_000, 80_000_000], 'KRW')).toEqual(['0', '3,000만', '8,000만'])
@@ -61,20 +75,21 @@ describe('tickLabels', () => {
 })
 
 describe('valueScale', () => {
-  it('leaves out the word of the grid value that the last value sits on, keeping three words', () => {
-    const scale = valueScale({ lo: 0, hi: 30, last: 20, unit: 'number' })
-    const written = scale.labels.filter(Boolean)
-    expect(written).not.toContain('20')
-    expect(written.length).toBeGreaterThanOrEqual(3)
-    expect(scale.labels).toHaveLength(scale.ticks.length)
+  it('writes a word at every grid value, wherever the last value lies', () => {
+    expect(valueScale({ lo: 0, hi: 30_000_000, unit: 'KRW' }).labels).toEqual(['0', '1,000만', '2,000만', '3,000만'])
+    expect(valueScale({ lo: -0.32, hi: 0, unit: 'pct' }).labels.at(-1)).toBe('0%')
   })
 
-  it('keeps every word when the last value sits between two grid values', () => {
-    expect(valueScale({ lo: 0, hi: 30, last: 15, unit: 'number' }).labels).toEqual(['0', '10', '20', '30'])
+  it('takes no negative value when the data has none, even when every value is 0', () => {
+    for (const unit of ['KRW', 'USD', 'number'] as const) {
+      const scale = valueScale({ lo: 0, hi: 0, unit })
+      expect(scale.min).toBe(0)
+      expect(scale.ticks.length).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('places a log scale inside its bounds', () => {
-    const scale = valueScale({ lo: 1_000, hi: 100_000, last: 40_000, unit: 'USD', log: true })
+    const scale = valueScale({ lo: 1_000, hi: 100_000, unit: 'USD', log: true })
     expect(scale.min).toBe(1_000)
     expect(scale.max).toBe(100_000)
     expect(scale.labels.filter(Boolean).length).toBeGreaterThanOrEqual(3)

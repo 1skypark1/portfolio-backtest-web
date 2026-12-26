@@ -138,6 +138,20 @@ test('the detail graph has its values on both axes, is read from the keys, and h
   await expect(sheet(page).getByTestId('zoom-slider-name')).toHaveCount(0)
 })
 
+test('at 320 the graph of a price in the hundred thousands keeps all three dates, with dollars on its axis', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
+  const assets = fifteenAssets().map((a) => (a.id === 'BTC' ? { ...a, levels: a.levels.map((v) => Math.round(v * 1.2)) } : a))
+  await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets } }))
+  await open(page)
+  await rowButton(page, 'BTC').click()
+  const trend = page.getByTestId('market-trend')
+  await expect(trend.locator('figcaption span').filter({ visible: true })).toHaveCount(3)
+  const amounts = await trend.locator('.trend__values span').allTextContents()
+  expect(amounts.length).toBeGreaterThanOrEqual(3)
+  for (const amount of amounts) expect(amount).toMatch(/^\$\d+(\.\d+)?K$/)
+})
+
 test('the period chips keep one tab stop and the arrows move the choice', async ({ page }) => {
   await open(page)
   await page.getByTestId('market-period-1M').focus()
