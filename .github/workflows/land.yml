@@ -329,7 +329,9 @@ jobs:
           [ -n "$BASE" ] || { echo "land: the plan failed; develop is unchanged" >&2; exit 1; }
           git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
           git show "$BASE:ops/land-judge.mjs" > "$RUNNER_TEMP/land-judge.mjs"
-          node "$RUNNER_TEMP/land-judge.mjs"
+          node "$RUNNER_TEMP/land-judge.mjs" | tee "$RUNNER_TEMP/verdict"
+          # Silence is no verdict.
+          grep -qx 'land: every chosen check passed' "$RUNNER_TEMP/verdict"
       - name: Push to develop
         env:
           LAND_PUSH: ${{ vars.LAND_PUSH }}

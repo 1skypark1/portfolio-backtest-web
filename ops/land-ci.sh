@@ -32,6 +32,9 @@ plan() {
   git fetch -q origin develop
   base="$(git rev-parse FETCH_HEAD)"
   [ "$(git rev-list --count "$base..$head")" != 0 ] || die "nothing to land: develop already holds this branch"
+  # The workflow that is running is the branch's own copy, and the merge would hide that it is an old one.
+  git diff --quiet "$base" "$head" -- .github/workflows/land.yml ||
+    die ".github/workflows/land.yml is not develop's; merge develop into the branch and push again (a change of that file lands with ops/land.sh)"
   merge_candidate "$base" "$head"
   # The map is develop's, so a branch cannot narrow its own checks. Both names of a moved file count (--no-renames).
   map="$(git show "$base:ops/paths.sh")"
@@ -70,7 +73,9 @@ messages() {
 }
 
 clean() {
-  [ -z "$(git status --porcelain)" ] || { git status --short >&2; die "the checks changed or left these files"; }
+  local left
+  left="$(git status --porcelain)"
+  [ -z "$left" ] || { echo "$left" >&2; die "the checks changed or left these files"; }
 }
 
 push_develop() {

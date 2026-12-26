@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -118,6 +118,14 @@ test('a branch cannot narrow its checks with its own path map', () => {
   assert.equal(p.values.rust, 'true') // develop's map asks every check for ops/paths.sh
 })
 
+test('a branch whose land.yml is not the one on develop is refused, even when only develop changed it', () => {
+  const r = repo()
+  r.commit(r.work, { 'src/ui/b.ts': 'b\n' })
+  r.moveDevelop({ '.github/workflows/land.yml': 'new\n' })
+  const p = r.run(r.job(), 'plan')
+  assert.equal(p.status, 1); assert.match(p.out, /not develop's; merge develop/)
+})
+
 test('nothing is pushed when develop moved after the plan or the tree is another one', () => {
   const r = repo()
   r.commit(r.work, { 'src/ui/b.ts': 'b\n' })
@@ -163,6 +171,19 @@ test('the judge stops a landing on anything but the planned result', () => {
   assert.equal(problems({}).length, 1)
 })
 
+test('the judge run as a program fails on a bad result and speaks on a good one, also behind a symlink', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'land-judge-'))
+  symlinkSync(here('.'), join(dir, 'ops'))
+  for (const path of [here('land-judge.mjs'), join(dir, 'ops/land-judge.mjs')]) {
+    const run = (needs) => spawnSync(process.execPath, [path], { encoding: 'utf8', env: { ...process.env, NEEDS: JSON.stringify(needs) } })
+    assert.equal(run({ plan: { result: 'failure' } }).status, 1, path)
+    const none = Object.fromEntries(Object.values(JOBS).flatMap((c) => c ?? []).map((c) => [c, 'false']))
+    const skipped = Object.fromEntries(Object.keys(JOBS).map((j) => [j, { result: j === 'secrets' ? 'success' : 'skipped' }]))
+    const good = run({ plan: { result: 'success', outputs: none }, ...skipped })
+    assert.equal(good.status, 0, good.stderr); assert.equal(good.stdout, 'land: every chosen check passed\n')
+  }
+})
+
 test('land.yml: one landing at a time with a queue, a write token in the last job only, and the switch before the push', () => {
   assert.match(workflow, /^concurrency:\n {2}group: land\n {2}queue: max\n/m)
   assert.match(workflow, /^permissions:\n {2}contents: read\n/m)
@@ -173,7 +194,7 @@ test('land.yml: one landing at a time with a queue, a write token in the last jo
   assert.doesNotMatch(workflow, /secrets\.|pull_request/)
   for (const job of ['plan', ...Object.keys(JOBS)]) assert.match(workflow, new RegExp(`^ {2}${job}:$`, 'm'))
   assert.match(last, /needs: \[plan, secrets, web, tools, rust, e2e\]/)
-  const order = ['land-judge.mjs"\n      - name: Push', 'GH_TOKEN', '"$LAND_PUSH" != on', 'land-ci.sh" push', 'gh workflow run', '--force-with-lease'].map((x) => last.indexOf(x))
+  const order = ['land: every chosen check passed', 'GH_TOKEN', '"$LAND_PUSH" != on', 'land-ci.sh" push', 'gh workflow run', '--force-with-lease'].map((x) => last.indexOf(x))
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `out of order: ${order}`)
   // Every script that decides is develop's copy, never the branch's.
   assert.doesNotMatch(workflow, /(bash|node) ops\/land/)

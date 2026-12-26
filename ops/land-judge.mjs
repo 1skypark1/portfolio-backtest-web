@@ -1,5 +1,6 @@
 // The last word of .github/workflows/land.yml before the push: every check the plan chose must have succeeded. Reads the
 // workflow's `needs` context as JSON from $NEEDS. A job may be skipped only when none of its checks was chosen.
+import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 /** The checks each job runs, by the names ops/land-ci.sh prints. `secrets` runs for every landing. */
@@ -25,7 +26,8 @@ export function problems(needs) {
   return out
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// The real path: behind a symlink the two would differ, and the judge would say nothing and pass.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const found = problems(JSON.parse(process.env.NEEDS))
   for (const line of found) console.error(`land: ${line}`)
   if (found.length > 0) { console.error('land: develop is unchanged'); process.exit(1) }
