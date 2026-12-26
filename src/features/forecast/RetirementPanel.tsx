@@ -9,7 +9,7 @@ import { HelpTip } from '../../components/HelpTip'
 import type { FinancialIndependence, LifePlan, Probability } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { arrivalText, earliestText, hasIndependenceBasis, searchedText } from './resultModel'
+import { arrivalText, earliestText, hasIndependenceBasis, plainError, searchedText } from './resultModel'
 import type { SearchView } from './useRetirementSearch'
 
 const FI_HELP = [
@@ -92,7 +92,7 @@ export function RetirementPanel({ search, theme }: { search: SearchView; theme: 
     <div className="forecast-search" data-testid="forecast-search" data-stale={search.stale}>
       {search.error ? (
         <p className="field__problem" role="alert">
-          {search.error}
+          {plainError(search.error)}
         </p>
       ) : null}
       {last ? (
