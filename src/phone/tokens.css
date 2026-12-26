@@ -32,7 +32,6 @@
   --warning-fill: #ff9500;
   --warning-wash: var(--status-warning-wash);
   --good-fill: #34c759;
-  --warn-fill: var(--warning-fill);
   --quiet-fill: #6b6b72;
   /* The words on two of the data-level bars of the evidence sheet: the page's softer ink reads under 4.5 there. */
   --level-backtested-ink: #000000;
@@ -122,4 +121,23 @@
   --grid-line: #323236;
   --axis-line: #4a4a4f;
   --axis-text: #a1a1a8;
+}
+
+/* Cards on a sheet: in the dark both sit a step up from the sheet. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) .app[data-phone='true'] :is(.settings, .plab__editor) {
+    --plate: #1c1c1e;
+    --panel: #2c2c2e;
+    --rule: #404045;
+    --well: #38383c;
+    --fill: #38383c;
+  }
+}
+
+:root[data-theme='dark'] .app[data-phone='true'] :is(.settings, .plab__editor) {
+  --plate: #1c1c1e;
+  --panel: #2c2c2e;
+  --rule: #404045;
+  --well: #38383c;
+  --fill: #38383c;
 }

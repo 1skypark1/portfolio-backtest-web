@@ -99,7 +99,7 @@ export function phoneValueAxis(theme: ChartTheme, scale: ValueScale, log: boolea
 
 /** The dot on the last value of a line. */
 export function lastDot(theme: ChartTheme, color: string, point: (number | string)[]) {
-  return { type: 'scatter' as const, silent: true, animation: false, z: 6, symbolSize: 9, tooltip: { show: false }, itemStyle: { color, borderColor: theme.surface, borderWidth: 2 }, data: [point] }
+  return { type: 'scatter' as const, silent: true, animation: false, z: 6, symbolSize: 11, tooltip: { show: false }, itemStyle: { color, opacity: 1, borderColor: theme.surface, borderWidth: 2 }, data: [point] }
 }
 
 /**

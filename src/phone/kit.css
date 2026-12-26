@@ -8,7 +8,8 @@
  *   .pseg > button            one choice of several (aria-pressed or aria-checked marks it)
  *   .pbtn + --primary / --danger / --text      a button
  *   .pfield                   a filled box around an input or a select
- *   .pstate > .pstate__icon + div + span       the card that says what there is to do; --good / --warn / --stop
+ *   .pstate > .pstate__icon + .pstate__words   the card that says what there is to do; --good / --warn / --stop (StateHead.tsx)
+ *   .pchev                                     the chevron of what opens something
  *   .pstep > button + b + button               minus, value, plus
  *   .pshead > button? + h2 + button            a sheet's head: back, title, close
  */
@@ -39,7 +40,6 @@
     justify-content: space-between;
     gap: var(--gap);
     margin-top: calc(var(--section) - var(--gap));
-    padding: 0 4px;
     font-size: var(--t-cap);
     color: var(--ink-2);
   }
@@ -222,6 +222,49 @@
     background: var(--danger-fill);
   }
 
+  .pstate__icon > svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pstate__words {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* With nothing at the end the words have the rest of the line. */
+  .pstate__words:last-child {
+    grid-column: 2 / -1;
+  }
+
+  .pstate__title {
+    display: block;
+    font-size: var(--t-body);
+    font-weight: 700;
+  }
+
+  .pstate__detail {
+    display: block;
+    font-size: var(--t-sub);
+    color: var(--ink-2);
+  }
+
+  .pchev {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 2px;
+    border-top: 2px solid var(--ink-2);
+    border-right: 2px solid var(--ink-2);
+    transform: rotate(45deg);
+    opacity: 0.7;
+  }
+
   .pstep {
     display: flex;
     align-items: center;
@@ -271,12 +314,12 @@
     border-top: 0.5px solid var(--rule);
   }
 
-  /* A choice too wide for its line (larger text) scrolls; no word of it breaks. */
-  .pseg--scroll {
-    overflow-x: auto;
+  /* A choice too wide for its line (larger text) takes a second line; no word of it breaks and none is cut. */
+  .pseg--wrap {
+    flex-wrap: wrap;
   }
 
-  .pseg--scroll > button {
+  .pseg--wrap > button {
     flex: 1 0 auto;
     min-width: 44px;
     padding: 0 4px;

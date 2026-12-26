@@ -51,9 +51,15 @@
   padding-bottom: var(--section);
 }
 
-/* The head already stands over these screens' first lines. */
-.app[data-phone='true'] :is(.plab__scroll, .pfut__scroll) {
-  padding-top: 0;
+/* One gap under the head, and under a warning line, on every tab that has the head's row (the home has none). */
+.app[data-phone='true'] :is(.plab__scroll, .pfut__scroll),
+.app[data-phone='true'] .shell:has(> .phead[data-own='false']) .view :is(.acct, .locked) {
+  padding-top: var(--gap);
+}
+
+.app[data-phone='true'] .shell__warn > .pwarn,
+.app[data-phone='true'] .shell__warn .preq {
+  margin-block: var(--gap) 0;
 }
 
 /* ------------------------------------------------------------------ cards, buttons, fields */
@@ -120,25 +126,6 @@
   border-radius: var(--r-card) var(--r-card) 0 0;
   max-height: 92dvh;
   box-shadow: var(--shade);
-}
-
-/* Cards on a sheet: in the dark both sit a step up from the sheet. */
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme='light'])) .app[data-phone='true'] :is(.settings, .plab__editor) {
-    --plate: #1c1c1e;
-    --panel: #2c2c2e;
-    --rule: #404045;
-    --well: #38383c;
-    --fill: #38383c;
-  }
-}
-
-:root[data-theme='dark'] .app[data-phone='true'] :is(.settings, .plab__editor) {
-  --plate: #1c1c1e;
-  --panel: #2c2c2e;
-  --rule: #404045;
-  --well: #38383c;
-  --fill: #38383c;
 }
 
 /* The dialog stays put and its content scrolls, so that the close button stays where it is. */

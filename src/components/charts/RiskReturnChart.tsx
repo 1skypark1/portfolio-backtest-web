@@ -146,7 +146,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
         {data.points.length > 1 ? (
           <div className="series-legend" role="group" aria-label="산점도에서 포트폴리오 선택">
             {data.points.map((p) => (
-              <button key={p.id} type="button" className="series-legend__item" aria-current={p.id === activeId ? 'true' : undefined} aria-label={`${p.name} 선택`} style={p.id === activeId ? { fontWeight: 620 } : undefined} onClick={() => onSelectPortfolio(p.id)}>
+              <button key={p.id} type="button" className="series-legend__item" aria-current={p.id === activeId ? 'true' : undefined} aria-label={`${p.name} 선택`} style={p.id === activeId ? { fontWeight: 600 } : undefined} onClick={() => onSelectPortfolio(p.id)}>
                 <span className="series-line" style={{ background: colorOf(p.id) }} aria-hidden="true" />
                 <span>{p.name}</span>
               </button>

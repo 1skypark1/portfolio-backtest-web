@@ -14,7 +14,8 @@
 
   /* A time with its date, and the zone in brackets, are one word each. */
   .phome__nw {
-    white-space: nowrap;
+    display: inline-block;
+    max-width: 100%;
   }
 
   /* Level with the menu button, which stands higher than the screen's padding. */
@@ -23,7 +24,7 @@
     min-height: 44px;
     display: flex;
     align-items: center;
-    padding: 0 52px 0 4px;
+    padding: 0 52px 0 0;
     font-size: var(--t-title);
     font-weight: 700;
     letter-spacing: -0.02em;
@@ -43,7 +44,7 @@
   /* The menu button sits over the top right corner. */
   .phome__total {
     min-height: 44px;
-    padding: 0 4px 6px;
+    padding: 0 0 6px;
   }
 
   /* Only the name stands beside the button; the figures have the whole width. */
@@ -70,7 +71,9 @@
     gap: 8px;
     min-height: 44px;
     /* The gap to the read time is the button's: a time that goes down to its own line starts at the edge. */
-    margin: -6px var(--space-2) -8px 0;
+    /* Up by 6 at the normal size. With larger text the figure above reaches further out of its line, and the amount keeps
+       clear of it. */
+    margin: calc(0.75rem - 18px) var(--space-2) -8px 0;
     padding: 0;
     border: 0;
     background: none;
@@ -89,14 +92,8 @@
     color: var(--status-warning);
   }
 
-  .phome__chevron {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-top: 2px solid currentColor;
-    border-right: 2px solid currentColor;
-    transform: rotate(45deg);
-    opacity: 0.55;
+  .phome__state p {
+    margin: 0;
   }
 
   .phome__state {
@@ -107,55 +104,6 @@
 
   .phome__state[data-state='halted'] .phome__title {
     color: var(--danger);
-  }
-
-  .phome__head {
-    display: flex;
-    align-items: center;
-    gap: var(--gap);
-  }
-
-  .phome__glyph {
-    flex: none;
-    width: 40px;
-    height: 40px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--warning-fill);
-    color: #fff;
-    font-size: var(--t-body);
-    font-weight: 700;
-  }
-
-  .phome__state[data-state='idle'] .phome__glyph {
-    background: var(--good-fill);
-  }
-
-  .phome__state[data-state='halted'] .phome__glyph {
-    background: var(--danger-fill);
-  }
-
-  .phome__state[data-state='quiet'] .phome__glyph,
-  .phome__state[data-state='unknown'] .phome__glyph,
-  .phome__state[data-state='executing'] .phome__glyph {
-    background: var(--quiet-fill);
-  }
-
-  .phome__head-text {
-    flex: 1 1 0;
-    min-width: 0;
-    display: grid;
-  }
-
-  .phome__title {
-    font-size: var(--t-body);
-    font-weight: 700;
-  }
-
-  .phome__detail {
-    font-size: var(--text-sm);
-    color: var(--ink-2);
   }
 
   .phome__halt,
@@ -183,7 +131,6 @@
   }
 
   .phome__open {
-    padding: 0 4px;
     font-size: var(--t-cap);
     color: var(--ink-2);
   }
@@ -366,21 +313,16 @@
     color: var(--status-warning);
   }
 
-  .phome__notice > .phome__chevron {
-    color: var(--ink-2);
+  .phome__notice > .pstate {
+    flex: 1 1 0;
   }
 
   /* The weights: one bar of every share, then a row for each symbol. */
-  .phome__stack {
-    display: flex;
-    gap: 2px;
-    height: 14px;
+  .phome__weights .pstack {
     margin: var(--pad) 0 6px;
-    border-radius: 7px;
-    overflow: hidden;
   }
 
-  .phome__stack i {
+  .phome__weights .pstack i {
     flex: 1 1 0;
     min-width: 2px;
   }
@@ -413,13 +355,6 @@
   .phome__weights .plist__detail {
     padding-left: 18px;
     font-size: var(--t-cap);
-  }
-
-  .phome__dot {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
   }
 
   .phome__weight {
@@ -553,7 +488,7 @@
     min-height: 44px;
     display: flex;
     align-items: center;
-    padding: 0 52px 0 4px;
+    padding: 0 52px 0 0;
   }
 
   .acct-login__card {

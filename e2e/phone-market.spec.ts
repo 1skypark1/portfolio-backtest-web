@@ -103,9 +103,9 @@ test('a row opens a sheet with the price, the graph and the 52주 최고·최저
     await page.keyboard.press('Enter')
     await expect(sheet(page)).toBeVisible()
     await expect(page.getByTestId('market-trend')).toBeVisible({ timeout: 20_000 })
-    await expect(sheet(page).locator('.prow').filter({ hasText: '52주 최고' })).toContainText(/[\d,.]+ · (\d{4}년 )?\d+월 \d+일/)
+    await expect(sheet(page).locator('.prow').filter({ has: page.getByText('52주 최고', { exact: true }) })).toContainText(/[\d,.]+ · (\d{4}년 )?\d+월 \d+일/)
     await expect(sheet(page).locator('.prow').filter({ hasText: '52주 최저' })).toContainText(/[\d,.]+ · (\d{4}년 )?\d+월 \d+일/)
-    await expect(sheet(page)).toContainText('52주 고점 대비')
+    await expect(sheet(page)).toContainText('52주 최고 대비')
     await leave()
     await expect(sheet(page)).toBeHidden()
     await expect(button).toBeFocused()
@@ -218,7 +218,7 @@ test('a date in the year of the 기준일 is written without its year', async ({
   await serve(page, [{ ...base, id: 'DIP', name: '작년 저점', levels }])
   await open(page)
   await rowButton(page, 'DIP').click()
-  const fact = (label: string) => sheet(page).locator('.prow').filter({ hasText: label })
+  const fact = (label: string) => sheet(page).locator('.prow').filter({ has: page.getByText(label, { exact: true }) })
   await expect(fact('52주 최저')).toContainText('50.00 · 3월 2일')
   await expect(fact('52주 최고')).toContainText('900.00 · 6월 1일')
   await expect(fact('전고점 대비')).toContainText('(6월 1일)')
@@ -275,7 +275,7 @@ test('the dividend note stands in the sheet of every stock and ETF, and of nothi
   }
 })
 
-test('a period row too wide for its line opens with the lit button in sight', async ({ page }) => {
+test('a period row too wide for its line takes a second one, so no choice is cut', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 })
   await serve(page)
   await open(page)
@@ -285,7 +285,9 @@ test('a period row too wide for its line opens with the lit button in sight', as
   await expect(period(page, '1Y')).toBeChecked()
   const inside = () => period(page, '1Y').evaluate((button) => {
     const [a, b] = [button.getBoundingClientRect(), button.parentElement!.getBoundingClientRect()]
-    return button.parentElement!.scrollWidth > button.parentElement!.clientWidth && a.left >= b.left - 1 && a.right <= b.right + 1
+    const row = button.parentElement!
+    const tops = new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top)))
+    return tops.size > 1 && row.scrollWidth <= row.clientWidth && a.left >= b.left - 1 && a.right <= b.right + 1
   })
   await expect.poll(inside).toBe(true)
 })

@@ -20,7 +20,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 4px;
+    padding: 0;
     border: 0;
     background: none;
     color: var(--status-warning);
@@ -31,7 +31,6 @@
   }
 
   .pmkt__asof {
-    padding: 0 4px;
     font-size: var(--t-cap);
     color: var(--ink-2);
   }

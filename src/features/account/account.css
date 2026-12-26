@@ -67,7 +67,7 @@
   margin: 0;
   font-size: var(--t-hero);
   line-height: 1.2;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
@@ -100,7 +100,7 @@
 .acct-card__title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.012em;
 }
 
@@ -274,7 +274,7 @@
 .acct-state__title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-state__detail {
@@ -330,7 +330,7 @@
 }
 
 .acct-short {
-  font-weight: 650;
+  font-weight: 600;
   color: var(--status-warning);
 }
 
@@ -381,7 +381,7 @@
 
 .acct-position__symbol {
   font-size: var(--text-lg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-position__band {
@@ -451,7 +451,7 @@
 .acct-plan__state {
   margin: 0;
   font-size: var(--text-xl);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-leg {
@@ -476,16 +476,16 @@
 
 .acct-leg__symbol {
   font-size: var(--text-lg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-leg__side {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-leg__qty {
   margin-left: auto;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-leg p {
@@ -529,7 +529,7 @@
 
 .acct-funding__title {
   margin: 0;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-steps {
@@ -549,7 +549,7 @@
 }
 
 .acct-after__symbol {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-contrib {
@@ -582,7 +582,7 @@
 }
 
 .acct-log__kind {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .acct-log__row p {

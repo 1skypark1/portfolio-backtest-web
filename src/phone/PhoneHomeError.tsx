@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { GatewayError } from '../api/gateway'
 import { errorText } from '../api/gatewaySession'
 import { HelpTip } from '../components/HelpTip'
+import { StateHead } from './StateHead'
 
 /** No answer at all, or the answer of a proxy with nothing behind it: the service on the Mac is not up. */
 export const outage = (error: unknown): boolean => error instanceof GatewayError && (error.code === 'network' || error.status === 502)
@@ -40,12 +41,7 @@ export function ReadFailure({ error, failed, onRetry, titled = true, glyph = fal
     <div className="phfail" role="alert" data-testid="gateway-error">
       {glyph ? (
         // Alone on the screen, the card has its sign as the state card has one.
-        <div className="phome__head">
-          <span className="phome__glyph" aria-hidden="true">
-            !
-          </span>
-          {title}
-        </div>
+        <StateHead tone="warn">{title}</StateHead>
       ) : (
         title
       )}

@@ -32,10 +32,6 @@
   border-radius: 8px;
 }
 
-.plab__scroll > .freshness {
-  padding-inline: 4px;
-}
-
 /* The figure stands on the page, under the name of what was put in. */
 .plab__figure .pbig__value small {
   margin-left: 3px;
@@ -61,7 +57,6 @@
 
 .plab__conditions {
   margin: 0;
-  padding: 0 4px;
   font-size: var(--t-cap);
   color: var(--ink-2);
 }
@@ -72,23 +67,16 @@
   align-items: start;
 }
 
-.plab__statewords {
-  grid-column: 2 / -1;
-  align-self: center;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.plab__statewords > b {
+.plab__state .pstate__words > b {
   display: block;
 }
 
-.plab__statewords > span {
+.plab__state .pstate__words > span {
   font-size: var(--t-sub);
   color: var(--ink-2);
 }
 
-.plab__statewords > .plab__actions {
+.plab__state .pstate__words > .plab__actions {
   display: grid;
   gap: var(--space-2);
   margin-top: var(--gap);
@@ -198,17 +186,6 @@
   color: var(--ink-2);
 }
 
-.plab__chevron {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-right: 2px;
-  border-top: 2px solid var(--ink-2);
-  border-right: 2px solid var(--ink-2);
-  transform: rotate(45deg);
-  opacity: 0.7;
-}
-
 .plab__mixbutton {
   display: block;
   width: 100%;
@@ -304,6 +281,32 @@
 
 .plab[data-editing="true"] :is(.plab__dashnote, .chart-frame__more) {
   display: none;
+}
+
+/* The figure and the chart keep their place under the head while the weights are open: every notice stands after them,
+   so that neither several at once nor one that arrives pushes the years under the panel. */
+.plab[data-editing="true"] .plab__scroll > :is(.plab__figure, .plab__mini, .plab__chartcard) {
+  order: -1;
+}
+
+/* The warning line over the screen takes one line too. */
+.app[data-phone='true']:has(.view__pane:not([hidden]) .plab[data-editing='true']) .pwarn {
+  padding-block: 4px;
+}
+
+.app[data-phone='true']:has(.view__pane:not([hidden]) .plab[data-editing='true']) .pwarn .pstate__icon {
+  width: 24px;
+  height: 36px;
+  background: none;
+  color: var(--warning-fill);
+}
+
+.app[data-phone='true']:has(.view__pane:not([hidden]) .plab[data-editing='true']) .pwarn[data-halted='true'] .pstate__icon {
+  color: var(--danger-fill);
+}
+
+.app[data-phone='true']:has(.view__pane:not([hidden]) .plab[data-editing='true']) .pwarn > .pstate {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 /* A notice takes one line while the weights are open, so that the chart and its years stay above the panel: the mark

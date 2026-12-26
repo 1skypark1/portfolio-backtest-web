@@ -1,7 +1,7 @@
 // The market tab on a phone (#160, #185): a period, a short list per kind (prices, 금리, 빅테크·버크셔) and a sheet per asset
 // with its price, graph and 52주 range. From 768 it is MarketView as it is. Every number and word comes from src/features/market.
 
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
 import { axisUnit, levelText } from '../features/market/marketChartData'
@@ -127,23 +127,6 @@ function Lists({ file }: { file: MarketFile }) {
 /** A choice of one period: one stop for Tab, the arrow keys move the choice. Too wide for its line, it scrolls. */
 function Periods<P extends MarketPeriod | ChartPeriod>({ options, period, onPeriod, testId }: { options: readonly P[]; period: NoInfer<P>; onPeriod(period: NoInfer<P>): void; testId: string }) {
   const group = useRef<HTMLDivElement>(null)
-  // A row that scrolls opens on its lit choice. Watched, not read once: a sheet's row has no size until the sheet is shown.
-  useLayoutEffect(() => {
-    const row = group.current
-    if (!row || typeof ResizeObserver === 'undefined') return
-    const reveal = (): void => {
-      const lit = row.querySelector('[aria-checked="true"]')
-      if (!lit) return
-      const box = row.getBoundingClientRect()
-      const own = lit.getBoundingClientRect()
-      // Only the row moves, never the page under it.
-      if (own.right > box.right) row.scrollLeft += own.right - box.right + 3
-      else if (own.left < box.left) row.scrollLeft -= box.left - own.left + 3
-    }
-    const observer = new ResizeObserver(reveal)
-    observer.observe(row)
-    return () => observer.disconnect()
-  }, [])
   const onKeyDown = (event: KeyboardEvent): void => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
     if (step === 0) return
@@ -153,7 +136,7 @@ function Periods<P extends MarketPeriod | ChartPeriod>({ options, period, onPeri
     group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus()
   }
   return (
-    <div ref={group} className="pseg pseg--scroll" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
+    <div ref={group} className="pseg pseg--wrap" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
       {options.map((option) => (
         <button key={option} type="button" role="radio" aria-checked={option === period} tabIndex={option === period ? 0 : -1} data-testid={`${testId}-${option}`} onClick={() => onPeriod(option)}>
           {WORDS[option]}
@@ -263,7 +246,7 @@ function Detail({ line, series, row, listPeriod }: { line: Line; series: MarketS
       ? []
       : ([
           // The 52-week high's day stands in its own row; the all-time peak's is said here.
-          ['52주 고점 대비', row.fromHigh52 === null ? '—' : <span>{signedPct(row.fromHigh52)}</span>],
+          ['52주 최고 대비', row.fromHigh52 === null ? '—' : <span>{signedPct(row.fromHigh52)}</span>],
           [
             '전고점 대비',
             row.fromPeak === null || row.peakDate === null ? (

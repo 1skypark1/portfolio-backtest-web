@@ -30,6 +30,7 @@ import { BigNumber } from './BigNumber'
 import { hiddenConditions, matchingPortfolio, shownResult, type Held, type Shown } from './PhoneLabPast.model'
 import { Sheet } from '../components/Sheet'
 import { useSheetDrag } from '../components/useSheetDrag'
+import { Chevron, StateHead } from './StateHead'
 import './kit.css'
 import './lab-past.css'
 
@@ -331,7 +332,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
               <b>{sharePct(actual, 0)}</b>
               {replaced > 0 ? `, 대체·합성 ${sharePct(replaced, 0)}` : ''}
             </span>
-            <span className="plab__chevron" aria-hidden="true" />
+            <Chevron />
           </span>
         </button>
       </div>
@@ -376,16 +377,11 @@ function Stat({ label, value, valueTone, testId }: { label: string; value: strin
 }
 
 /** The card of something to know or to do about the result: what it is, and what can be pressed about it. */
-function StateCard({ tone: look, role, testId, children }: { tone?: 'warn' | 'stop'; role?: 'status' | 'alert'; testId?: string; children: ReactNode }) {
+function StateCard({ tone, role, testId, children }: { tone?: 'warn' | 'stop'; role?: 'status' | 'alert'; testId?: string; children: ReactNode }) {
   return (
-    <div className={look ? `pcard pcard--${look} pstate pstate--${look} plab__state` : 'pcard pstate plab__state'} role={role} data-testid={testId} data-passing="">
-      <span className="pstate__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-          <path d={look ? 'M12 5v9M12 18.5v.01' : 'M5 12h.01M12 12h.01M19 12h.01'} />
-        </svg>
-      </span>
-      <div className="plab__statewords">{children}</div>
-    </div>
+    <StateHead tone={tone} className={`pcard${tone ? ` pcard--${tone}` : ''} plab__state`} role={role} data-testid={testId} data-passing="">
+      {children}
+    </StateHead>
   )
 }
 
@@ -397,7 +393,7 @@ function NavRow({ title, detail, onOpen, testId }: { title: string; detail: stri
           <b>{title}</b>
           <span className="plab__detail">{detail}</span>
         </span>
-        <span className="plab__chevron" aria-hidden="true" />
+        <Chevron />
       </button>
     </div>
   )
@@ -421,7 +417,7 @@ function Mix({ draft }: { draft: PortfolioDraft }): ReactNode {
           <span className="pdot" style={{ background: assetColorVar(a.id) }} aria-hidden="true" />
           <span className="plab__ticker">{ticker(a.id)}</span>{' '}
           <b>{weightText(a.weight)}%</b>
-          <span className="plab__chevron" aria-hidden="true" />
+          <Chevron />
         </span>
       ))}
     </span>
@@ -779,7 +775,7 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
             ) : (
               <button type="button" className="prow" onClick={() => pick(preset)}>
                 <span>{preset.name}</span>
-                <span className="plab__chevron" aria-hidden="true" />
+                <Chevron />
               </button>
             )}
           </li>

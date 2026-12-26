@@ -1312,6 +1312,31 @@ test('keeps the chart and its years above the weights with both notices of the d
     .toBeLessThanOrEqual(0)
 })
 
+test('keeps the chart and its years above the weights with three notices at once, at 390', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await recordCanvasText(page)
+  await bothNotices(page)
+  await page.evaluate((hash) => void (window.location.hash = hash), link((c) => void (c.settings = { ...c.settings, feeBps: 10 })))
+  await expect(page.getByTestId('notice').filter({ visible: true })).toBeVisible()
+  await expect(page.getByTestId('stale-data-warning')).toBeVisible()
+  await expect(page.getByTestId('new-data-notice')).toBeVisible()
+  await row(page, 'weights').click()
+  await arrived(page)
+  await expect.poll(async () => (await yearsUnder(page)).count).toBeGreaterThanOrEqual(2)
+  await expect.poll(async () => (await yearsUnder(page)).over).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: '.runtime/shots/after/three-notices.png' })
+})
+
+/** How many years the chart wrote, and how far the lowest reaches under the panel's top. */
+async function yearsUnder(page: Page): Promise<{ count: number; over: number }> {
+  const at = await canvas(page).evaluate((el) => {
+    const top = el.getBoundingClientRect().top
+    const drawn = (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement)
+    return drawn.filter(([text]) => /^\d{4}$/.test(text)).map(([, y]) => top + y)
+  })
+  return { count: at.length, over: Math.max(...at) + 8 - (await weights(page).boundingBox())!.y }
+}
+
 for (const width of [320, 390])
   test(`lets the reload go under its words in the one-line notice with large text, at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })

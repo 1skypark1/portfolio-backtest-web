@@ -2,6 +2,7 @@
 // connection went. Without it those screens say nothing of a halt the app knows (knownWarnings()).
 
 import { useSyncExternalStore } from 'react'
+import { STATE_MARK, StateHead } from './StateHead'
 import { useFlight } from './useFlight'
 import { knownWarnings, subscribeWarnings } from './warnings'
 
@@ -19,12 +20,9 @@ export function KnownHaltCard() {
   if (!useKnownHalt()) return null
   return (
     <section className="phome__state pcard pcard--stop" data-state="halted" data-testid="known-halt" role="status">
-      <div className="phome__head">
-        <span className="phome__glyph" aria-hidden="true">
-          ■
-        </span>
-        <p className="phome__title">{TEXT}</p>
-      </div>
+      <StateHead tone="stop" mark={STATE_MARK.halted}>
+        <p className="pstate__title phome__title">{TEXT}</p>
+      </StateHead>
     </section>
   )
 }

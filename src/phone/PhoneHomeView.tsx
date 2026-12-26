@@ -22,7 +22,8 @@ import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
 import { useFlight } from './useFlight'
-import { PhoneHomeCurve } from './PhoneHomeCurve'
+import { ValueTrend } from '../features/account/ValueTrend'
+import { Chevron, STATE_MARK, StateHead } from './StateHead'
 import { OPEN_TABS_TEXT, OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './PhoneHomeError'
 import { UNKNOWN, homeValues, weightVerdict, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
 import { BLOCKED_TITLE, blockedText } from '../features/account/blocked'
@@ -159,7 +160,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
             <button type="button" className="phome__krw" data-testid="home-total-open" aria-haspopup="dialog" onClick={() => setTotalOpen(true)}>
               {values.krw ? krw(roundWhole(data.totalKrw)) : `원화 ${UNKNOWN}`}
               <span className="visually-hidden">, 환율과 현금 보기</span>
-              <span className="phome__chevron" aria-hidden="true" />
+              <Chevron />
             </button>
             {/* Short beside the won; values that are not current say it in full on a line of their own. */}
             {neverRead ? null : (
@@ -222,14 +223,14 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           <span>
             목표 변경 대기 중 · <span className="phome__nw">{kstLong(status.targetPending.effectiveAt)}</span> <span className="phome__nw">(한국 시간)부터</span> 적용
           </span>
-          <span className="phome__chevron" aria-hidden="true" />
+          <Chevron />
         </button>
       ) : null}
       {healthy ? null : (
         <button type="button" className="phome__notice" data-testid="home-ledger" onClick={onOpenMenu}>
           <StatusIcon kind="warning" />
           <span>장부 확인 필요</span>
-          <span className="phome__chevron" aria-hidden="true" />
+          <Chevron />
         </button>
       )}
 
@@ -255,7 +256,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
                     chevron={false}
                     title={
                       <>
-                        <span className="phome__dot" style={{ background: assetColorVar(p.symbol) }} aria-hidden="true" />
+                        <span className="pdot" style={{ background: assetColorVar(p.symbol) }} aria-hidden="true" />
                         {p.symbol}
                       </>
                     }
@@ -272,7 +273,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
             <span>입출금 포함</span>
           </div>
           <section className="pcard phome__trend" aria-label="평가액 추이" data-testid="home-trend">
-            <PhoneHomeCurve curve={data.curve} />
+            <ValueTrend curve={data.curve} />
             {values.usd || data.curve.length === 0 ? null : <p className="acct-muted">마지막 점은 지금 값이 아닙니다. 지금 평가액은 알 수 없습니다.</p>}
           </section>
         </>
@@ -331,7 +332,7 @@ function Stack({ positions, values }: { positions: readonly Position[]; values: 
   const held = positions.filter((p) => p.band !== 'untracked' && p.weightPct > 0)
   if (!values.weights || held.length === 0) return null
   return (
-    <div className="phome__stack" aria-hidden="true">
+    <div className="pstack" aria-hidden="true">
       {held.map((p) => (
         <i key={p.symbol} style={{ flexGrow: p.weightPct, background: assetColorVar(p.symbol) }} />
       ))}
@@ -408,13 +409,13 @@ function PositionDetails({ position, values, readAt }: { position: Position; val
 type Tone = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'quiet' | 'stale' | 'unknown'
 
 const GLYPH: Record<Tone, ReactNode> = {
-  halted: <path d="M8.5 6v12M15.5 6v12" strokeWidth="3.6" />,
+  halted: STATE_MARK.halted,
   short: <path d="M12 3.5v17M16.3 7.6C15.5 6.3 14 5.8 12 5.8c-2.3 0-4.2 1-4.2 3 0 4.2 8.7 2 8.7 6.3 0 2.1-2 3.1-4.5 3.1-2.2 0-3.900-.7-4.7-2.2" strokeWidth="2.2" />,
   plan: <path d="M7 7h12m-4-4 4 4-4 4M17 17H5m4-4-4 4 4 4" strokeWidth="2.2" />,
   executing: <path d="M20 12a8 8 0 1 1-8-8" strokeWidth="2.8" />,
   idle: <path d="m5 12.5 4.5 4.5L19 7.5" strokeWidth="2.8" />,
-  stale: <path d="M12 5v9M12 18.5v.01" strokeWidth="3.4" />,
-  unknown: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3.6" />,
+  stale: STATE_MARK.warn,
+  unknown: STATE_MARK.plain,
   quiet: <path d="M6 12h12" strokeWidth="3" />,
 }
 
@@ -448,17 +449,10 @@ interface StateProps {
 function HaltTaken({ unread, failure, answered, onRetry }: { unread: boolean; failure?: GatewayError | null; answered: boolean; onRetry?(): void }) {
   return (
     <section className="phome__state pcard" data-state="unknown" data-testid="home-status" data-says="halt" tabIndex={-1} aria-label="할 일">
-      <div className="phome__head" role="status">
-        <span className="phome__glyph" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-            {GLYPH.unknown}
-          </svg>
-        </span>
-        <div className="phome__head-text">
-          <span className="phome__title">정지 요청은 받아들여졌습니다.</span>{' '}
-          <span className="phome__detail">{unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</span>
-        </div>
-      </div>
+      <StateHead role="status" mark={GLYPH.unknown}>
+        <span className="pstate__title phome__title">정지 요청은 받아들여졌습니다.</span>{' '}
+        <span className="pstate__detail">{unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</span>
+      </StateHead>
       {failure ? (
         <div className="phome__unread" data-testid="home-unread">
           <ReadFailure error={failure} failed="status" answered={answered} onRetry={onRetry} titled={false} />
@@ -606,23 +600,19 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
       <p className="visually-hidden" role="status">
         {title}
       </p>
-      <div className="phome__head">
-        <span className="phome__glyph" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-            {GLYPH[tone]}
-          </svg>
-        </span>
-        <div className="phome__head-text">
-          <span className="phome__title">{title}</span>
-          <span className="phome__detail">
-            {detail}
-            {held ? ' · 다시 읽는 중' : ''}
-          </span>
-        </div>
-        {down ? <OutageHelp /> : (tone === 'idle' || tone === 'quiet') && !current && !blocked ? (
+      <StateHead
+        tone={tone === 'halted' ? 'stop' : tone === 'idle' ? 'good' : tone === 'quiet' || tone === 'unknown' || tone === 'executing' ? 'plain' : 'warn'}
+        mark={GLYPH[tone]}
+        end={down ? <OutageHelp /> : (tone === 'idle' || tone === 'quiet') && !current && !blocked ? (
           <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 내 메뉴에서 미리 계산해 볼 수 있습니다.']} />
         ) : null}
-      </div>
+      >
+        <span className="pstate__title phome__title">{title}</span>
+        <span className="pstate__detail">
+          {detail}
+          {held ? ' · 다시 읽는 중' : ''}
+        </span>
+      </StateHead>
       {status.halted ? (
         <div className="phome__halt" data-testid="halted-note">
           <p>새 계획을 내지 않습니다.</p>
