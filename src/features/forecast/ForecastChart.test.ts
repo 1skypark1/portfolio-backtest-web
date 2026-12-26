@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChartTheme } from '../../lib/theme'
-import { namePlace, phoneSeries } from './ForecastChart'
+import { phoneSeries } from './ForecastChart'
 import type { ChartPoint } from './resultModel'
 
 const theme = { accent: '#00f', surface: '#fff', textMuted: '#666', textSecondary: '#666', text: '#000', axisText: '#666', gridLine: '#eee', font: 'sans' } as ChartTheme
@@ -53,35 +53,10 @@ describe('the retirement age of the phone forecast', () => {
   })
 })
 
-describe('the name of a line by its end', () => {
-  const measure = (word: string): number => word.length * 20
-  const place = (x: number, ruleX: number | null) => namePlace('하위 5%', x, ruleX, 200, measure)
-
-  it('stands before the end of the line', () => {
-    expect(place(150, null)).toEqual({ text: '하위 5%', align: 'right', dx: -4 })
-    expect(place(150, 20)).toEqual({ text: '하위 5%', align: 'right', dx: -4 })
-  })
-
-  it('breaks into two lines rather than lie on the retirement line', () => {
-    expect(place(140, 70)).toEqual({ text: '하위\n5%', align: 'right', dx: -4 })
-  })
-
-  it('goes after the end when there is no room before it', () => {
-    expect(place(60, 40)).toEqual({ text: '하위 5%', align: 'left', dx: 6 })
-  })
-})
-
-describe('the two names where both lines end at one place', () => {
-  const nameOf = (all: Series[], id: string) => (all.find((s) => s.id === id)!.data![0] as { label: { position: [number, number]; lineHeight: number } }).label
-
-  it('puts the lower 5% name above the middle one rather than on it', () => {
-    const { all } = look({ middle: until(30), low: until(30) })
-    const [middle, low] = [nameOf(all, 'p50-name'), nameOf(all, 'p5-name')]
-    expect(low.position[1] + low.lineHeight).toBeLessThanOrEqual(middle.position[1])
-  })
-
-  it('leaves it by its own line when the two end apart', () => {
-    const { all } = look({ low: until(20) })
-    expect(nameOf(all, 'p5-name').position[1]).toBe(nameOf(all, 'p50-name').position[1])
+describe('the names of the two lines', () => {
+  // They are said under the chart, where they cannot meet on a short phone.
+  it('are not written on the chart', () => {
+    expect(look({ low: until(30) }).ids).not.toContain('p50-name')
+    expect(look({ low: until(30) }).ids).not.toContain('p5-name')
   })
 })

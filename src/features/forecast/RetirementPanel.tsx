@@ -19,7 +19,7 @@ const FI_HELP = [
   '확률이 아니라 이정표입니다. 돈이 끝까지 버티는지는 성공 확률이 답합니다.',
 ]
 
-const SEARCH_HELP = [
+export const SEARCH_HELP = [
   '지금 나이부터 끝 나이 전까지 모든 나이를 은퇴 나이로 놓고, 같은 미래 경로로 끝까지 계산합니다.',
   '확률이 나이에 따라 늘기만 하는 것은 아닐 수 있어, 기준에 닿은 첫 나이를 말합니다. 그보다 늦은 나이가 기준에 못 미칠 수도 있습니다.',
   '기준에 닿았는지는 경로 수에서 오는 오차(95% 구간)를 보지 않고 확률만으로 정합니다.',
@@ -159,7 +159,7 @@ export function IndependencePanel({ fi, lowered, plan }: { fi: FinancialIndepend
 }
 
 /** The first line of the answer: the earliest retirement age that reaches the threshold, and with 2 %p less. */
-export function EarliestAge({ search, stale, basis }: { search: SearchView; stale: boolean; /** Says the threshold beside the age, where its "?" is the only other place. */ basis?: boolean }) {
+export function EarliestAge({ search, stale }: { search: SearchView; stale: boolean }) {
   const { last } = search
   return (
     <div className="forecast-answer" data-testid="forecast-answer" data-stale={stale || search.stale}>
@@ -167,7 +167,6 @@ export function EarliestAge({ search, stale, basis }: { search: SearchView; stal
       <HelpTip title="은퇴 가능 시점" paragraphs={[...(last ? [`성공 확률이 ${last.main.thresholdPct}% 이상인 가장 이른 은퇴 나이입니다.`] : []), ...SEARCH_HELP]} />
       <strong className="forecast-answer__value" data-testid="forecast-earliest">
         {search.error ? '계산하지 못했습니다' : last ? earliestText(last.main, last.plan.currentAge) : '찾는 중'}
-        {basis && last && !search.error ? <span className="forecast-answer__basis"> · {last.main.thresholdPct}% 기준</span> : null}
       </strong>
       {/* The line holds its place while the answer is being found, so that the chart below does not move. */}
       <span className="forecast-read__detail" data-testid="forecast-earliest-lowered">

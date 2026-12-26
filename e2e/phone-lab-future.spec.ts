@@ -83,6 +83,10 @@ test('leads with the earliest retirement age, two probabilities of one size, the
   await gateway(page)
   await open(page)
   await expect(page.getByTestId('forecast-earliest')).toContainText(/세부터|바로 가능|없음/)
+  await expect(page.getByTestId('forecast-earliest-lowered')).toContainText(/세부터|바로 가능|없음/)
+  // The three ages are told apart by their names alone.
+  await expect(page.getByTestId('forecast-answer').locator('dt')).toHaveText(['기본 가정', '수익률 −2%p'])
+  await expect(page.getByTestId('phone-age')).toContainText('내 은퇴 나이')
   await expect(page.getByTestId('forecast-readout')).toContainText('55세에 은퇴하면 90세까지 돈이 남을 확률')
   await expect(page.getByTestId('forecast-readout').locator('dt')).toHaveText(['기본', '수익률 −2%p'])
   await expect(page.getByTestId('forecast-readout')).toContainText('95% 구간')
@@ -105,20 +109,20 @@ test('leads with the earliest retirement age, two probabilities of one size, the
   await expect(page.locator('.tip__pop')).toContainText('5,000개')
 })
 
-test('holds the two chances, the chart, the age and the assumptions row on the first screen', async ({ page }) => {
+test('holds the two ages, the age being tried, its chances and the chart on the first screen', async ({ page }) => {
   await gateway(page)
   await open(page)
   const bar = (await page.getByTestId('tab-forecast').boundingBox())!
-  for (const part of [page.getByTestId('phone-age-up'), page.getByTestId('phone-row-assumptions')]) {
+  for (const part of [page.getByTestId('forecast-answer'), page.getByTestId('phone-age-up'), page.getByTestId('forecast-chart').locator('canvas')]) {
     const box = (await part.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(bar.y)
   }
-  // The chart starts right under the two chances and runs from gutter to gutter.
+  // The chart is in the card of the age and its chances, under them, and runs from padding to padding.
   const chances = (await page.getByTestId('forecast-readout').locator('dl').boundingBox())!
   const plot = (await page.getByTestId('forecast-chart').locator('canvas').boundingBox())!
-  expect(plot.y - (chances.y + chances.height)).toBeLessThanOrEqual(16)
-  expect(plot.x).toBe(16)
-  expect(plot.width).toBe(390 - 32)
+  expect(plot.y).toBeGreaterThan(chances.y + chances.height)
+  expect(plot.x).toBe(32)
+  expect(plot.width).toBe(390 - 64)
 })
 
 test('keeps the result of the age chosen last after several presses in a row', async ({ page }) => {
@@ -497,8 +501,10 @@ test('writes amounts beside the chart of a short 320px phone, its ends and the r
       return read(canvas as HTMLCanvasElement).map(([text]) => text)
     })
   await expect.poll(written).toContain('지금')
-  expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '중앙값']))
-  expect(await written()).toContain('은퇴')
+  expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '은퇴']))
+  // The lines are named under the chart, not on it, where the names would meet.
+  expect(await written()).not.toContain('중앙값')
+  await expect(page.getByTestId('forecast')).toContainText('진한 선 중앙값 · 띠 25–75% · 점선 하위 5%')
   // Short units in a column of their own, three or four of them.
   const amounts = (await written()).filter((text) => /^(0|[\d,.]+[만억조])$/.test(text))
   expect(amounts.length).toBeGreaterThanOrEqual(3)
@@ -600,12 +606,85 @@ test('says in words that the figures are of earlier conditions, in a place it al
 test("says the threshold of the earliest age, and today's money in the reading of the chart", async ({ page }) => {
   await gateway(page)
   await open(page)
-  await expect(page.getByTestId('forecast-earliest')).toHaveText(/(세부터|바로 가능|없음) · 90% 기준$/)
+  await expect(page.getByTestId('forecast-answer')).toContainText('성공 확률 90% 기준')
   const chart = page.getByTestId('forecast-chart')
-  await chart.locator('canvas').first().scrollIntoViewIfNeeded()
-  await chart.locator('canvas').first().tap()
-  await expect(chart).toContainText('오늘 구매력')
+  const reading = page.getByTestId('forecast-reading')
+  await expect(reading).toBeHidden()
+  const canvas = chart.locator('canvas').first()
+  await canvas.scrollIntoViewIfNeeded()
+  const before = (await canvas.boundingBox())!
+  await canvas.tap()
+  await expect(reading).toBeVisible()
+  await expect(reading).toContainText('오늘 구매력')
+  await expect(reading).toContainText(/\d+세.*중앙값.*25–75%.*하위 5%/s)
+  // The values stand above the plot: nothing lies over the lines, and nothing moves.
+  const after = (await canvas.boundingBox())!
+  expect(after.y).toBeCloseTo(before.y, 0)
+  const box = (await reading.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(after.y + 1)
+  await expect(chart.locator('.echart > div + div')).toBeHidden()
 })
+
+test('keeps the words of the rows inside their card', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const card = (await page.getByRole('list', { name: '인생 계획' }).boundingBox())!
+  const words = (await page.getByTestId('phone-row-save').locator('.plist__title').boundingBox())!
+  expect(words.x - card.x).toBeGreaterThanOrEqual(16)
+})
+
+test('says the save state once, and asks again in red before deleting', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await expect(page.getByTestId('phone-row-save')).toContainText('저장됨')
+  await expect(page.getByTestId('phone-row-save')).not.toContainText('불러왔습니다')
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  const fill = (el: Element) => getComputedStyle(el).backgroundColor
+  expect(await save.getByTestId('fc-delete').evaluate(fill)).toBe('rgb(215, 0, 21)')
+  await save.getByTestId('fc-delete').click()
+  expect(await save.getByTestId('fc-delete-yes').evaluate(fill)).toBe('rgb(215, 0, 21)')
+})
+
+test('opens its sheets with no field chosen', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  for (const id of ['assumptions', 'save', 'limits'] as const) {
+    await row(page, id).click()
+    const sheet = page.getByTestId(`phone-${id}`)
+    await expect(sheet).toBeVisible()
+    expect(await page.evaluate(() => document.activeElement?.matches('input, select, textarea')), id).toBe(false)
+    await sheet.getByRole('button', { name: '닫기' }).click()
+    await expect(row(page, id)).toBeFocused()
+  }
+})
+
+for (const [name, width, size] of [['at 320', 320, '100%'], ['with doubled text', 390, '200%']] as const) {
+  test(`keeps each "?" on the line of its last word ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await gateway(page)
+    await page.goto('/#/forecast')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await settled(page)
+    const alone = (scope: string) =>
+      page.evaluate(
+        (selector) =>
+          [...document.querySelectorAll(`${selector} .pfut__tail`)].filter((tail) => {
+            const range = document.createRange()
+            range.selectNodeContents(tail.firstChild!)
+            const word = range.getClientRects()[0]!
+            const mark = tail.querySelector('.tip__btn')!.getBoundingClientRect()
+            return mark.top > word.bottom || mark.bottom < word.top
+          }).length,
+        scope,
+      )
+    await expect(page.locator('.pfut__scroll .pfut__tail')).toHaveCount(2)
+    expect(await alone('.pfut__scroll')).toBe(0)
+    await row(page, 'limits').click()
+    await expect(page.getByTestId('phone-limits').locator('.pfut__tail')).toHaveCount(1)
+    expect(await alone('[data-testid="phone-limits"]')).toBe(0)
+  })
+}
 
 test('lists the assumptions that move the result', async ({ page }) => {
   const asset = PLAN.assets[0]!
@@ -673,7 +752,7 @@ const covered = (page: Page) =>
     }
     const mine = words(old)
     return [...document.querySelectorAll('.pfut__scroll :is(p, li, dt, dd, button, b)')]
-      .filter((el) => el !== old && !old.contains(el) && !el.contains(old))
+      .filter((el) => el !== old && !old.contains(el) && !el.contains(old) && getComputedStyle(el).visibility !== 'hidden')
       .filter((el) => words(el).some((a) => mine.some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)))
       .map((el) => el.textContent!.trim().slice(0, 30))
   })
@@ -704,7 +783,7 @@ test('keeps the age larger than its threshold when the text is doubled', async (
   await settled(page)
   const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize)
   const age = await page.getByTestId('forecast-earliest').evaluate(size)
-  expect(age).toBeGreaterThan(await page.getByTestId('forecast-earliest').locator('.forecast-answer__basis').evaluate(size))
+  expect(age).toBeGreaterThan(await page.getByTestId('forecast-answer').locator('dt').first().evaluate(size))
   expect(await overflowOffenders(page)).toEqual([])
 })
 

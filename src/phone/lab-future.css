@@ -1,4 +1,4 @@
-/* The lab's future on a phone (#162). Only PhoneLabFuture draws these classes, and only below 768. Colours from tokens.css. */
+/* The lab's future on a phone (#162, #187). Only PhoneLabFuture draws these classes, and only below 768. Colours from tokens.css, cards and rows from kit.css. */
 
 .pfut {
   height: 100%;
@@ -17,7 +17,7 @@
   grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   align-content: start;
-  gap: 14px;
+  gap: var(--gap);
   padding: var(--space-3) calc(var(--gutter) + var(--safe-r)) var(--space-6) calc(var(--gutter) + var(--lead));
 }
 
@@ -25,115 +25,170 @@
   margin: 0;
 }
 
-.pfut__figures {
-  position: relative;
+.pfut__scroll .pfut__unused {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pfut__earliest,
+.pfut__mine,
+.pfut__chances,
+.pfut__plot,
+.pfut__notes,
+.pfut__state,
+.pfut__flow,
+.pfut__limits,
+.pfut__unused,
+.pfut__notes [data-testid="phone-warnings"] {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.pfut p {
+  margin: 0;
 }
 
 /* What is dimmed is the old figures, not the line that says they are old. */
-.pfut__figures[data-stale="true"] > *,
-.pfut__chart[data-stale="true"] {
+.pfut__earliest[data-stale="true"] dl,
+.pfut__chances[data-stale="true"] > *,
+.pfut__plot[data-stale="true"] > .pfut__chart {
   opacity: 0.55;
 }
 
-/* The name, its "?" and the age with its threshold; the lowered answer has the line under them, held while it is found. */
-/* The age grows with the reader's text as its threshold does; a large size breaks between the two, not inside one. */
-.pfut__figures .forecast-answer__value {
-  font-size: var(--text-xl);
-  line-height: 1.27;
-  word-break: keep-all;
-}
-
-.pfut__figures .forecast-answer__basis {
-  /* Smaller letters on the age's baseline must not make its line taller when they arrive. */
-  line-height: 1;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 400;
+.pfut__lead,
+.pfut__sub {
+  font-size: var(--t-sub);
   color: var(--ink-2);
 }
 
-/* The threshold stands beside the age. */
-.pfut__figures .forecast-answer__bar {
-  display: none;
+.pfut__tail {
+  white-space: nowrap;
 }
 
-.pfut__figures .forecast-answer .read__name {
-  font-size: var(--text-md);
+/* The explanation the mark opens wraps as any text does. */
+.pfut__tail .tip__pop {
+  white-space: normal;
 }
 
-.pfut__figures .forecast-answer {
-  margin: 0;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  box-shadow: none;
+.pfut__cap,
+.pfut__key,
+.pfut__scroll [data-testid="forecast-clipped"] {
+  font-size: var(--t-cap);
+  color: var(--ink-2);
 }
 
-.pfut__question {
+/* Side by side while both figures fit; with larger text on a narrow phone, one under the other. */
+.pfut__two {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-2);
-  padding-inline: 4px;
-  font-size: var(--text-md);
-  color: var(--ink-2);
-}
-
-/* The two chances are one size: neither is the answer on its own. */
-.pfut__two {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-2) var(--gap);
   margin: 0;
-  padding-inline: 4px;
 }
 
 /* The figure first, its name under it. */
 .pfut__two > div {
+  flex: 1 1 7rem;
   min-width: 0;
   display: flex;
   flex-direction: column-reverse;
+  justify-content: flex-end;
 }
 
 .pfut__two dt {
-  font-size: var(--text-sm);
+  font-size: var(--t-cap);
   color: var(--ink-2);
 }
 
-.pfut__two dd {
-  margin: 0;
-}
-
+/* The answers of a pair are one size: neither is the answer on its own. */
+.pfut__two dd,
 .pfut__two .pbig__value {
+  margin: 0;
   font-size: var(--t-title);
-  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
-.pfut__chart {
-  --plot-h: max(clamp(140px, 24svh, 240px), 8.75rem);
-  min-width: 0;
+.pfut__agerow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--gap);
+}
+
+.pfut__agerow p {
+  display: grid;
+}
+
+.pfut__agerow p b {
+  font-weight: 600;
+}
+
+/* The held line has its like above, so that the name stands level with the buttons. */
+.pfut__agerow p::before {
+  content: '\00a0';
+  font-size: var(--t-cap);
+}
+
+.pfut__agerow p span {
+  font-size: var(--t-cap);
+  color: var(--ink-2);
+}
+
+.pfut__agerow .pstep > button {
+  cursor: pointer;
+}
+
+.pfut__agerow .pstep > button[aria-disabled="true"] {
+  cursor: default;
 }
 
 .pfut__plot {
-  position: relative;
+  gap: var(--space-2);
+}
+
+/* The line about old figures and the reading of an age share one place over the plot. */
+.pfut__over {
+  display: grid;
+  font-size: var(--t-cap);
+}
+
+.pfut__over > p {
+  grid-area: 1 / 1;
+  /* What is shorter than the reading stands by the plot. */
+  align-self: end;
   min-width: 0;
 }
 
-/* It takes none of the column: it stands over the empty top corner of the chart. */
-.pfut__scroll .pfut__old {
-  position: absolute;
-  top: 0;
-  right: 4px;
-  z-index: 1;
+.pfut__old {
   min-height: 1lh;
-  margin: 0;
-  background: var(--plate);
-  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 
-/* On a short phone the plot gives up height, so that the age being tried stays on the screen with the two chances. */
+.pfut__reading b {
+  display: block;
+}
+
+.pfut__reading span {
+  white-space: nowrap;
+}
+
+.pfut__over > [data-shown="false"] {
+  visibility: hidden;
+}
+
+.pfut__chart {
+  --plot-h: max(clamp(140px, 23svh, 240px), 8.75rem);
+  min-width: 0;
+}
+
+/* On a short phone the plot gives up height, so that more of the card stays on the screen. */
 @media (max-height: 740px) {
   .pfut__scroll {
     gap: var(--space-2);
@@ -145,72 +200,54 @@
   }
 }
 
-.pfut__scroll [data-testid="forecast-clipped"] {
-  padding-inline: 4px;
-  font-size: var(--text-xs);
-}
-
-.pfut__ages {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.pfut__step {
-  width: 52px;
-  height: 52px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--panel);
-  color: var(--ink);
-  font-size: var(--t-head);
-  cursor: pointer;
-}
-
-.pfut__step[aria-disabled="true"] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.pfut__age {
-  display: grid;
-  justify-items: center;
-}
-
-.pfut__age b {
-  font-size: var(--t-head);
-  font-variant-numeric: tabular-nums;
-}
-
-.pfut__age span {
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.pfut__unused {
+/* The mark and the words of a warning start on one line. */
+.pfut__warn,
+.pfut__notes :is(.forecast-read__problem, .read__none),
+.pfut__save .forecast-save__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
   margin: 0;
-  padding: 0;
-  list-style: none;
+  font-size: var(--t-sub);
 }
 
-.pfut__none {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
-  padding: 18px;
-  border-radius: var(--radius-plate);
-  background: var(--panel);
+.pfut__scroll .pfut__notes .status-icon,
+.pfut__save .forecast-save__status .status-icon {
+  flex: none;
+  margin-top: 0.15em;
+}
+
+.pfut__notes [data-testid="phone-warnings"],
+.pfut__unused {
+  gap: var(--space-2);
+}
+
+.pfut__said {
+  font-weight: 700;
+}
+
+.pfut__state .pstate {
+  align-items: start;
+}
+
+.pfut__state svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.pfut__value {
+  font-size: var(--t-sub);
+  color: var(--ink-2);
 }
 
 .pfut__section {
   display: grid;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
-}
-
-.pfut__section .panel__title {
-  margin: 0;
 }
 
 .pfut__facts {
@@ -240,20 +277,41 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The sheet is the frame; the save area needs none of its own. */
+/* The sheet is the frame; the save area needs none of its own, and its buttons stand one under another. */
 .pfut__save .forecast-save {
+  display: grid;
+  gap: var(--gap);
   padding: 0;
   border: 0;
   background: none;
   box-shadow: none;
 }
 
-/* Side by side while both figures fit; with larger text on a narrow phone, one under the other. */
-.pfut__two {
-  display: flex;
-  flex-wrap: wrap;
+.pfut__save :is(.forecast-actions, .forecast-save__confirm) {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
-.pfut__two > div {
-  flex: 1 1 8rem;
+.pfut__save p {
+  margin: 0;
+}
+
+.pfut__limits ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pfut__limits li {
+  margin: 0;
+}
+
+.pfut__section .panel__title {
+  margin: 0;
 }

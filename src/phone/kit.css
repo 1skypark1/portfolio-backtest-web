@@ -233,4 +233,9 @@
     font-size: var(--t-body);
     font-weight: 600;
   }
+
+  .pbtn:disabled,
+  .pstep > button[aria-disabled='true'] {
+    opacity: 0.4;
+  }
 }

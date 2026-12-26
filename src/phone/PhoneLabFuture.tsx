@@ -1,5 +1,5 @@
-// The lab's future: the forecast. Below 768 it is one answer at a time (#162): the earliest retirement age, the chance the
-// money lasts, the range of assets by age and the retirement age to try. Living costs and income are changed in a sheet,
+// The lab's future: the forecast. Below 768 it is one card of answers, the earliest retirement ages, and one of the age to
+// try with its chances and the range of assets by age (#162, #187). Living costs and income are changed in a sheet,
 // saving has its own, and the limits of the material are one press away. From 768 it is the wide forecast. The forecast
 // keeps the plan and the computations for both, so turning the phone loses nothing. It stays mounted once opened.
 
@@ -15,8 +15,8 @@ import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP,
 import { fieldKey, failureKey, portfolioSummary, type AssetDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { SaveBar } from '../features/forecast/SaveBar'
 import { saveStatus, noteText, showsUnsavedLine, unreadText, UNSAVED_TEXT } from '../features/forecast/saveText'
-import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
-import { EarliestAge } from '../features/forecast/RetirementPanel'
+import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, earliestText, materialText, nothingToLower, probabilityText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
+import { SEARCH_HELP } from '../features/forecast/RetirementPanel'
 import { compactAmount } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { BigNumber } from './BigNumber'
@@ -78,7 +78,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
         ) : (
           <Result data={data} saved={saved} planState={planState} view={view} search={search} month={month} onChange={onChange} onOpen={show} />
         )}
-        <DataFreshness data={data} />
+        <DataFreshness data={data} dateOnly />
       </div>
 
       <Sheet open={open === 'assumptions'} onClose={close} title="가정" testId="phone-assumptions">
@@ -104,31 +104,96 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
   )
 }
 
+/** A card that says what there is to do, or why there is nothing to show. */
+function StateCard({ tone, testId, children, action }: { tone: 'plain' | 'warn' | 'stop'; testId?: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className={tone === 'plain' ? 'pcard pfut__state' : `pcard pcard--${tone} pfut__state`} data-testid={testId}>
+      <div className={tone === 'plain' ? 'pstate' : `pstate pstate--${tone}`}>
+        <span className="pstate__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 5v9M12 18.5v.01" />
+          </svg>
+        </span>
+        <div>{children}</div>
+      </div>
+      {action}
+    </div>
+  )
+}
+
 function NoPlanYet({ none, status, onLogin, onRecheck }: { none: NoPlan; status: React.RefObject<HTMLParagraphElement | null>; onLogin(): void; onRecheck(): void }) {
   return (
-    <div className="pfut__none" data-testid="phone-no-plan">
-      <p role="status" tabIndex={-1} ref={status}>
+    <StateCard
+      tone={none.action ? 'warn' : 'plain'}
+      testId="phone-no-plan"
+      action={
+        none.action === 'login' ? (
+          <button type="button" className="pbtn pbtn--primary" onClick={onLogin}>
+            로그인
+          </button>
+        ) : none.action === 'recheck' ? (
+          <button
+            type="button"
+            className="pbtn pbtn--primary"
+            onClick={() => {
+              // The button leaves when the answer arrives; the line above stays to say what it was.
+              status.current?.focus()
+              onRecheck()
+            }}
+          >
+            다시 확인
+          </button>
+        ) : null
+      }
+    >
+      <p role="status" tabIndex={-1} ref={status} className="pfut__said">
         {none.text}
       </p>
-      <p className="note">인생 계획은 iPad나 Mac의 전망 탭에서 만들어 저장합니다. 저장하면 여기에서 봅니다.</p>
-      {none.action === 'login' ? (
-        <button type="button" className="btn btn--strong" onClick={onLogin}>
-          로그인
-        </button>
-      ) : none.action === 'recheck' ? (
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            // The button leaves when the answer arrives; the line above stays to say what it was.
-            status.current?.focus()
-            onRecheck()
-          }}
-        >
-          다시 확인
-        </button>
+      <p className="pfut__sub">인생 계획은 iPad나 Mac의 전망 탭에서 만들어 저장합니다. 저장하면 여기에서 봅니다.</p>
+    </StateCard>
+  )
+}
+
+/** A sentence with its "?": the mark stays on the line of the last word. */
+function WithHelp({ text, title, paragraphs }: { text: string; title: string; paragraphs: ComponentProps<typeof HelpTip>['paragraphs'] }) {
+  const cut = text.lastIndexOf(' ') + 1
+  return (
+    <p className="pfut__lead">
+      {text.slice(0, cut)}
+      <span className="pfut__tail">
+        {text.slice(cut)} <HelpTip title={title} paragraphs={paragraphs} />
+      </span>
+    </p>
+  )
+}
+
+/** The two answers to "when": the earliest retirement age as entered and with 2%p less return. */
+function Earliest({ search, stale, threshold }: { search: PlanViewProps['search']; stale: boolean; threshold: number }) {
+  const { last } = search
+  const age = (which: 'main' | 'lowered'): string => (search.error ? (which === 'main' ? '계산하지 못했습니다' : '—') : last ? earliestText(last[which], last.plan.currentAge) : '찾는 중')
+  return (
+    <section className="pcard pfut__earliest" data-testid="forecast-answer" data-stale={stale || search.stale} aria-label="은퇴 가능 시점" aria-live="polite">
+      <WithHelp
+        text={`은퇴 가능 시점 · 성공 확률 ${last?.main.thresholdPct ?? threshold}% 기준`}
+        title="은퇴 가능 시점"
+        paragraphs={[`성공 확률이 ${last?.main.thresholdPct ?? threshold}% 이상인 가장 이른 은퇴 나이입니다.`, ...SEARCH_HELP]}
+      />
+      <dl className="pfut__two">
+        <div>
+          <dt>기본 가정</dt>
+          <dd data-testid="forecast-earliest">{age('main')}</dd>
+        </div>
+        <div>
+          <dt>수익률 −2%p</dt>
+          <dd data-testid="forecast-earliest-lowered">{age('lowered')}</dd>
+        </div>
+      </dl>
+      {search.error ? (
+        <p className="field__problem" role="alert">
+          {search.error}
+        </p>
       ) : null}
-    </div>
+    </section>
   )
 }
 
@@ -147,29 +212,36 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   const unused = unusedFlows(form)
   // The list of limits already says what a fixed rate hides.
   const warnings = result?.base.warnings.filter((w) => w.code !== 'fixed_return') ?? []
+  const fixed = form.assets.some((a) => a.growthKind === 'fixed')
   const save = saveStatus(saved)
-  const note = saved.note?.kind === 'loaded' || saved.note?.kind === 'updated' || saved.note?.kind === 'reappeared' ? noteText(saved.note) : null
+  // That the plan was loaded is what "저장됨" already says.
+  const note = saved.note?.kind === 'updated' || saved.note?.kind === 'reappeared' ? noteText(saved.note) : null
   const unread = unreadText(saved.unread)
   // Figures that are still up for conditions that have changed say so; the search finishes after the chances do.
   const old = view.stale ? '이전 조건의 결과입니다.' : search.stale ? '은퇴 시점은 이전 조건의 답입니다.' : ''
 
   return (
     <>
-      <div className="pfut__figures" data-stale={view.stale} data-testid="forecast-readout" aria-live="polite">
+      {last ? <Earliest search={search} stale={view.stale} threshold={form.successThresholdPct} /> : null}
+      {problem ? (
+        <div className={view.error !== null || view.failure ? 'pcard pcard--stop pfut__notes' : planState.status === 'invalid' ? 'pcard pcard--warn pfut__notes' : 'pcard pfut__notes'}>{problem}</div>
+      ) : !last ? (
+        <StateCard tone="plain">
+          <p className="pfut__said" role="status" data-testid="forecast-computing">
+            계산하는 중입니다.
+          </p>
+        </StateCard>
+      ) : null}
+
+      <section className="pcard pfut__mine" aria-label="내 은퇴 나이">
+        <RetirementAge form={form} computing={view.computing} onChange={onChange} />
         {last ? (
-          <>
-            <EarliestAge search={search} stale={view.stale} basis />
-            {search.error ? (
-              <p className="field__problem" role="alert">
-                {search.error}
-              </p>
-            ) : null}
-            <div className="pfut__question">
-              <span>
-                {last.plan.retirementAge}세에 은퇴하면 {last.plan.endAge}세까지 돈이 남을 확률
-              </span>
-              <HelpTip title="성공 확률" paragraphs={[...SUCCESS_HELP, `이번 결과의 오차입니다. 기본 ${intervalText(last.result.base.main.success)}, 수익률 −2%p ${intervalText(last.result.base.lowered.success)}.`]} />
-            </div>
+          <div className="pfut__chances" data-stale={view.stale} data-testid="forecast-readout" aria-live="polite">
+            <WithHelp
+              text={`${last.plan.retirementAge}세에 은퇴하면 ${last.plan.endAge}세까지 돈이 남을 확률`}
+              title="성공 확률"
+              paragraphs={[...SUCCESS_HELP, `이번 결과의 오차입니다. 기본 ${intervalText(last.result.base.main.success)}, 수익률 −2%p ${intervalText(last.result.base.lowered.success)}.`]}
+            />
             <dl className="pfut__two">
               <div>
                 <dt>기본</dt>
@@ -184,78 +256,75 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
                 </dd>
               </div>
             </dl>
-            {nothingToLower(last.plan.assets) ? <p className="note">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
+            {nothingToLower(last.plan.assets) ? <p className="pfut__cap">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
             {last.plan.housing && buysHome(last.plan.housing) ? (
-              <p className="note" data-testid="forecast-shortfall">
+              <p className="pfut__cap" data-testid="forecast-shortfall">
                 자금 부족(집을 사는 달에 돈이 모자람): 경로의 <b>{shortfallText(last.result.base.main)}</b>. 기대수익률 −2%p에서는 {shortfallText(last.result.base.lowered)}.
               </p>
             ) : null}
-          </>
-        ) : problem ? null : (
-          <p className="read__none" role="status" data-testid="forecast-computing">
-            계산하는 중입니다.
-          </p>
-        )}
-      </div>
-      {problem}
-      {unread ? (
-        <p className="note" data-testid="phone-unread">
-          <StatusIcon kind="warning" /> {unread}
-        </p>
-      ) : null}
-      {form.asOf !== null && form.asOf !== month ? <p className="note">금액과 나이는 {form.asOf} 말 기준입니다.</p> : null}
-
-      {result ? (
-        <div className="pfut__plot">
-          {/* Always here with the chart, empty or not: it stands over the chart's top corner, so filling it moves nothing
-              and covers none of the lines above. */}
-          <p className="note pfut__old" data-testid="phone-stale" aria-live="polite">
-            {old}
-          </p>
-          <div className="pfut__chart" data-stale={view.stale}>
-            <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge }} />
           </div>
-        </div>
-      ) : null}
+        ) : null}
+        {form.asOf !== null && form.asOf !== month ? <p className="pfut__cap">금액과 나이는 {form.asOf} 말 기준입니다.</p> : null}
+        {hidden.length > 0 ? (
+          <p className="pfut__cap" data-testid="phone-hidden-conditions">
+            결과에 반영 중: {hidden.join(' · ')}
+          </p>
+        ) : null}
+        {result ? (
+          <div className="pfut__plot" data-stale={view.stale}>
+            <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge, notice: old }} />
+          </div>
+        ) : null}
+        {axis?.clippedFrom ? (
+          <p className="pfut__cap" data-testid="forecast-clipped">
+            {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래(0원 포함)는 그리지 않습니다.
+          </p>
+        ) : null}
+      </section>
 
-      <RetirementAge form={form} computing={view.computing} onChange={onChange} />
-      {/* Under the age, not the chart: a line that comes and goes with the age would move the buttons under a finger. */}
-      {axis?.clippedFrom ? (
-        <p className="note" data-testid="forecast-clipped">
-          {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래(0원 포함)는 그리지 않습니다.
-        </p>
-      ) : null}
-      {unused.length > 0 ? (
-        <ul className="pfut__unused" data-testid="phone-unused">
-          {unused.map((flow) => (
-            <li key={flow.id} className="note">
-              <StatusIcon kind="warning" /> 「{flow.name}」:{' '}
-              {flow.atAnotherAge
-                ? '정한 은퇴 나이로는 해당하는 달이 없어 그 확률에 들어가지 않습니다. 은퇴 가능 시점에는 들어갈 수 있습니다.'
-                : '지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.'}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {form.assets.some((a) => a.growthKind === 'fixed') ? (
-        <p className="note" data-testid="phone-fixed">
-          <StatusIcon kind="warning" /> 고정 수익률 자산은 오르내림이 없어 위험이 작게 보입니다.
-        </p>
-      ) : null}
-      {hidden.length > 0 ? (
-        <p className="note" data-testid="phone-hidden-conditions">
-          결과에 반영 중: {hidden.join(' · ')}
-        </p>
+      {/* Under the age: a line that comes and goes with the age would move its buttons under a finger. */}
+      {unread || unused.length > 0 || fixed || warnings.length > 0 ? (
+        <section className="pcard pcard--warn pfut__notes" aria-label="경고">
+          {unread ? <Warning testId="phone-unread">{unread}</Warning> : null}
+          {unused.length > 0 ? (
+            <ul className="pfut__unused" data-testid="phone-unused">
+              {unused.map((flow) => (
+                <li key={flow.id}>
+                  <Warning>
+                    「{flow.name}」:{' '}
+                    {flow.atAnotherAge
+                      ? '정한 은퇴 나이로는 해당하는 달이 없어 그 확률에 들어가지 않습니다. 은퇴 가능 시점에는 들어갈 수 있습니다.'
+                      : '지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.'}
+                  </Warning>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {fixed ? <Warning testId="phone-fixed">고정 수익률 자산은 오르내림이 없어 위험이 작게 보입니다.</Warning> : null}
+          {warnings.length > 0 ? (
+            <div data-testid="phone-warnings">
+              {warnings.map((warning) => (
+                <Warning key={warning.code}>{warning.message}</Warning>
+              ))}
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       <CardList label="인생 계획">
-        <CardRow title="가정" detail={<span className="visually-hidden">{assumptionsSummary(form)}</span>} onOpen={() => onOpen('assumptions')} testId="phone-row-assumptions" />
+        <CardRow
+          title="가정"
+          value={<span className="pfut__value">{flowSummary('생활비', form.expenses)}</span>}
+          detail={<span className="visually-hidden">{flowSummary('소득', phoneIncomes(form))}</span>}
+          onOpen={() => onOpen('assumptions')}
+          testId="phone-row-assumptions"
+        />
         <CardRow
           title="저장"
           detail={
             <>
               {save.tone === 'warning' || save.tone === 'critical' ? <StatusIcon kind={save.tone} /> : null} {save.text}
-              {note ? ` ${note}` : ''}
+              {note ? ` · ${note}` : ''}
               {showsUnsavedLine(saved) ? ` ${UNSAVED_TEXT}` : ''}
             </>
           }
@@ -264,17 +333,17 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
         />
         <CardRow title="근거와 한계" detail={<span className="visually-hidden">{result ? materialText(result.material) : '재료와 계산의 한계'}</span>} onOpen={() => onOpen('limits')} testId="phone-row-limits" />
       </CardList>
-
-      {warnings.length > 0 ? (
-        <div data-testid="phone-warnings">
-          {warnings.map((warning) => (
-            <p key={warning.code} className="note">
-              <StatusIcon kind="warning" /> {warning.message}
-            </p>
-          ))}
-        </div>
-      ) : null}
     </>
+  )
+}
+
+/** One warning: its mark and its words start on one line. */
+function Warning({ testId, children }: { testId?: string; children: React.ReactNode }) {
+  return (
+    <p className="pfut__warn" data-testid={testId}>
+      <StatusIcon kind="warning" />
+      <span>{children}</span>
+    </p>
   )
 }
 
@@ -286,18 +355,21 @@ function RetirementAge({ form, computing, onChange }: { form: ForecastForm; comp
     onChange((previous) => ({ retirementAge: steppedAge(previous, delta) ?? previous.retirementAge }))
   }
   return (
-    <div className="pfut__ages" role="group" aria-label="은퇴 나이">
-      <button type="button" className="pfut__step" aria-label="은퇴 한 살 일찍" data-testid="phone-age-down" aria-disabled={steppedAge(form, -1) === null} onClick={step(-1)}>
-        −
-      </button>
-      <p className="pfut__age" aria-live="polite" data-testid="phone-age">
-        <b>{form.retirementAge === null ? '—' : `${form.retirementAge}세`}</b>
-        {/* Said in this line, so that nothing moves while the result is on its way. */}
-        <span>{computing ? '은퇴 · 계산하는 중' : '은퇴'}</span>
+    <div className="pfut__agerow" role="group" aria-label="은퇴 나이" data-testid="phone-age">
+      <p>
+        <b>내 은퇴 나이</b>
+        {/* The line is held, so that nothing moves while the result is on its way. */}
+        <span>{computing ? '계산하는 중' : '\u00a0'}</span>
       </p>
-      <button type="button" className="pfut__step" aria-label="은퇴 한 살 늦게" data-testid="phone-age-up" aria-disabled={steppedAge(form, 1) === null} onClick={step(1)}>
-        +
-      </button>
+      <div className="pstep">
+        <button type="button" aria-label="은퇴 한 살 일찍" data-testid="phone-age-down" aria-disabled={steppedAge(form, -1) === null} onClick={step(-1)}>
+          −
+        </button>
+        <b aria-live="polite">{form.retirementAge === null ? '—' : `${form.retirementAge}세`}</b>
+        <button type="button" aria-label="은퇴 한 살 늦게" data-testid="phone-age-up" aria-disabled={steppedAge(form, 1) === null} onClick={step(1)}>
+          +
+        </button>
+      </div>
     </div>
   )
 }
@@ -327,12 +399,9 @@ function assetText(asset: AssetDraft, tickerOf: (id: string) => string, taxed: b
   return `${amount} · ${grows} · ${opens} · ${paid}`
 }
 
-/** Living costs and income at a glance, for the row that opens them. */
-function assumptionsSummary(form: ForecastForm): string {
-  const one = (label: string, flows: readonly FlowDraft[]) =>
-    flows.length === 1 ? `${label} ${monthly(flows[0]!)}` : flows.length === 0 ? `${label} 없음` : `${label} ${flows.length}개`
-  return `${one('생활비', form.expenses)} · ${one('소득', phoneIncomes(form))}`
-}
+/** Living costs or income at a glance, for the row that opens them. */
+const flowSummary = (label: string, flows: readonly FlowDraft[]): string =>
+  flows.length === 1 ? `${label} ${monthly(flows[0]!)}` : flows.length === 0 ? `${label} 없음` : `${label} ${flows.length}개`
 
 type AssumptionsProps = Pick<PlanViewProps, 'data' | 'planState' | 'view' | 'month' | 'onChange'> & { form: ForecastForm }
 
@@ -352,7 +421,7 @@ function Assumptions({ data, form, planState, view, month, onChange }: Assumptio
       <section className="pfut__section" aria-label={label}>
         <h3 className="panel__title">{label}</h3>
         {only ? (
-          <>
+          <div className="pcard pfut__flow">
             <NumberField
               label={`${only.name || label}(월${list === 'income' ? ', 세후' : ''})`}
               suffix="원"
@@ -366,7 +435,7 @@ function Assumptions({ data, form, planState, view, month, onChange }: Assumptio
               testId={`phone-${list}-amount`}
             />
             <p className="note">{[periodText(only), growthText(only.growthPct)].filter(Boolean).join(' · ')}</p>
-          </>
+          </div>
         ) : items.length === 0 ? (
           <p className="note">{list === 'income' ? '소득' : '지출'} 항목이 없습니다.</p>
         ) : (
@@ -476,10 +545,8 @@ function Limits({ data, view }: Pick<PlanViewProps, 'data' | 'view'>) {
   const spy = material ? spyAnnualReturn(data.dataset, material) : null
   return (
     <div data-testid="forecast-limits">
-      <div className="pfut__question">
-        <span>{material ? materialText(material) : '미국 자산 중심의 약 27년 자료(2000년부터)를 다시 뽑아 계산합니다.'}</span>
-        <HelpTip title="계산 방법" paragraphs={METHOD} />
-      </div>
+      <div className="pcard pfut__limits">
+      <WithHelp text={material ? materialText(material) : '미국 자산 중심의 약 27년 자료(2000년부터)를 다시 뽑아 계산합니다.'} title="계산 방법" paragraphs={METHOD} />
       <ul className="note forecast-limits">
         {LIMITS.map((limit) => (
           <li key={limit}>{limit}</li>
@@ -487,6 +554,7 @@ function Limits({ data, view }: Pick<PlanViewProps, 'data' | 'view'>) {
         <li data-testid="forecast-spy">{spyText(material, spy)}</li>
       </ul>
       {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
+      </div>
     </div>
   )
 }
