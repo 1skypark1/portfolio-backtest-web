@@ -19,11 +19,12 @@
     font-size: var(--text-sm);
   }
 
-  /* Beside the won amount, on its line. */
+  /* Beside the won amount, on its line. With no room there it goes down as one piece, and wraps only when it is wider
+     than the screen: at a large text size, or while it says that it is being read again. */
   .phome__read {
-    margin-left: var(--space-2);
+    display: inline-block;
+    max-width: 100%;
     font-size: var(--text-sm);
-    white-space: nowrap;
   }
 
   .phome__krw {
@@ -31,7 +32,8 @@
     align-items: center;
     gap: 8px;
     min-height: 44px;
-    margin: -6px 0 -8px;
+    /* The gap to the read time is the button's: a time that goes down to its own line starts at the edge. */
+    margin: -6px var(--space-2) -8px 0;
     padding: 0;
     border: 0;
     background: none;

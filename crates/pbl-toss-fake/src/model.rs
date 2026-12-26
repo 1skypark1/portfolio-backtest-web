@@ -134,7 +134,7 @@ pub struct OrderSpec {
 }
 
 impl OrderSpec {
-    /// A pending LIMIT+CLS (LOC) order with no fills.
+    /// A pending LIMIT+CLS (LOC) order with no fills, in the currency of the symbol's market.
     pub fn pending(
         symbol: &str,
         side: &str,
@@ -155,7 +155,7 @@ impl OrderSpec {
             quantity: Dec::int(qty),
             filled_quantity: Dec::ZERO,
             avg_fill_price: None,
-            currency: "USD".into(),
+            currency: market_of(symbol).1.into(),
             ordered_at_ms,
             canceled_at_ms: None,
             filled_at_ms: None,
@@ -183,8 +183,18 @@ pub struct HoldingSpec {
 #[derive(Clone, Debug)]
 pub struct QuoteSpec {
     pub symbol: String,
+    /// In the symbol's own currency: won for a Korean stock.
     pub price: Dec,
     pub time: QuoteTime,
+}
+
+/// The `(marketCountry, currency)` of a symbol: a KRX code has a digit in it (`005930`, `0126Z0`), a US ticker has none.
+pub(crate) fn market_of(symbol: &str) -> (&'static str, &'static str) {
+    if symbol.bytes().any(|b| b.is_ascii_digit()) {
+        ("KR", "KRW")
+    } else {
+        ("US", "USD")
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -611,6 +621,8 @@ pub struct State {
     pub orders: Vec<OrderSpec>,
     pub holdings: BTreeMap<String, HoldingSpec>,
     pub quotes: BTreeMap<String, QuoteSpec>,
+    /// Symbols whose quote names another currency than their market's.
+    pub quote_currency: BTreeMap<String, String>,
     pub usd_cash: Dec,
     pub pending_settlement: Dec,
     pub sellable_override: BTreeMap<String, Dec>,

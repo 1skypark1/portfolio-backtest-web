@@ -251,14 +251,13 @@ pub fn breached_set(target: &Target, snap: &Snapshot) -> BTreeSet<String> {
         .collect()
 }
 
-/// Holdings at their quote plus the USD cash.
+/// The dollar value of every holding plus the USD cash. Unknown when the value of one holding is.
 pub fn snapshot_total(s: &Snapshot) -> Option<Decimal> {
-    let mut micros: i128 = s.cash.usd_buying_power.micros();
-    for h in &s.holdings {
-        let price = s.quote(&h.symbol)?.price_usd.micros();
-        micros = micros.checked_add(i128::from(h.qty).checked_mul(price)?)?;
-    }
-    Decimal::from_micros(micros).ok()
+    s.holdings
+        .iter()
+        .try_fold(s.cash.usd_buying_power, |sum, h| {
+            sum.checked_add(s.value_usd(&h.symbol, h.qty)?)
+        })
 }
 
 /// R8: `later` is the same fill as `earlier` with optional fields added. Every other field must be equal, and a field that is

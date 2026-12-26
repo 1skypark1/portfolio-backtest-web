@@ -81,6 +81,12 @@ impl Control {
             },
         );
     }
+    /// The quote of `symbol` says `currency`, whatever its market is.
+    pub fn set_quote_currency(&self, symbol: &str, currency: &str) {
+        self.lock()
+            .quote_currency
+            .insert(symbol.into(), currency.into());
+    }
     pub fn remove_quote(&self, symbol: &str) {
         self.lock().quotes.remove(symbol);
     }
@@ -207,7 +213,7 @@ impl Control {
         s.orders.len() != n
     }
     /// Sets the cumulative filled quantity and average price, moves the holding and the cash by the difference, and
-    /// updates the status (PARTIAL_FILLED or FILLED). A lower quantity than before reverses the difference (F27).
+    /// updates the status (PARTIAL_FILLED or FILLED). An order in won moves the won cash, at once. A lower quantity than before reverses the difference (F27).
     pub fn fill_order(&self, id: &str, filled_qty: i64, avg_price: &str) -> bool {
         let mut s = self.lock();
         let now = s.now_ms();
@@ -216,7 +222,7 @@ impl Control {
             return false;
         };
         let price = Dec::parse(avg_price);
-        let (symbol, side, delta, money) = {
+        let (symbol, side, delta, money, won) = {
             let o = &mut s.orders[idx];
             let new_q = Dec::int(filled_qty);
             let delta = new_q.sub(o.filled_quantity);
@@ -239,7 +245,8 @@ impl Control {
                 }
                 .into();
             }
-            (o.symbol.clone(), o.side.clone(), delta, money)
+            let won = o.currency == "KRW";
+            (o.symbol.clone(), o.side.clone(), delta, money, won)
         };
         let h = s
             .holdings
@@ -256,10 +263,16 @@ impl Control {
                 h.avg_price = h.quantity.mul(h.avg_price).add(money).div(q);
             }
             h.quantity = q;
-            s.usd_cash = s.usd_cash.sub(money);
+            if won {
+                s.scenario.krw_buying_power = s.scenario.krw_buying_power.sub(money);
+            } else {
+                s.usd_cash = s.usd_cash.sub(money);
+            }
         } else {
             h.quantity = h.quantity.sub(delta);
-            if reusable {
+            if won {
+                s.scenario.krw_buying_power = s.scenario.krw_buying_power.add(money);
+            } else if reusable {
                 s.usd_cash = s.usd_cash.add(money);
             } else {
                 s.pending_settlement = s.pending_settlement.add(money);

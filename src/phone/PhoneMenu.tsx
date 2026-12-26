@@ -1,5 +1,5 @@
 // 내 메뉴 on a phone (#159): the log, the target, the extra-funds calculator, the notification, the settings, the ledger,
-// halting orders and signing out. It opens from the button at the top right of the home screen. The sheets that stack on the
+// halting orders and signing out. It opens from the button at the top right of every tab (#182). The sheets that stack on the
 // menu are its siblings, not its children, so each gives the focus back to the row that opened it.
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -14,7 +14,7 @@ import { PushToggle } from '../features/account/PushToggle'
 import { ContributionForm } from '../features/account/RebalanceScreen'
 import { SessionContext, useSession, type SessionValue } from '../features/account/session'
 import { TargetDialog } from '../features/account/TargetDialog'
-import { ErrorBox, SlowRetry, errorText } from '../features/account/ui'
+import { ErrorBox, SlowRetry, errorText, useFocusKept } from '../features/account/ui'
 import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
@@ -79,21 +79,29 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog, onOpe
   )
 }
 
-/** Without the status there is no knowing whether orders are halted, and nothing to halt them with. */
+/**
+ * Without the status there is no knowing whether orders are halted, and nothing to halt them with. A read can also neither
+ * answer nor fail; once it is slow it can be asked again, and the newest read counts.
+ */
 function Unavailable({ error, reading, onRetry }: NonNullable<Props['unavailable']>) {
-  if (!error)
-    return (
-      <p className="acct-muted" role="status">
-        상태를 읽는 중입니다.
-      </p>
-    )
+  // The button of a slow read goes when the read ends: the focus on it goes to the retry that stays.
+  const focus = useFocusKept('[data-testid="menu-retry"]')
   return (
-    <div className="acct-error" role="alert" data-testid="menu-unread">
-      <p className="acct-error__text">{errorText(error)} 상태를 읽기 전에는 주문 정지 여부를 알 수 없고, 여기에서 정지할 수 없습니다.</p>
-      {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
-      <button type="button" className="btn" aria-disabled={reading} onClick={() => (reading ? undefined : onRetry())} data-testid="menu-retry">
-        {reading ? '다시 읽는 중' : '다시 시도'}
-      </button>
+    <div className="phmenu__unavailable" {...focus}>
+      {error ? (
+        <div className="acct-error" role="alert" data-testid="menu-unread">
+          <p className="acct-error__text">{errorText(error)} 상태를 읽기 전에는 주문 정지 여부를 알 수 없고, 여기에서 정지할 수 없습니다.</p>
+          {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
+          <button type="button" className="btn" aria-disabled={reading} onClick={() => (reading ? undefined : onRetry())} data-testid="menu-retry">
+            {reading ? '다시 읽는 중' : '다시 시도'}
+          </button>
+        </div>
+      ) : (
+        <p className="acct-muted" role="status">
+          상태를 읽는 중입니다.
+        </p>
+      )}
+      {!error || reading ? <SlowRetry onRetry={onRetry} /> : null}
     </div>
   )
 }

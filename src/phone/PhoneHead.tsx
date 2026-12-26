@@ -1,4 +1,4 @@
-// The top of a phone screen (#182): a 44px row with a 28px title and, at its right end, the 내 메뉴 button. Scrolled, the
+// The top of a phone screen (#182): a 52px row with a 28px title and, at its right end, the 내 메뉴 button. Scrolled, the
 // same row is a bar with a 17px title and a hairline. The home leads with its total instead of a title, and the log with
 // its own head, so on those two the row takes no room until the screen is scrolled.
 
@@ -6,16 +6,34 @@ import { useEffect, useState } from 'react'
 import { phoneLabelOf, phoneTabOf, type TabId } from '../router/tabs'
 import './head.css'
 
+/** The scroller of a screen; only the drawn one counts, the others are in hidden panes. */
+const SCREEN = '.view .acct, .view .plab__scroll, .view .pfut__scroll'
+
 export function PhoneHead({ tab }: { tab: TabId }) {
   const [scrolled, setScrolled] = useState<{ tab: TabId; by: number }>({ tab, by: 0 })
-  // Scroll events do not bubble, so they are caught on their way down; only the screen's own scroller counts.
+  // Scroll events do not bubble, so they are caught on their way down. A screen can also be somewhere else with no event:
+  // a pane shown again keeps its place, and one drawn anew starts at the top, so the place is read after each such change.
   useEffect(() => {
+    const note = (by: number): void => setScrolled((now) => (now.tab === tab && now.by === by ? now : { tab, by }))
     const onScroll = (event: Event): void => {
       const node = event.target
-      if (node instanceof HTMLElement && node.matches('.view .acct, .view .plab__scroll, .view .pfut__scroll')) setScrolled({ tab, by: node.scrollTop })
+      if (node instanceof HTMLElement && node.matches(SCREEN)) note(node.scrollTop)
     }
+    let frame = 0
+    const look = (): void => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => note([...document.querySelectorAll<HTMLElement>(SCREEN)].find((node) => node.getClientRects().length > 0)?.scrollTop ?? 0))
+    }
+    const view = document.querySelector('.view')
+    const changes = new MutationObserver(look)
+    if (view) changes.observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
     document.addEventListener('scroll', onScroll, true)
-    return () => document.removeEventListener('scroll', onScroll, true)
+    look()
+    return () => {
+      cancelAnimationFrame(frame)
+      changes.disconnect()
+      document.removeEventListener('scroll', onScroll, true)
+    }
   }, [tab])
 
   const owner = phoneTabOf(tab)

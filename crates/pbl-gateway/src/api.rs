@@ -11,7 +11,7 @@ use pbl_account::plan::{
     GateContext, Outcome, Plan, PlanInput, Reason, ReconcileMark, Variant, make_plan,
 };
 use pbl_account::plan_state::PlanState;
-use pbl_account::snapshot::{Side, Snapshot};
+use pbl_account::snapshot::{Side, Snapshot, is_won_symbol};
 use pbl_account::target::Target;
 use pbl_account::time::Millis;
 use serde_json::{Value, json};
@@ -102,19 +102,23 @@ pub fn account(gw: &Gateway) -> Value {
     let total = snapshot_total(snap).unwrap_or(Decimal::ZERO);
     let fx = snap.fx_usd_krw.micros();
     let total_krw = total.micros() * fx / 1_000_000;
-    let value_of = |symbol: &str, qty: u64| -> i128 {
-        i128::from(qty) * snap.quote(symbol).map_or(0, |q| q.price_usd.micros())
-    };
+    let value_of = |symbol: &str, qty: u64| snap.value_usd(symbol, qty).unwrap_or(Decimal::ZERO);
     let target_value: i128 = target.map_or(0, |t| {
         t.assets
             .iter()
-            .map(|a| value_of(&a.symbol, snap.holding(&a.symbol).map_or(0, |h| h.qty)))
+            .map(|a| {
+                let qty = snap.holding(&a.symbol).map_or(0, |h| h.qty);
+                value_of(&a.symbol, qty).micros()
+            })
             .sum()
     });
     let mut positions = Vec::new();
     for h in &snap.holdings {
-        let val = value_of(&h.symbol, h.qty);
-        let price = snap.quote(&h.symbol).map_or(Decimal::ZERO, |q| q.price_usd);
+        let known = snap.value_usd(&h.symbol, h.qty);
+        let value = known.unwrap_or(Decimal::ZERO);
+        let val = value.micros();
+        // a holding of unknown value shows no price either
+        let price = known.map_or(Decimal::ZERO, |_| value_of(&h.symbol, 1));
         let asset = target.and_then(|t| t.index_of(&h.symbol).map(|i| (t, i)));
         let (weight, tpct, lo, up, band) = match asset {
             Some((t, i)) => {
@@ -143,7 +147,7 @@ pub fn account(gw: &Gateway) -> Value {
         };
         positions.push(json!({
             "symbol": h.symbol, "qty": h.qty, "priceUsd": money(price),
-            "valueUsd": money(Decimal::from_micros(val).unwrap_or(Decimal::ZERO)),
+            "valueUsd": money(value),
             "weightPct": weight, "targetPct": tpct, "lowerPct": lo, "upperPct": up, "band": band,
         }));
     }
@@ -152,7 +156,7 @@ pub fn account(gw: &Gateway) -> Value {
         for (i, a) in t.assets.iter().enumerate() {
             if snap.holding(&a.symbol).is_none() {
                 let band_bp = t.rule.band_bp().unwrap_or(0);
-                let price = snap.quote(&a.symbol).map_or(Decimal::ZERO, |q| q.price_usd);
+                let price = value_of(&a.symbol, 1);
                 positions.push(json!({
                     "symbol": a.symbol, "qty": 0, "priceUsd": money(price), "valueUsd": "0.00",
                     "weightPct": 0.0, "targetPct": bp_pct(a.weight_bp),
@@ -265,6 +269,32 @@ fn bound_leg(
         })
 }
 
+/// Section 8.5 P11: the owner placed `o` for the leg `l` of `rec`, with another quantity. It is of the leg's symbol and side,
+/// bound to no plan, placed on the plan's trading day from its `createdAt` up to its cutoff, and it is live or bought or sold
+/// something: one that ended without a fill leaves the leg to place. The broker's order time decides, however late the lists showed the
+/// order; an order whose time the ledger lacks is not compared.
+fn placed_differently(
+    v: &LedgerView,
+    rec: &PlanRec,
+    l: &pbl_account::plan::Leg,
+    o: &crate::view::OrderRec,
+) -> bool {
+    let plan = &rec.plan;
+    let in_time = o.ordered_at.is_some_and(|at| {
+        crate::nytime::ny_date(at) == rec.trading_date
+            && plan.created_at <= at
+            && at < plan.cutoff_at
+    });
+    // an order the owner accepted as gone (`ABSENT`, O10) has no fill of its own, but the lists may have shown one
+    let filled = o.tracked.filled_qty > 0 || v.order_fills.get(&o.order_id).is_some_and(|q| *q > 0);
+    o.origin == pbl_account::order::Origin::External
+        && o.symbol == l.symbol
+        && o.side == l.side
+        && o.qty != l.qty
+        && in_time
+        && (filled || !o.tracked.state.is_terminal())
+}
+
 pub fn plans_current(gw: &Gateway) -> Value {
     let cfg = gw.config();
     let core = gw.core.lock().unwrap();
@@ -293,22 +323,13 @@ pub fn plans_current(gw: &Gateway) -> Value {
                 buy_need += n + l.est_fee_usd.micros();
             }
         }
-        // "matched" when a manual order was bound to the leg; "different" when an unbound order of the same symbol and side,
-        // placed on the plan's day before its cutoff, has another quantity (P13: a later order is compared with nothing, and
-        // an unfunded plan's buy with nothing at all)
+        // "matched" when a manual order was bound to the leg; "different" when an order that is bound to no plan stands in its
+        // place with another quantity (P11). An unfunded plan's buy is compared with nothing (P13).
         let bound = bound_leg(v, plan, l);
         let matched = bound.as_ref().is_some_and(|b| v.matched_legs.contains(b));
         let different = !matched
             && bound.is_some()
-            && v.orders.values().any(|o| {
-                o.origin != pbl_account::order::Origin::Ours
-                    && o.symbol == l.symbol
-                    && o.side == l.side
-                    && o.qty != l.qty
-                    && o.ordered_at.is_some_and(|at| {
-                        crate::nytime::ny_date(at) == rec.trading_date && at < plan.cutoff_at
-                    })
-            });
+            && v.orders.values().any(|o| placed_differently(v, rec, l, o));
         legs.push(json!({
             "legNo": l.leg_no, "symbol": l.symbol,
             "side": if l.side == Side::Buy { "BUY" } else { "SELL" },
@@ -356,6 +377,8 @@ pub fn plans_current(gw: &Gateway) -> Value {
             p.plan.snapshot_hash == plan.snapshot_hash
                 && p.plan.plan_id != plan.plan_id
                 && p.plan.reason == plan.reason
+                // one that was skipped, done, expired or superseded is no longer a way to go
+                && p.state == PlanState::Proposed
         })
         .map(|p| {
             json!({"variant": variant_str(p.plan.variant), "planId": p.plan.plan_id, "funded": p.plan.funded})
@@ -607,6 +630,14 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                     }
                 }
                 _ => {}
+            }
+            // The ledger's price is in the symbol's own currency, and a row has no rate: a won price is left out, not sent as dollars.
+            if obj
+                .get("symbol")
+                .and_then(Value::as_str)
+                .is_some_and(is_won_symbol)
+            {
+                obj.remove("priceUsd");
             }
             items.push(item);
         }
