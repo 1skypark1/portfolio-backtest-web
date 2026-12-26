@@ -11,7 +11,7 @@ use pbl_account::plan::{
     GateContext, Outcome, Plan, PlanInput, Reason, ReconcileMark, Variant, make_plan,
 };
 use pbl_account::plan_state::PlanState;
-use pbl_account::snapshot::{Side, Snapshot};
+use pbl_account::snapshot::{Side, Snapshot, is_won_symbol};
 use pbl_account::target::Target;
 use pbl_account::time::Millis;
 use serde_json::{Value, json};
@@ -611,6 +611,14 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                     }
                 }
                 _ => {}
+            }
+            // The ledger's price is in the symbol's own currency, and a row has no rate: a won price is left out, not sent as dollars.
+            if obj
+                .get("symbol")
+                .and_then(Value::as_str)
+                .is_some_and(is_won_symbol)
+            {
+                obj.remove("priceUsd");
             }
             items.push(item);
         }

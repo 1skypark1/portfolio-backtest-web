@@ -539,6 +539,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - 관측 `session.state`는 `OPEN`·`CLOSED`·`PRE`·`POST` 중 하나다.
 - 관측의 장 캘린더 읽기는 그 관측 시각의 뉴욕 날짜(거래일)를 `date`로 명시한다. `date`를 빼면 `today`가 한국 날짜로 오기 때문이다(가정 A22). 답의 `today.date`가 물은 날이면 그대로 쓰고, 정규장 세션이 null이면 휴장이다. `today.date`가 물은 날보다 뒤이고 `previousBusinessDay.date`가 물은 날보다 앞이면 물은 날을 휴장으로 받는다(섀도 달력 걷기와 같은 규칙). 그 밖의 답은 `UNCLASSIFIED_RESPONSE`로 미루고 그 관측을 쓰지 않는다. 관측의 `tradingDate`, `session`, R8의 끝난 날 판정은 모두 물은 날을 기준으로 한다.
 - **시세의 통화.** 관측 `quotes[].priceUsd`는 토스가 준 현재가 그대로이고 통화는 종목의 것이다. 국내 종목이면 **원화 값**이다(이름은 장부와 해시에 들어 있어 바꾸지 않는다). 국내 종목은 심볼에 숫자가 있는 KRX 코드(`005930`, `0126Z0`, `Q530036`)이고 미국 티커에는 숫자가 없다. 관측은 통화를 따로 담지 않으므로, 시세를 읽을 때 응답의 `currency`가 이 규칙(국내 `KRW`, 그 밖 `USD`)과 다르면 그 시세를 관측에 넣지 않는다. 그 종목은 시세가 없는 것으로 다룬다.
+- **체결의 통화.** 주문의 `avgFillPriceUsd`와 체결의 `avgPriceUsd`, `feeUsd`도 토스가 준 값 그대로이고 통화는 종목의 것이다. 국내 종목이면 이름과 달리 **원화 값**이다. 주문과 체결에는 환율이 없으므로 달러로 바꾸지 않는다. 읽는 쪽은 국내 종목의 이 값을 달러로 내지 않는다(§8.12 `log`). `diffVsRefBp`와 `diffVsCloseBp`는 같은 통화끼리의 비율이라 그대로 쓴다.
 - **종목의 달러 평가액.** 화면과 추이의 평가액은 모두 `pbl-account`의 `Snapshot::value_usd` 하나로 낸다. 미국 종목은 `수량 × priceUsd`, 국내 종목은 `수량 × priceUsd / fxUsdKrw`(같은 관측의 환율)이고, 수량을 곱한 뒤 µ달러로 한 번만 반올림한다(half up). 시세가 없거나 0 이하이거나, 국내 종목인데 환율이 0 이하이거나, 값이 금액의 범위를 넘으면 모르는 값이다.
 - 계획 `caps`는 `{maxLegs?, maxNotionalUsd?}`다. 정하지 않은 상한은 필드를 빼고, 상한이 하나도 없으면 `{}`로 해시한다.
 
@@ -866,6 +867,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | (M7) `POST /api/v1/plans/{planId}/challenge`, `/approve` | 세션 + UV | `challenge`, `expiresAt` / `approvalId` |
 
 - **평가액(`account`).** `positions[].valueUsd`는 §8.3의 종목의 달러 평가액이고, `priceUsd`는 1주의 달러 평가액이다(국내 종목도 달러). `totalUsd`는 `valueUsd`의 합에 달러 매수 가능액 `cashUsd`를 더한 값이고 µ달러까지 맞는다. `totalKrw`는 `totalUsd × fxUsdKrw`다. 원화 현금 `cashKrw`는 둘 다에 들어 있지 않다. 평가액을 모르는 종목은 `priceUsd`와 `valueUsd`가 0이고, 하나라도 있으면 `totalUsd`와 `totalKrw`도 0이다. `curve`는 장부의 관측마다 그때의 시세와 환율로 같은 계산을 한 값이며 게이트웨이가 시작할 때 다시 만든다. 평가액을 모르는 관측은 점을 만들지 않는다.
+- **기록의 가격(`log`).** `priceUsd`는 달러 값일 때만 있다. 국내 종목의 행에는 종류와 관계없이 없다. 장부의 가격이 원화이고 행에 환율이 없기 때문이다(§8.3). 수량, 방향, `diffPct`, `closeDiffPct`는 그대로 낸다.
 - **W1.** 응답은 표의 키만 갖는다. 브로커 응답을 그대로 넘기지 않고, 필드마다 새로 만든다.
 - **W2.** 어떤 응답에도 다음이 없다. 계좌 번호와 계좌 순번, client id와 secret, 토큰, `orderId`와 `clientOrderId` 전체, 장부 원문, 파일 경로, VAPID 개인키.
 - **W3. 세션.** 패스키 인증(UV=1) 뒤 `__Host-` 쿠키를 준다(Secure, HttpOnly, SameSite=Strict). 서버에는 토큰의 해시만 둔다. 유지 기간은 기본 7일이고, Mac에서 전부 폐기할 수 있다(`SESSIONS_REVOKED`). 게이트웨이는 시작할 때마다 모든 세션을 폐기한다(`SESSIONS_REVOKED`). 포트가 비는 창(재부팅 뒤 서비스 사용자 로그인 전, 정지 중)에 가로챈 쿠키를 재시작 뒤 쓰지 못하게 하려는 것이다. 소유자는 재시작 뒤 폰에서 패스키로 다시 로그인한다.
