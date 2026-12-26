@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
 import { GatewayError, type Gateway } from '../../api/gateway'
 import { createLatest } from '../../api/gatewaySession'
+import { markAsked, nextOrdinal } from '../../api/reads'
 import { useSession } from './session'
 
 export type Resource<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; error: GatewayError }
@@ -29,11 +30,12 @@ export function useResource<T>(load: (signal: AbortSignal, gateway: Gateway) => 
     const signal = latest.current.begin()
     setReading(true)
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }))
+    const sent = nextOrdinal()
     loadRef
       .current(signal, session.gateway)
       .then((data) => {
         if (signal.aborted) return
-        setState({ status: 'ready', data })
+        setState({ status: 'ready', data: markAsked(data, sent) })
         setUnread(null)
         setReading(false)
       })

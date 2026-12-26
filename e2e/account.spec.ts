@@ -329,8 +329,8 @@ test.describe('home', () => {
     })
   }
 
-  // The server has nothing waiting, but the status that would say so cannot be read: the card is from the last read and says so.
-  test('a cancel with nothing waiting, then a status that cannot be read, marks the waiting change as last read (#189)', async ({ page }) => {
+  // The server has nothing waiting and the status that would say so cannot be read: the target, read after it, says it.
+  test('a cancel with nothing waiting, then a status that cannot be read, takes the card away (#189)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
     await openTab(page, 'home')
@@ -341,6 +341,18 @@ test.describe('home', () => {
     await page.getByTestId('target-cancel-confirm').click()
     await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 더 이상 없습니다')
     await expect(page.getByTestId('status-unread')).toContainText('상태를 다시 읽지 못했습니다')
+    await expect(page.getByTestId('target-pending')).toHaveCount(0)
+  })
+
+  test('a waiting change is called the last read one only while nothing read later says what waits (#189)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('target-pending')).toBeVisible()
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    gw.force.set('GET /api/v1/target', { status: 500 })
+    await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByTestId('status-unread')).toBeVisible()
     await expect(page.getByTestId('target-pending')).toContainText('마지막으로 읽은 값입니다')
     await expect(page.getByTestId('target-cancel')).toHaveCount(0)
   })
@@ -356,6 +368,8 @@ test.describe('home', () => {
     await page.getByTestId('target-cancel-confirm').click()
     await failed
     await expect(page.getByTestId('target-pending')).toContainText('NEW')
+    // The new change was read after the failed status: it is not called the last read one.
+    await expect(page.getByTestId('target-pending')).not.toContainText('마지막으로 읽은 값')
     await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 바뀌었습니다')
     await expect(page.getByTestId('target-cancel')).toBeFocused()
   })

@@ -6,6 +6,7 @@ import { examples } from '../test-support/gatewayExamples'
 import { GatewayError } from './gateway'
 import { SESSION_ENDED_TEXT, SIGNATURE_REJECTED, errorText, createGatewaySession, type Phase } from './gatewaySession'
 import { createMemoryGateway } from './memoryGateway'
+import { askedAfter, markAsked, nextOrdinal } from './reads'
 import { onSessionEnd } from './sessionEnd'
 
 function setup() {
@@ -39,6 +40,17 @@ describe('opening', () => {
 })
 
 describe('a read that keeps the open session', () => {
+  it('stands as older than what was asked for after it, also once a later read has failed', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    const status = (last() as Extract<Phase, { kind: 'authed' }>).status
+    const later = markAsked({}, nextOrdinal())
+    memory.failNext('getStatus', new GatewayError(0, 'network'))
+    await session.load({ keep: true })
+    expect(askedAfter(later, (last() as Extract<Phase, { kind: 'authed' }>).status)).toBe(true)
+    expect(askedAfter(status, later)).toBe(false)
+  })
+
   it('keeps the last status and says it was not read, then drops that once it is', async () => {
     const { memory, session, last } = setup()
     await session.load()

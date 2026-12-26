@@ -35,7 +35,7 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(
   gw: Gateway,
   ui: HomeViewProps['ui'] = idle,
-  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; now?: Date } = {},
+  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, unread, targetNewer, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; unread?: boolean; targetNewer?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
@@ -50,6 +50,8 @@ async function renderHome(
           account={accountState === 'ready' ? { status: 'ready', data: account } : accountState === 'loading' ? { status: 'loading' } : { status: 'error', error: new GatewayError(502, 'HTTP_502') }}
           plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
           unsure={unsure}
+          unread={unread}
+          targetNewer={targetNewer}
           now={now}
           target={{ status: 'ready', data: target }}
           reload={reload}
@@ -335,5 +337,44 @@ describe('A halt says each thing once, and points only at cards that are on the 
   it('keeps the note\'s sentence about the last read values as it was when the account is read (#46)', async () => {
     const html = await renderHome(await halted())
     expect(text(note(html))).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
+  })
+})
+
+describe('The waiting change is drawn from the newer of the two answers (#189)', () => {
+  const LAST_READ = '마지막으로 읽은 값입니다. 지금도 대기 중인지는 알 수 없습니다.'
+  /** A status and a target that disagree, as after a cancel or a proposal whose status read failed. */
+  async function disagreeing({ status, target }: { status: boolean; target: boolean }): Promise<Gateway> {
+    const gw = createMemoryGateway(examples)
+    const [s, t] = await Promise.all([gw.getStatus(), gw.getTarget()])
+    gw.getStatus = async () => ({ ...s, targetPending: status ? { effectiveAt: '2000-01-06T14:30:00.000Z' } : null })
+    gw.getTarget = async () => ({ ...t, pending: target ? { ...t.pending!, effectiveAt: '2000-01-09T14:30:00.000Z' } : null })
+    return gw
+  }
+
+  it('drops the card when the target, read later, has nothing waiting', async () => {
+    const html = await renderHome(await disagreeing({ status: true, target: false }), idle, { unread: true, targetNewer: true })
+    expect(html).not.toContain('data-testid="target-pending"')
+  })
+
+  it('draws the change of a target read later, though the status knows of none', async () => {
+    const html = await renderHome(await disagreeing({ status: false, target: true }), idle, { unread: true, targetNewer: true })
+    expect(text(html)).toContain('2000-01-09 23:30')
+    expect(text(html)).not.toContain(LAST_READ)
+  })
+
+  it('does not call a change read later the last read one', async () => {
+    const html = await renderHome(await disagreeing({ status: true, target: true }), idle, { unread: true, targetNewer: true })
+    expect(text(html)).toContain('2000-01-09 23:30')
+    expect(text(html)).not.toContain(LAST_READ)
+  })
+
+  it('says it is the last read one when neither answer is newer than the failed read', async () => {
+    const html = await renderHome(createMemoryGateway(examples), idle, { unread: true })
+    expect(text(html)).toContain(LAST_READ)
+  })
+
+  it('takes the status for what waits while the target is the older answer', async () => {
+    const html = await renderHome(await disagreeing({ status: false, target: true }))
+    expect(html).not.toContain('data-testid="target-pending"')
   })
 })

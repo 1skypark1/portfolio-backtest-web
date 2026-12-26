@@ -5,6 +5,7 @@
 // Not React: `session.tsx` hands this to the screens through context, and the tests drive it with the memory adapter.
 
 import { GatewayError, httpGateway, type Gateway, type Status } from './gateway'
+import { markAsked, nextOrdinal } from './reads'
 import { sessionOver } from './sessionEnd'
 
 export type Phase =
@@ -103,11 +104,12 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
 
   const load = async (options?: { keep?: boolean }): Promise<void> => {
     const mine = (readSeq += 1)
+    const sent = nextOrdinal()
     try {
       const status = await adapter.getStatus()
       if (mine !== readSeq) return
       if (kind !== 'authed') epoch += 1
-      lastStatus = status
+      lastStatus = markAsked(status, sent)
       emit({ kind: 'authed', status })
     } catch (error) {
       if (mine !== readSeq) return
