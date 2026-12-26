@@ -107,7 +107,7 @@ describe('the service worker', () => {
     const sw = load()
     await sw.push('{"k":"service_down","t":"ignored","u":"/#/home"}')
     await sw.push('{"k":"service_back","t":"ignored","u":"/#/home"}')
-    expect(sw.shown.map((s) => s.title)).toEqual(['서비스가 꺼져 있습니다', '서비스가 꺼졌다가 다시 켜졌습니다'])
+    expect(sw.shown.map((s) => s.title)).toEqual(['서비스가 제대로 돌지 않습니다', '서비스가 꺼졌다가 다시 켜졌습니다'])
     expect(sw.shown.map((s) => s.options.tag)).toEqual(['service_down', 'service_back'])
     expect(sw.shown.map((s) => s.options.data?.path)).toEqual(['/#/home', '/#/home'])
   })

@@ -69,7 +69,9 @@ if [ -n "$keeper" ]; then
   done
   line='^\* \* \* \* \* root [^#]*/usr/local/lib/pbl/pbl-keeper\.sh run [a-z0-9_-]+ '
   [ "$(grep -cE "$line" "$crontab" 2>/dev/null)" = 1 ] || die "keeper: /etc/crontab does not show its one line"
-  for path in /usr /usr/local /usr/local/lib "$LIB" "$LIB/pbl-keeper.sh" "$LIB/$LABEL.plist" /private/etc /etc/crontab /private/var/db /var/db/pbl-keeper; do
+  # The same list as in ops/canary.sh; a test compares them.
+  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway /usr/local/lib/pbl/local.pbl.gateway.plist \
+    /private /private/etc /etc/crontab /private/var /private/var/db /var/db/pbl-keeper; do
     # In a test root only what is there; on the Mac the list is complete (the loop above and macOS itself).
     if [ -n "$test_root" ] && [ ! -e "$test_root$path" ]; then continue; fi
     [ -n "$(find "$test_root$path" -maxdepth 0 ! -type l -user "$owner" ! -perm -020 ! -perm -002 2>/dev/null)" ] ||

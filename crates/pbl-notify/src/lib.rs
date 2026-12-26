@@ -3,7 +3,8 @@
 //! - `Kind` and `payload` build the fixed notification body (N1-N3). `payload` takes no account data.
 //! - `encrypt_aes128gcm` is RFC 8291 (Web Push message encryption, aes128gcm), `vapid_authorization` is RFC 8292.
 //! - `Sender` posts to a stored subscription endpoint, only to the allow-listed push hosts over HTTPS (N5).
-//! - `may_send` is the N4 rate rule. The caller commits `NOTIFY_SENT{k}` to the ledger *before* calling `Sender::send`.
+//! - `may_send` is the N4 rate rule. The gateway commits `NOTIFY_SENT{k}` to the ledger *before* calling `Sender::send`.
+//!   `service_down` and `service_back` are outside both: there may be no gateway then, and the keeper limits them (N7).
 //!
 //! No key, subscription or endpoint is ever written to a log or error value here.
 
@@ -35,9 +36,10 @@ const MAX_PLAINTEXT: usize = RECORD_SIZE as usize - 16 - 1;
 pub enum Kind {
     PlanReady,
     Attention,
-    /// The keeper could not start the service (sent by `pbl-gateway --notify`, outside the ledger).
+    /// The service does not run properly: its starts fail, it keeps crashing, or it is gone while launchd's answer is
+    /// unknown (the keeper sends it with `pbl-gateway --notify`, outside the ledger).
     ServiceDown,
-    /// The service is up again after a long outage (the same way).
+    /// The service is up again after a long outage (the same way), and the keeper's test alert.
     ServiceBack,
 }
 
@@ -49,7 +51,7 @@ impl Kind {
         Kind::ServiceBack,
     ];
 
-    /// The `k` value, also the key of `NOTIFY_SENT{k}`.
+    /// The `k` value. For the kinds under N4 it is also the key of `NOTIFY_SENT{k}`.
     pub fn key(self) -> &'static str {
         match self {
             Kind::PlanReady => "plan_ready",
@@ -71,7 +73,7 @@ pub fn payload(kind: Kind) -> &'static [u8] {
             r#"{"k":"attention","t":"확인할 일이 있습니다","u":"/#/home"}"#.as_bytes()
         }
         Kind::ServiceDown => {
-            r#"{"k":"service_down","t":"서비스가 꺼져 있습니다","u":"/#/home"}"#.as_bytes()
+            r#"{"k":"service_down","t":"서비스가 제대로 돌지 않습니다","u":"/#/home"}"#.as_bytes()
         }
         Kind::ServiceBack => {
             r#"{"k":"service_back","t":"서비스가 꺼졌다가 다시 켜졌습니다","u":"/#/home"}"#
@@ -445,7 +447,7 @@ impl Sender {
     }
 
     /// Encrypts and posts the fixed payload for `kind`. `now_unix` sets the VAPID expiry (12 hours).
-    /// The caller has already committed `NOTIFY_SENT{k}` (N4); this function does no ledger work.
+    /// This function does no ledger work: for a kind under N4 the caller has already committed `NOTIFY_SENT{k}`.
     pub fn send(&self, sub: &Subscription, kind: Kind, now_unix: u64) -> Result<(), NotifyError> {
         self.policy.check(&sub.endpoint)?;
         let body = encrypt(sub, payload(kind))?;
@@ -494,7 +496,7 @@ mod tests {
         );
         assert_eq!(
             payload(Kind::ServiceDown),
-            "{\"k\":\"service_down\",\"t\":\"서비스가 꺼져 있습니다\",\"u\":\"/#/home\"}"
+            "{\"k\":\"service_down\",\"t\":\"서비스가 제대로 돌지 않습니다\",\"u\":\"/#/home\"}"
                 .as_bytes()
         );
         assert_eq!(

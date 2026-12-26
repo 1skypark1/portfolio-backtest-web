@@ -8,7 +8,7 @@
 const NOTICES = {
   plan_ready: { title: '검토할 계획이 있습니다', path: '/#/rebalance' },
   attention: { title: '확인할 일이 있습니다', path: '/#/home' },
-  service_down: { title: '서비스가 꺼져 있습니다', path: '/#/home' },
+  service_down: { title: '서비스가 제대로 돌지 않습니다', path: '/#/home' },
   service_back: { title: '서비스가 꺼졌다가 다시 켜졌습니다', path: '/#/home' },
 }
 const FALLBACK = 'attention'
