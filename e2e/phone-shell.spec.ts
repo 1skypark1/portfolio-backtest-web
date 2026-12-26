@@ -210,7 +210,7 @@ for (const width of [320, 390, 402]) {
     }
     // The settings open from the account screens' links.
     await page.getByTestId('tab-home').click()
-    await page.getByTestId('phone-menu-settings').click()
+    await (await menuRow(page, 'phone-menu-settings')).click()
     const low = await page.getByTestId('settings').locator('button, label').evaluateAll((els) =>
       els.filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44 && !el.classList.contains('tip__btn')).map((el) => el.textContent),
     )

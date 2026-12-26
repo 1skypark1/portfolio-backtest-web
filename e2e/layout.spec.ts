@@ -67,7 +67,8 @@ for (const width of [390, 820]) {
       await page.waitForTimeout(400)
       expect(await overflowOffenders(page), 'lab').toEqual([])
       await page.getByTestId('tab-home').click()
-      await page.getByTestId('phone-menu-settings').click()
+      await page.getByTestId('phone-menu-open').click()
+      await page.getByTestId('phone-menu-settings').getByRole('button').click()
     } else {
       await page.getByTestId('add-portfolio').selectOption({ index: 2 })
       await page.waitForTimeout(400)
@@ -81,6 +82,12 @@ for (const width of [390, 820]) {
     await expect(page.getByTestId('settings')).toBeVisible()
     expect(await overflowOffenders(page), 'settings').toEqual([])
     await page.keyboard.press('Escape')
+    // A phone's settings opened over 내 메뉴, which is still there.
+    if (width === 390) {
+      await expect(page.getByTestId('settings')).toBeHidden()
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('phone-menu')).toBeHidden()
+    }
     // No gateway here: the tab shows its own "cannot reach the gateway" box, which must fit as well.
     await page.getByTestId('tab-home').click()
     await expect(page.getByTestId('gateway-error')).toBeVisible()
@@ -186,7 +193,8 @@ test.describe('touch targets on a phone', () => {
     await open(page)
     // The lab's own press areas are in phone-lab-past.spec.ts; the settings window is part of the shell too.
     await page.getByTestId('tab-home').click()
-    await page.getByTestId('phone-menu-settings').click()
+    await page.getByTestId('phone-menu-open').click()
+    await page.getByTestId('phone-menu-settings').getByRole('button').click()
     await expect(page.getByTestId('settings')).toBeVisible()
     // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts), so it is left out here.
     const small = await page.evaluate(() => {

@@ -228,6 +228,24 @@ test('opens a configuration shared from a wide screen, from home, and says what 
   await expect(page.getByTestId('phone-row-picker')).not.toContainText('Mac에서 만든 구성')
 })
 
+test('says that it is computing until the first result is up', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  await page.route('**/*.wasm', async (route) => {
+    // The first fetch loads the data's checks; the run's own worker asks next.
+    asked += 1
+    if (asked > 1) await held
+    await route.fallback()
+  })
+  await page.goto('/#/lab')
+  // Until the first run answers, the lab's own splash says so, as from 768.
+  await expect(page.getByTestId('computing')).toContainText('계산')
+  await expect(page.getByTestId('phone-final')).toHaveCount(0)
+  release()
+  await expect(page.getByTestId('phone-final')).toBeVisible()
+})
+
 test('says why there is no number when the engine fails', async ({ page }) => {
   const message = '엔진이 이 조합을 계산하지 못했습니다.'
   await page.route('**/assets/worker-*.js', (route) =>
@@ -341,7 +359,7 @@ test('a sheet does not outlive the screen it was opened on', async ({ page }) =>
   await row(page, 'conditions').click()
   await expect(page.getByTestId('phone-conditions')).toBeVisible()
   await page.evaluate(() => void (window.location.hash = '#/market'))
-  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
   await expect(page.locator('dialog[open]')).toHaveCount(0)
   await page.getByTestId('tab-lab').click()
   await expect(page.getByTestId('phone-final')).toBeVisible()

@@ -465,7 +465,8 @@ test.describe('settings', () => {
       // A phone opens the settings from the account screens' links.
       if (width < 768) {
         await openTab(page, 'home')
-        await page.getByTestId('phone-menu-settings').click()
+        await page.getByTestId('phone-menu-open').click()
+        await page.getByTestId('phone-menu-settings').getByRole('button').click()
       } else await page.getByTestId('open-settings').click()
       const settings = page.getByTestId('settings')
       await expect(settings).toBeVisible()
