@@ -1,5 +1,7 @@
 # 디자인 D: 시안과 결정
 
+폰 화면은 2026-12-26에 새 방향을 정했다: [폰 화면의 방향](phone.md), [시안](phone-draft.html).
+
 **결정(2026-11-04):** 소유자가 A 계산기를 골랐다. B는 비교 기록으로 남기고 구현하지 않는다.
 
 [`index.html`](index.html)을 열면 두 안을 네 폭에서 나란히 볼 수 있다. 하나씩 보려면 [`option-a.html`](option-a.html), [`option-b.html`](option-b.html)을 연다. 숫자는 모두 가짜 예시다. 근거는 [레퍼런스 보드](references.md), 구조는 [화면 구조](screen-structure.md)에 있다.
