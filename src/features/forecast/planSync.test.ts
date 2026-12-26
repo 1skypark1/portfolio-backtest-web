@@ -831,3 +831,58 @@ describe('the cells a load could not read stay named until the plan is saved or 
     expect(lost.state.unread).toEqual([])
   })
 })
+
+describe('being told that the session ended elsewhere (a log out, a 401 another read got)', () => {
+  const told = (s: ReturnType<typeof screen>) => s.send({ type: 'ended' })
+
+  it('takes a saved plan off the screen at once, with nothing asked of the gateway', () => {
+    const s = inStep()
+    const sent = s.sent.length
+    told(s)
+    expect([isPristine(s.state.form), s.state.base, s.state.link, s.state.wipes]).toEqual([true, null, 'expired', 1])
+    expect(s.sent.length).toBe(sent)
+    expect(saveStatus(s.state).text).toContain('화면에서 지웠습니다')
+  })
+
+  it('keeps an unsaved change, and says it is not saved', () => {
+    const s = inStep()
+    s.type(150)
+    told(s)
+    expect([cashOf(s), s.state.link, s.state.wipes]).toEqual([150, 'expired', 0])
+    expect(saveStatus(s.state).text).toMatch(/저장되지 않습니다.*그대로/)
+  })
+
+  it('drops the answer of a read that was on its way, so it cannot fill the screen afterwards', () => {
+    const first = screen()
+    first.send({ type: 'check' })
+    const asked = first.last().id
+    told(first)
+    first.got(5, 100, asked)
+    expect([isPristine(first.state.form), first.state.base, first.state.link]).toEqual([true, null, 'anon'])
+
+    const again = inStep()
+    again.send({ type: 'check' })
+    const late = again.last().id
+    told(again)
+    again.got(6, 200, late)
+    expect([isPristine(again.state.form), again.state.base]).toEqual([true, null])
+  })
+
+  it('keeps what is on screen while a write is on its way, and does not call it saved', () => {
+    const s = inStep()
+    s.type(150)
+    s.send({ type: 'save' })
+    const asked = s.last().id
+    told(s)
+    s.saved(6, asked)
+    expect([cashOf(s), s.state.op, isSaved(s.state), s.state.wipes]).toEqual([150, null, false, 0])
+    expect(isUnsure(s.state)).toBe(true)
+  })
+
+  it('says nothing new on a screen that never had a session', () => {
+    const s = screen()
+    const before = s.state
+    told(s)
+    expect(s.state).toBe(before)
+  })
+})

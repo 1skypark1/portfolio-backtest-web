@@ -144,7 +144,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     const asked = before.op?.kind === 'take' && before.op.text === localText(before)
     const untouched = isPristine(before.form) && (before.base === null || before.base.text === null)
     // an ended session is no answer about what is stored: only `removed` can excuse a wipe
-    const sessionEnded = event.type === 'failed' && event.failure.status === 401
+    const sessionEnded = event.type === 'ended' || (event.type === 'failed' && event.failure.status === 401)
     const saved = !sessionEnded && before.base !== null && before.other === null && w.history[before.base.version]?.text === localText(before)
     // forgotten with the session: the gateway was last seen holding this, and no write since could have changed that
     const removed = sessionEnded && !moved && w.history[observed]?.text === localText(before) && !unanswered.some((u) => u.base >= observed)
@@ -156,7 +156,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     if (after.base.text !== localText(after) && !explained) fail('another device’s plan taken as the base without showing it')
   }
   // 5. When the session ends, a plan the gateway holds as it is on screen does not stay there; anything else does.
-  if (event.type === 'failed' && event.failure.status === 401 && before.op?.id === event.id) {
+  if (event.type === 'ended' || (event.type === 'failed' && event.failure.status === 401 && before.op?.id === event.id)) {
     const held = !moved && !w.unreadable && w.server.text === localText(before) && observed === w.server.version && unanswered.length === 0
     const gone = isPristine(after.form) && after.base === null && after.other === null && after.locked === null && after.pending.length === 0 && after.firsts.length === 0
     if (held && !isPristine(before.form) && !gone) fail('a saved plan stays after the session ended')
@@ -279,6 +279,17 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
     ])
   }
   out.push([w.session ? 'session ends' : 'log in', () => (w.session ? endSession(w) : { ...w, session: true })])
+  // the screen may be told at any time after the session ended: a log out, or a 401 another read got
+  if (!w.session && step(s, { type: 'ended' })[0] !== s) {
+    out.push([
+      'the screen is told the session ended',
+      (trail) => {
+        const next = apply(w, { type: 'ended' }, trail)
+        // an answer to the operation it dropped is waited for by nobody
+        return { ...next, net: next.net.filter((n) => n.request.id !== s.op?.id || n.answer === null) }
+      },
+    ])
+  }
   if (w.others < bounds.others) {
     for (const cash of [1, 2]) {
       out.push([
