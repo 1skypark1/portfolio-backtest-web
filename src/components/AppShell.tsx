@@ -34,8 +34,13 @@ export function AppShell() {
   // A share link waits here until the lab, which owns the configuration, is open to take it.
   const [share, setShare] = useState<ShareRequest | null>(null)
   // One listener for the whole address: it names the tab and may carry a share link.
-  useRouter({ onTab: setTab, defaultTab: () => defaultTab(phone), onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // On a phone the settings are a sheet over a screen: they leave with it, as 내 메뉴 does (Back).
+  const showTab = (next: typeof tab): void => {
+    setTab(next)
+    if (phone) setSettingsOpen(false)
+  }
+  useRouter({ onTab: showTab, defaultTab: () => defaultTab(phone), onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [labPortfolios, setLabPortfolios] = useState<LabPortfolios | null>(null)
   // Once the forecast has been opened it stays mounted, so what was typed is still there on the way back.
   const [forecastOpened, setForecastOpened] = useState(tab === 'forecast')
