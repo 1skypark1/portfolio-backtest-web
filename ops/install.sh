@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
     --source) [ $# -ge 2 ] || die "--source needs a value"; REPO_DIR="$(cd "$2" && pwd)"; shift 2 ;;
     --test-root) [ $# -ge 2 ] || die "--test-root needs a value"; test_root="$2"; shift 2 ;;
     --yes) assume_yes=1; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done

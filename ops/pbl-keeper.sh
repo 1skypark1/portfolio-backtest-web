@@ -214,7 +214,8 @@ start_service() {
     local deadline=$((SECONDS + LOAD_MAX))
     until bounded launchctl bootstrap "gui/$uid" "$plist"; do
       if [ "$SECONDS" -ge "$deadline" ]; then
-        # No job means that launchd does not hold the port either: the next run tries again, whatever the interval is.
+        # No job means that launchd does not hold the port either, so the next run tries once more. After that the
+        # interval goes on as before.
         next=$((t + 60))
         return
       fi

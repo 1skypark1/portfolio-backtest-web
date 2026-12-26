@@ -163,7 +163,7 @@ test('keeper: a service that launchd itself restarts again and again counts as f
   assert.equal(owner.known().fails, '0')
 })
 
-test('keeper: a fresh load that launchd refuses is tried again at once, and then every minute', () => {
+test('keeper: a fresh load that launchd refuses is tried again at once, and once more a minute later', () => {
   const f = fixture()
   f.set('job', printed('not running'))
   f.run(T0)
