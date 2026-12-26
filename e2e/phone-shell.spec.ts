@@ -274,11 +274,14 @@ test('the target dialog and the "?" sheet close by a pull as well', async ({ pag
   await open(page, freshGateway())
   await expect((await menuRow(page, 'phone-menu-logout')), 'signing out stays reachable on the phone').toBeVisible()
   await (await menuRow(page, 'phone-menu-target')).click()
+  const sheet = page.getByTestId('phone-menu')
+  // The new screen gives its title the focus at once, when the pressed row goes, and again a frame after the press. A button
+  // focused between the two loses it to the title, which then gets the Enter.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)))
   await page.getByTestId('target-open').focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByTestId('target-dialog')
   await expect(dialog).toBeVisible()
-  const sheet = page.getByTestId('phone-menu')
   await sheet.getByRole('button', { name: '뒤로', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(() => focused(page)).toBe('target-open')
