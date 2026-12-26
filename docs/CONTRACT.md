@@ -480,7 +480,7 @@ Yahoo·LBMA 유래 데이터는 재배포 권리를 확인하지 못했다. `pub
 
 기준선 보존: 기준선은 사람이 검토한 이력이고 이 Mac에만 있으므로, 파일이 하나라도 없으면 조용히 새로 쓰지 않고 `history.baseline_present`가 실패해 업데이트가 멈추며 기존 데이터는 그대로 남는다. 첫 빌드도 여기에 해당한다. 없는 기준선은 소유자가 `--init-baseline`을 줄 때만 쓴다. 이전 빌드가 있으면 그 확정값과 평소처럼 비교한 뒤 그 값으로, 없으면 스테이지의 값으로 쓴다. 파일이 하나만 남았으면 남은 쪽의 값은 유지하고 없는 쪽만 만든다. 온전한 기준선(파일 둘)이 있으면 `--init-baseline`은 실패하므로 평소 업데이트에 붙일 수 없다. `returns.parquet` 등 이전 빌드만 잃었으면 플래그 없이 업데이트가 돈다. 다시 만들 수 있는 파일이기 때문이다. 이때 비교 기준은 기준선이고, `history.data_through`와 `history.cpi_through`는 기준선의 마지막 날·달과 비교하며, 이전 기록이 없는 `history.distributions_not_lost`와 `history.primary_sources`는 비교 없이 통과하고 그렇게 적는다. 플래그 사용은 검사 detail과 `last_run.json`의 `initBaseline`에 남고, 실패한 실행에도 남는다. `scripts/validate_data.py`는 기준선 파일이 없으면 `artifacts.history_baseline`으로 실패한다. 플래그의 기본값은 어디서나 False다.
 
-증분과 전체의 수렴: 전체 표만 주는 소스(FRED, H.10, 금 미러, iShares, 월간 금값)는 매 실행 전 구간을 비교해 교체한다. Yahoo는 평소 꼬리 구간(`tailWindowCalendarDays`)만 받고, `fullCompareEveryDays`(7일)마다 전체 이력을 받아 저장본과 대조한다. 차이가 있으면 그 시계열을 전체 교체하고 이력 보호를 거친다. 마지막 대조일과 감지된 정정은 `assumptions.historyRefresh`에 있다.
+증분과 전체의 수렴: 전체 표만 주는 소스(FRED, H.10, 금 미러, iShares, 월간 금값)는 매 실행 전 구간을 비교해 교체한다. Yahoo는 평소 꼬리 구간(`tailWindowCalendarDays`)만 받고, `fullCompareEveryDays`(7일)마다 전체 이력을 받아 저장본과 대조한다. 차이가 있으면 그 시계열을 전체 교체하고 이력 보호를 거친다. 저장본에 없던 날이 받은 구간에 나타난 것도 차이다(값이 움직이지 않은 날은 옆 날의 수익률로 드러나지 않는다). 마지막 대조일과 감지된 정정은 `assumptions.historyRefresh`에 있다.
 
 재현성: 수익률이 close와 분배금에서 나오므로 같은 원본이면 `--full`을 반복해도 값이 같다. adjclose의 float32 잡음(최대 약 4e-6)은 수익률에 들어가지 않는다.
 
