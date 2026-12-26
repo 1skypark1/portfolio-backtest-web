@@ -11,6 +11,7 @@ import { countBounds } from '../../lib/bounds'
 import { weightText } from '../../lib/format'
 import { ruleLabel } from '../../lib/rules'
 import type { Bounds } from '../../engine/types'
+import { HALTED_TITLE } from '../account/haltMessage'
 import { haltedByText } from '../account/labels'
 import { kstLong, krw, usd } from '../account/money'
 import { HaltCodes } from '../account/parts'
@@ -138,7 +139,7 @@ function AccountState({ account, status, shown }: { account: Account; status: St
       {status.halted ? (
         <div className="note forecast-warning" data-testid="fc-account-halted">
           <p>
-            <StatusIcon kind="warning" /> 거래가 정지된 상태입니다.{outdated ? '' : lastRead} 정지한 쪽: {haltedByText(status.haltedBy)}
+            <StatusIcon kind="warning" /> {HALTED_TITLE}.{outdated ? '' : lastRead} 정지한 쪽: {haltedByText(status.haltedBy)}
           </p>
           <HaltCodes codes={status.haltCodes} className="forecast-limits" />
         </div>

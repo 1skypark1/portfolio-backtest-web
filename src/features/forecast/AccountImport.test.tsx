@@ -80,29 +80,30 @@ describe('the preview before anything changes', () => {
     expect(preview()).not.toContain('정지')
     expect(preview({ account: { stale: true } })).toContain('계좌 값이 오래됐습니다.')
     const halted = preview({ status: { ...status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-phone' } })
-    expect(halted).toContain('거래가 정지된 상태입니다. 마지막으로 읽은 값입니다. 정지한 쪽: 폰')
-    expect(halted).toContain('OWNER_HALT — 폰이나 Mac에서 정지함')
+    expect(halted).toContain('주문 정지됨. 마지막으로 읽은 값입니다. 정지한 쪽: 폰')
+    expect(halted).toContain('폰이나 Mac에서 정지함')
+    expect(halted).not.toContain('OWNER_HALT')
   })
 
   it('says once that the values are the last read ones, when the account is both old and halted', () => {
     const text = preview({ account: { stale: true }, status: { ...status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-phone' } })
     expect(text).toContain('계좌 값이 오래됐습니다.')
-    expect(text).toContain('거래가 정지된 상태입니다.')
+    expect(text).toContain('주문 정지됨.')
     expect(text.split('마지막으로 읽은 값입니다.')).toHaveLength(2)
   })
 
   it('shows a halt although the value is not known', () => {
     const halted: Status = { ...status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-mac' }
     const neverRead = preview({ account: { asOf: null, stale: true, totalKrw: '0.00' }, status: halted })
-    expect(neverRead).toContain('거래가 정지된 상태입니다. 정지한 쪽: Mac')
-    expect(neverRead).toContain('OWNER_HALT — 폰이나 Mac에서 정지함')
+    expect(neverRead).toContain('주문 정지됨. 정지한 쪽: Mac')
+    expect(neverRead).toContain('폰이나 Mac에서 정지함')
     // nothing has been read, so nothing is an old or a last read value
     expect(neverRead).not.toContain('마지막으로 읽은 값')
     expect(neverRead).not.toContain('오래됐습니다')
 
     const noValue = preview({ account: { stale: true, fxUsdKrw: '0.00' }, status: halted })
     expect(noValue).toContain('평가액을 알 수 없습니다')
-    expect(noValue).toContain('거래가 정지된 상태입니다.')
+    expect(noValue).toContain('주문 정지됨.')
     expect(noValue).toContain('계좌 값이 오래됐습니다.')
   })
 
