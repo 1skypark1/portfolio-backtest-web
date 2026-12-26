@@ -130,7 +130,18 @@ export function beginAsk(what: Ask): () => void {
   }
 }
 
-export const noteSignOutFailed = (message: string): void => set({ signOutFailed: message })
+/** The thing was done: the requests for it that have not answered are moot, and nothing more is said of them. */
+export function settleAsks(what: Ask): void {
+  if (flight.asks.some((a) => a.what === what)) set({ asks: flight.asks.filter((a) => a.what !== what) })
+}
+
+/** For a log out on its way: its failure counts only while the session it was to end is still there. */
+export function signOutMark(): (message: string) => void {
+  const mine = epoch
+  return (message) => {
+    if (mine === epoch) set({ signOutFailed: message })
+  }
+}
 
 export function dismissFailed(): void {
   if (flight.failed) set({ failed: null })
@@ -170,10 +181,11 @@ onStatusRead((sent, status) => {
   if (Object.keys(next).length > 0) set(next)
 })
 
-// Whichever screen's session heard that it ended. The cancel and a failed log out belong to that session; a halt does not
+// Whichever screen's session heard that it ended. The cancel and the log out belong to that session; a halt does not
 // stop mattering with it.
 onSessionEnd(() => {
   epoch += 1
   const { halt, cancel, signOutFailed } = flight
   if (cancel || signOutFailed !== null || (halt && !halt.unread)) set({ cancel: null, signOutFailed: null, halt: halt && { ...halt, unread: true } })
+  settleAsks('logout')
 })

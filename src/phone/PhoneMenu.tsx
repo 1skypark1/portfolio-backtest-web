@@ -20,7 +20,7 @@ import { TargetProposal, proposalHelp } from '../features/account/TargetDialog'
 import { ErrorBox, SlowRetry, errorText, useFocusKept } from '../features/account/ui'
 import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
-import { beginAsk, noteSignOutFailed, recordCancelled, requestHalt } from './flight'
+import { beginAsk, recordCancelled, requestHalt, settleAsks, signOutMark } from './flight'
 import { useFlight } from './useFlight'
 import { SettingsData } from './settingsData'
 import './menu.css'
@@ -325,10 +325,11 @@ function MenuList({ onEnter, onOpenLog }: ListProps) {
 
   const signOut = async (): Promise<void> => {
     const done = beginAsk('logout')
+    const failed = signOutMark()
     try {
       await session.signOut()
     } catch (e) {
-      noteSignOutFailed(errorText(e))
+      failed(errorText(e))
     }
     done()
   }
@@ -493,7 +494,12 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   const [problem, setProblem] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const flight = useFlight()
-  const sending = flight.asks.some((ask) => ask.what === 'cancel')
+  // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can also be sent again.
+  const cancels = flight.asks.filter((ask) => ask.what === 'cancel')
+  const sending = cancels.length > 0
+  const waiting = cancels.some((ask) => !ask.slow)
+  // The change a cancel was taken for, for the answers that arrive after that.
+  const gone = useRef<ShownChange | null>(null)
   // A change the gateway took the cancel of is not waiting, whatever an older answer still says.
   const [cancelled, setCancelled] = useState<ShownChange | null>(null)
   const taken = [cancelled, flight.cancel?.change].filter((change) => change != null)
@@ -515,7 +521,7 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
 
   // What is waiting is not what the confirmation was opened for: the confirmation closes and says so.
   useEffect(() => {
-    if (sending || !data || confirmFor === null || (data.pending && sameChange(data.pending, confirmFor))) return
+    if (waiting || !data || confirmFor === null || (data.pending && sameChange(data.pending, confirmFor))) return
     setConfirmFor(null)
     setProblem(changeMoved(data.pending !== null))
     focusIfLost(data.pending ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
@@ -527,7 +533,11 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
     setProblem('')
     const out = await cancelChange(gateway, shown)
     done()
+    // Sent again while the first had not answered: once one is taken, what the other says is nothing.
+    if (gone.current && sameChange(gone.current, shown)) return
     if (out.ok) {
+      gone.current = shown
+      settleAsks('cancel')
       recordCancelled(shown)
       setCancelled(shown)
       setConfirmFor(null)
@@ -599,9 +609,9 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
                 className="pbtn"
                 key={confirm ? 'keep' : 'cancel'}
                 data-testid={confirm ? 'target-keep' : 'target-cancel'}
-                aria-disabled={sending}
+                aria-disabled={confirm ? sending : waiting}
                 onClick={() => {
-                  if (sending) return
+                  if (confirm ? sending : waiting) return
                   setConfirmFor(confirm ? null : pending)
                   focusOn(confirm ? 'target-cancel' : 'target-keep')
                 }}
@@ -609,7 +619,7 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
                 {confirm ? '그대로 두기' : '변경 취소…'}
               </button>
               {confirm ? (
-                <button type="button" className="pbtn pbtn--danger" aria-disabled={sending} onClick={() => (sending ? undefined : void cancel(pending))} data-testid="target-cancel-confirm">
+                <button type="button" className="pbtn pbtn--danger" aria-disabled={waiting} onClick={() => (waiting ? undefined : void cancel(pending))} data-testid="target-cancel-confirm">
                   대기 중인 변경 취소
                 </button>
               ) : null}

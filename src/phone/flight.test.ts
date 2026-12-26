@@ -3,7 +3,7 @@ import { GatewayError, type Status } from '../api/gateway'
 import { SLOW_MS } from '../api/gatewaySession'
 import { nextOrdinal, statusRead } from '../api/reads'
 import { sessionOver } from '../api/sessionEnd'
-import { beginAsk, dismissFailed, forgetFlight, readFlight, recordCancelled, requestHalt } from './flight'
+import { beginAsk, dismissFailed, forgetFlight, readFlight, recordCancelled, requestHalt, settleAsks, signOutMark } from './flight'
 
 /** A gateway whose halts answer when, and in the order, the test says. */
 const held = () => {
@@ -204,6 +204,28 @@ describe('a halt made on the phone', () => {
 })
 
 describe('the other requests the menu waits for', () => {
+  it('forgets the older ones of a kind once one of them has done the thing', () => {
+    forgetFlight()
+    const first = beginAsk('cancel')
+    beginAsk('proposal')
+    settleAsks('cancel')
+    expect(readFlight().asks.map((a) => a.what)).toEqual(['proposal'])
+    first()
+    expect(readFlight().asks.map((a) => a.what)).toEqual(['proposal'])
+  })
+
+  it('says nothing of a log out that fails after the session has ended', () => {
+    forgetFlight()
+    const early = signOutMark()
+    beginAsk('logout')
+    early('x')
+    expect(readFlight().signOutFailed).toBe('x')
+    const late = signOutMark()
+    sessionOver()
+    late('y')
+    expect(readFlight()).toMatchObject({ signOutFailed: null, asks: [] })
+  })
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     forgetFlight()
