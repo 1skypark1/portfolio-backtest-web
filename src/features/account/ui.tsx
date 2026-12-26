@@ -1,7 +1,8 @@
 // Small pieces the account screens share.
 
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
-import { errorText } from '../../api/gatewaySession'
+import { SLOW_MS, errorText } from '../../api/gatewaySession'
+import { Bracketed } from '../../components/Bracketed'
 import { focusIfLost } from '../../components/focus'
 import { HelpTip, type HelpTipProps } from '../../components/HelpTip'
 import type { Resource } from './useResource'
@@ -43,7 +44,9 @@ export function Columns({ main, side }: { main: ReactNode; side: ReactNode }) {
 export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
     <div className="acct-error" role="alert" data-testid="gateway-error">
-      <p className="acct-error__text">{errorText(error)}</p>
+      <p className="acct-error__text">
+        <Bracketed>{errorText(error)}</Bracketed>
+      </p>
       {onRetry ? (
         <button type="button" className="btn" onClick={onRetry} data-testid="retry">
           다시 시도
@@ -77,9 +80,6 @@ export function PlanUnread({ error, onRetry }: { error: unknown; onRetry(): void
   )
 }
 
-/** How long a read may take before the words that say it is running have a way to ask again beside them. */
-const SLOW_READ_MS = 8_000
-
 /**
  * Beside the words that say something is being read, for as long as it is: a read has no time limit and may never answer.
  * It is not drawn at first, so a quick read moves nothing.
@@ -87,7 +87,7 @@ const SLOW_READ_MS = 8_000
 export function SlowRetry({ onRetry }: { onRetry(): void }) {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
-    const timer = window.setTimeout(() => setSlow(true), SLOW_READ_MS)
+    const timer = window.setTimeout(() => setSlow(true), SLOW_MS)
     return () => window.clearTimeout(timer)
   }, [])
   if (!slow) return null

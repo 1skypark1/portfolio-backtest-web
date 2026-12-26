@@ -53,6 +53,16 @@ export function freshGateway(): FakeGateway {
   }
 }
 
+/**
+ * The example plan with a sell beside its buy. A plan short of dollars has a sells-only plan only when it has sells, so a
+ * spec about the sells-first way, or about placing anything of a short plan, needs one.
+ */
+export function withSell(gw: FakeGateway = freshGateway()): FakeGateway {
+  const legs = gw.plan.plan.legs
+  gw.plan.plan.legs = [...legs, { ...legs[0], legNo: legs.length + 1, symbol: 'BBB', side: 'SELL' }]
+  return gw
+}
+
 function b64url(bytes: Uint8Array): string {
   let text = ''
   for (const byte of bytes) text += String.fromCharCode(byte)

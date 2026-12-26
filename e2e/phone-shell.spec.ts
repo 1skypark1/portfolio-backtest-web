@@ -77,6 +77,8 @@ test('says so when a halt from another tab was taken and the status cannot be re
   await page.getByTestId('phone-menu-halt').getByRole('button').click()
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다')
+  await page.keyboard.press('Escape')
   await expect(page.getByTestId('halt-accepted')).toContainText('주문 정지 요청은 받아들여졌습니다')
 })
 
@@ -142,8 +144,8 @@ test('a phone width between 767 and 768 draws the phone screens with their style
   await page.addStyleTag({ content: '.app { width: 767.5px !important; max-width: 767.5px !important }' })
   await page.getByTestId('tab-home').click()
   await expect(page.getByTestId('app')).toHaveAttribute('data-phone', 'true')
-  await expect(page.locator('.phome__head')).toHaveCSS('min-height', '76px')
-  await expect(page.locator('.phome__state')).toHaveCSS('padding-left', '18px')
+  await expect(page.locator('.phome__glyph')).toHaveCSS('width', '40px')
+  await expect(page.locator('.phome__state')).toHaveCSS('padding-left', '16px')
   await (await menuRow(page, 'phone-menu-settings')).click()
   await expect(page.locator('.settings[open]').last()).toHaveCSS('margin-bottom', '0px')
   await expect(page.locator('.settings[open] .sheet-grab').last()).toBeVisible()
@@ -155,7 +157,7 @@ test('a rebalance notification shows the orders, and the log address still opens
   await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page')
   await (await menuRow(page, 'phone-menu-log')).click()
   await expect(page.getByTestId('log')).toBeVisible()
-  await expect.poll(() => focused(page)).toBe('log-back')
+  await expect(page.getByTestId('phone-head').getByRole('heading', { name: '기록' })).toBeFocused()
   await page.goto('/#/log')
   await page.reload()
   await expect(page.getByTestId('log')).toBeVisible()
@@ -206,19 +208,19 @@ async function pull(page: Page, selector: string, distance: number): Promise<voi
   await page.mouse.up()
 }
 
-test('the settings are a sheet that closes four ways and gives the focus back', async ({ page }) => {
+test('the settings are a screen of the menu sheet: four ways close it, back returns to the row', async ({ page }) => {
   await open(page, freshGateway())
-  const sheet = page.getByTestId('settings')
+  const sheet = page.getByTestId('phone-menu')
+  const settings = page.getByTestId('menu-settings-screen')
   const openIt = async () => {
     await (await menuRow(page, 'phone-menu-settings')).click()
-    await expect(sheet).toBeVisible()
+    await expect(settings).toBeVisible()
     // Wait out the slide up.
     await expect.poll(() => sheet.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
   }
   const closed = async () => {
     await expect(sheet).toBeHidden()
-    expect(await focused(page)).toBe('phone-menu-settings')
-    await expect(page.getByTestId('phone-menu'), 'the menu under it stays').toBeVisible()
+    await expect.poll(() => focused(page)).toBe('phone-menu-open')
   }
   await openIt()
   const box = (await sheet.boundingBox())!
@@ -232,10 +234,13 @@ test('the settings are a sheet that closes four ways and gives the focus back', 
   await page.mouse.click(PHONE.width / 2, 20)
   await closed()
   await openIt()
-  await pull(page, '[data-testid="settings"] .sheet-grab', 30)
-  await expect(sheet, 'a short pull snaps back').toBeVisible()
-  await pull(page, '[data-testid="settings"] .sheet-grab', 140)
+  await pull(page, '[data-testid="phone-menu"] .sheet-grab', 30)
+  await expect(settings, 'a short pull snaps back').toBeVisible()
+  await pull(page, '[data-testid="phone-menu"] .sheet-grab', 140)
   await closed()
+  await openIt()
+  await sheet.getByRole('button', { name: '뒤로', exact: true }).click()
+  await expect.poll(() => focused(page)).toBe('phone-menu-settings')
 })
 
 test('a sheet opened by a press has the focus on its title, with no ring, and Tab moves on with one', async ({ page }) => {
@@ -269,18 +274,23 @@ test('the target dialog and the "?" sheet close by a pull as well', async ({ pag
   await open(page, freshGateway())
   await expect((await menuRow(page, 'phone-menu-logout')), 'signing out stays reachable on the phone').toBeVisible()
   await (await menuRow(page, 'phone-menu-target')).click()
+  const sheet = page.getByTestId('phone-menu')
+  // The new screen gives its title the focus at once, when the pressed row goes, and again a frame after the press. A button
+  // focused between the two loses it to the title, which then gets the Enter.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)))
   await page.getByTestId('target-open').focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByTestId('target-dialog')
   await expect(dialog).toBeVisible()
-  await dialog.getByRole('button', { name: '닫기', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  expect(await focused(page)).toBe('target-open')
+  await sheet.getByRole('button', { name: '뒤로', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('target-open')
   await page.getByTestId('target-open').click()
-  await expect.poll(() => dialog.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
-  await pull(page, '[data-testid="target-dialog"] .sheet-grab', 140)
-  await expect(dialog).toBeHidden()
-  expect(await focused(page)).toBe('target-open')
+  // The sheet grows when the target arrives, and its grabber goes up with it.
+  await expect(page.getByTestId('target-symbol').first()).toHaveValue(/./)
+  await pull(page, '[data-testid="phone-menu"] .sheet-grab', 140)
+  await expect(sheet).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
 
   await page.goto('/#/log')
   await page.reload()
@@ -297,7 +307,7 @@ test('a sheet does not slide when motion is reduced', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await open(page, freshGateway())
   await (await menuRow(page, 'phone-menu-settings')).click()
-  expect(await page.getByTestId('settings').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+  expect(await page.getByTestId('phone-menu').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
 })
 
 test('keeps the six tabs from 768, with no warning line', async ({ page }) => {
@@ -372,7 +382,8 @@ async function openAt(page: Page, width: number, gw = freshGateway()): Promise<v
   await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2000-01')) as object } }))
   if (!Number.isInteger(width)) await page.addStyleTag({ content: `.app { width: ${width}px !important; max-width: ${width}px !important }` })
   await page.getByTestId('tab-home').click()
-  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+  // A halted home has the plan folded away.
+  await expect(page.getByTestId('leg-row').first().or(page.getByTestId('halt-plan-toggle'))).toBeVisible()
 }
 
 /** Home, the market, the lab's past and future, and a sheet of each: `check` runs on every one. */
@@ -383,6 +394,9 @@ async function everyScreen(page: Page, check: (where: string) => Promise<void>):
     await check(where)
     await page.keyboard.press('Escape')
   }
+  // A halt folds the plan from before it away (#184): read it unfolded.
+  const fold = page.getByTestId('halt-plan-toggle')
+  if (await fold.isVisible()) await fold.click()
   await check('home')
   await sheet('total', page.getByTestId('home-total-open'))
   await sheet('plan', page.getByTestId('plan-open'))

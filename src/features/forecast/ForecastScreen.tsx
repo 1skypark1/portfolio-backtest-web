@@ -27,7 +27,7 @@ import { buildPlan, failureKey, monthOf, moveToMonth, stayName, type ForecastFor
 import { isSaved, type SyncEvent, type SyncState } from './planSync'
 import { SaveBar } from './SaveBar'
 import { ScenarioPanel } from './ScenarioPanel'
-import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
+import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, objectParticle, plainError, probabilityText, spyAnnualReturn, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
 import { compactAmount, sharePct } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
 import { TaxPanel } from './TaxPanel'
@@ -293,23 +293,23 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
   )
 }
 
-/** Why the plan on screen has no result of its own, or `null`. */
-export function forecastProblem(planState: PlanState, view: ForecastView) {
+/** Why the plan on screen has no result of its own, or `null`. A card with a mark of its own asks for none here. */
+export function forecastProblem(planState: PlanState, view: ForecastView, mark = true) {
   return view.error !== null ? (
     <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
-      <StatusIcon kind="critical" /> {view.error}
+      {mark ? <StatusIcon kind="critical" /> : null} {plainError(view.error)}
     </p>
   ) : view.failure ? (
     <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
-      <StatusIcon kind="critical" /> {view.failure.message}
+      {mark ? <StatusIcon kind="critical" /> : null} {view.failure.message}
     </p>
   ) : planState.status === 'invalid' ? (
     <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
-      <StatusIcon kind="warning" /> {planState.message}
+      {mark ? <StatusIcon kind="warning" /> : null} {planState.message}
     </p>
   ) : planState.status === 'incomplete' ? (
     <p className="read__none" data-testid="forecast-missing">
-      {`${planState.missing.join(', ')}을(를) 채우면 계산합니다.`}
+      {`${planState.missing.join(', ')}${objectParticle(planState.missing.at(-1) ?? '')} 채우면 계산합니다.`}
     </p>
   ) : null
 }

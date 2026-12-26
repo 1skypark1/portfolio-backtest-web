@@ -5,6 +5,7 @@ import { FIELD_LABEL, HOME_KINDS, type StayDraft } from '../features/forecast/ho
 import { compactAmount } from '../lib/format'
 import { TAX_FIELDS, appliesAtAnotherAge, neverApplies, type AssetDraft, type BoundDraft, type FlowDraft, type ForecastForm, type TaxDraft } from '../features/forecast/planModel'
 import type { SyncState } from '../features/forecast/planSync'
+import { searchedText } from '../features/forecast/resultModel'
 import { saveStatus } from '../features/forecast/saveText'
 
 /** The retirement age a step away, or `null` where the plan allows no further one. */
@@ -47,9 +48,24 @@ export function hiddenConditions({ returnAdjustPct, tax, stays }: ForecastForm):
   return out
 }
 
+/**
+ * What the first card writes for one of the two runs of the search of the ages: a word short enough to stay on one line,
+ * and the sentence a screen reader gets.
+ */
+export function answerWords(search: Parameters<typeof searchedText>[0], which: 'main' | 'lowered'): { short: string; full: string } {
+  const full = searchedText(search, which)
+  if (search.error) return { short: '계산 못 함', full }
+  const found = search.last?.[which]
+  if (!found) return { short: full, full }
+  if (found.earliestAge === null) return { short: '없음', full }
+  return { short: found.earliestAge === search.last!.plan.currentAge ? '지금 가능' : full, full }
+}
+
 export interface NoPlan {
   text: string
   action: 'login' | 'recheck' | null
+  /** The saved plan is being checked or read: something is on its way. */
+  busy?: boolean
 }
 
 /**
@@ -60,11 +76,13 @@ export function noPlan(state: SyncState): NoPlan | null {
   const { link, op, base, locked } = state
   if (!isPristine(state.form)) return null
   const say = (action: NoPlan['action'], text = saveStatus(state).text): NoPlan => ({ text, action })
-  if (op) return say(null)
+  const waiting = (): NoPlan => ({ ...say(null), busy: true })
+  if (op) return waiting()
   if (link === 'anon') return say('login', '로그인하면 저장한 인생 계획을 불러옵니다.')
   if (link === 'expired') return say('login')
   if (link === 'offline' || link === 'broken') return say('recheck')
-  if (link === 'unchecked' || locked) return say(null)
+  if (link === 'unchecked') return waiting()
+  if (locked) return say(null)
   return base?.text ? null : say(null, '저장한 인생 계획이 없습니다.')
 }
 

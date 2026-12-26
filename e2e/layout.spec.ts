@@ -3,7 +3,7 @@
 // Runs on the synthetic fixture of e2e/fixtures (served by e2e/fixtures.ts), so it needs no real data.
 
 import type { Page } from '@playwright/test'
-import { freshGateway, useGateway } from './fixtures/account/gateway'
+import { freshGateway, useGateway, withSell } from './fixtures/account/gateway'
 import { expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -79,15 +79,12 @@ for (const width of [390, 820]) {
       }
       await page.getByTestId('open-settings').click()
     }
-    await expect(page.getByTestId('settings')).toBeVisible()
+    // A phone's settings are a screen of 내 메뉴; from 768 a window of their own.
+    const settings = page.getByTestId(width === 390 ? 'menu-settings-screen' : 'settings')
+    await expect(settings).toBeVisible()
     expect(await overflowOffenders(page), 'settings').toEqual([])
     await page.keyboard.press('Escape')
-    // A phone's settings opened over 내 메뉴, which is still there.
-    if (width === 390) {
-      await expect(page.getByTestId('settings')).toBeHidden()
-      await page.keyboard.press('Escape')
-      await expect(page.getByTestId('phone-menu')).toBeHidden()
-    }
+    await expect(settings).toBeHidden()
     // No gateway here: the tab shows its own "cannot reach the gateway" box, which must fit as well.
     await page.getByTestId('tab-home').click()
     await expect(page.getByTestId('gateway-error')).toBeVisible()
@@ -198,7 +195,7 @@ test.describe('touch targets on a phone', () => {
     await expect(page.getByTestId('retry')).toBeVisible()
     await page.getByTestId('phone-menu-open').click()
     await page.getByTestId('phone-menu-settings').getByRole('button').click()
-    await expect(page.getByTestId('settings')).toBeVisible()
+    await expect(page.getByTestId('menu-settings-screen')).toBeVisible()
     // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts), so it is left out here.
     const small = await page.evaluate(() => {
       const out: string[] = []
@@ -384,7 +381,7 @@ test.describe('wide desktop', () => {
     // Before the example plan's cutoff, so that the steps to place it are shown.
     await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z'))
     for (const width of [820, 1439]) {
-      await useGateway(page, freshGateway())
+      await useGateway(page, withSell())
       await page.route('**/api/v1/plans/current', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 1000))
         await route.fallback()

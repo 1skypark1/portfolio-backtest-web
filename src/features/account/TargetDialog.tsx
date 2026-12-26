@@ -1,9 +1,11 @@
 // Changing the target (docs/CONTRACT.md §8.4 T2, T3). The session alone is not enough: a fresh passkey signature
 // (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TargetState } from '../../api/gateway'
+import { Bracketed } from '../../components/Bracketed'
 import { HelpTip } from '../../components/HelpTip'
+import { recordOutcome } from '../../phone/flight'
 import { proposeTarget } from './accountActions'
 import { createLatest } from '../../api/gatewaySession'
 import { useSession } from './session'
@@ -33,18 +35,65 @@ interface Props {
   onClose(): void
   /** The change was accepted: the screen reads the status and the target again. */
   onProposed(): void
-  /** Where a waiting change can be cancelled, as the "?" names it. */
-  cancelPlace?: string
+}
+
+/** The window from 768: the proposal in a dialog of its own. A phone proposes inside 내 메뉴. */
+export function TargetDialog({ open, onClose, onProposed }: Props) {
+  const { node, props } = useSheetDialog(open, onClose)
+  // Counts the openings, so each one starts anew. Counted while drawing: the form is built before the dialog is shown, and
+  // the focus that showing it gives is not lost to a second build.
+  const [opening, setOpening] = useState({ open: false, count: 0 })
+  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) })
+
+  useEffect(() => {
+    const dialog = node.current
+    if (!dialog) return
+    if (open && !dialog.open) showSheet(dialog)
+    if (!open && dialog.open) dialog.close()
+  }, [open, node])
+
+  return (
+    <dialog {...props} className="settings acct-dialog sheet-dialog" aria-labelledby="target-title" data-testid="target-dialog">
+      <TargetProposal key={opening.count} open={open} onProposed={onProposed} onClose={onClose}>
+        <span className="sheet-grab" data-sheet-handle="" aria-hidden="true" />
+        <div className="title-tip" data-sheet-handle="">
+          <h2 className="settings__title" id="target-title">
+            목표 변경
+          </h2>
+          <HelpTip title="목표 변경" paragraphs={[proposalHelp('홈')]} />
+        </div>
+      </TargetProposal>
+    </dialog>
+  )
+}
+
+export const proposalHelp = (cancelPlace: string): string => `제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 ${cancelPlace}에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.`
+
+interface ProposalProps {
+  /** False while its window is closed: nothing is read. */
+  open?: boolean
+  onProposed(): void
+  /** Draws a 닫기 button beside the submit, for a frame that has none of its own. */
+  onClose?(): void
+  /** The change was sent, after its passkey step; the returned function says that it answered, on screen or not. */
+  onAsk?(): () => unknown
+  /** The form differs from what it was filled with and nothing was proposed yet. */
+  onDirty?(dirty: boolean): void
+  /** The phone's form: the limits say what they are on their closed line, and the notices are the kit's cards. */
+  phone?: boolean
+  /** Goes at the end of the first words, which it explains. */
+  help?: ReactNode
+  children?: ReactNode
 }
 
 /**
  * The window reads the target again each time it opens and starts from what it read, so a screen left open for days
  * never fills it from a target that has since been replaced. What it read stays fixed while the window is open.
  */
-export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }: Props) {
+export function TargetProposal({ open = true, onProposed, onClose, onAsk, onDirty, phone, help, children }: ProposalProps) {
   const { gateway } = useSession()
-  const { node, props } = useSheetDialog(open, onClose)
   const latest = useRef(createLatest())
+  const drawn = useRef<HTMLFormElement>(null)
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -53,21 +102,6 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
   const [read, setRead] = useState<TargetState | null>(null)
   const [readFailed, setReadFailed] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const dialog = node.current
-    if (!dialog) return
-    if (open && !dialog.open) {
-      setError('')
-      setDone(null)
-      setAcknowledged(false)
-      setRead(null)
-      setReadFailed(null)
-      setForm(emptyForm())
-      showSheet(dialog)
-    }
-    if (!open && dialog.open) dialog.close()
-  }, [open, node])
 
   useEffect(() => {
     if (!open) return
@@ -93,6 +127,10 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
   // Without a target in force there is no rule to start from, so the owner chooses one and confirms the values.
   const needsAck = read !== null && current === null
   const built = buildTarget(form)
+  const dirty = read !== null && done === null && (acknowledged || JSON.stringify(form) !== JSON.stringify(formFromTarget(read.current)))
+  useEffect(() => {
+    onDirty?.(dirty)
+  }, [dirty, onDirty])
   const total = sumBp(form)
   // Any change to the form takes the confirmation back: it was given for the values as they were.
   const change = (update: (f: TargetForm) => TargetForm): void => {
@@ -106,30 +144,30 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
     if (!built.ok) return
     setBusy(true)
     setError('')
-    const outcome = await proposeTarget(gateway, built.target, signWithPasskey)
+    const outcome = await proposeTarget(gateway, built.target, signWithPasskey, onAsk)
+    // A form that was left (gone, or in a closed window) cannot say how it ended: the lines do.
+    const left = !drawn.current || drawn.current.getClientRects().length === 0
     if (outcome.ok) {
+      if (left) recordOutcome({ what: 'proposal', ok: true, text: '제안했습니다.', when: outcome.value.effectiveAt })
       setDone(outcome.value.effectiveAt)
       onProposed()
-    } else setError(outcome.message)
+    } else {
+      if (left) recordOutcome({ what: 'proposal', ok: false, text: `목표를 제안하지 못했습니다. ${outcome.message}` })
+      setError(outcome.message)
+    }
     setBusy(false)
   }
 
   return (
-    <dialog {...props} className="settings acct-dialog sheet-dialog" aria-labelledby="target-title" data-testid="target-dialog">
-      <form
-        className="settings__in acct-dialog__in"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void submit()
-        }}
-      >
-        <span className="sheet-grab" data-sheet-handle="" aria-hidden="true" />
-        <div className="title-tip" data-sheet-handle="">
-          <h2 className="settings__title" id="target-title">
-            목표 변경
-          </h2>
-          <HelpTip title="목표 변경" paragraphs={[`제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 ${cancelPlace}에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.`]} />
-        </div>
+    <form
+      ref={drawn}
+      className="settings__in acct-dialog__in"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      {children}
         {read === null && readFailed === null ? (
           <>
             <p className="acct-muted" role="status" data-testid="target-reading">
@@ -141,17 +179,17 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
         {readFailed !== null ? <ErrorBox error={readFailed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
         {read !== null && current ? (
           <p className="acct-muted" data-testid="target-from-current">
-            지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다.
+            지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다. {help}
           </p>
         ) : read !== null ? (
-          <p className="acct-notice" data-testid="target-warning">
-            아직 목표가 없습니다. 규칙을 직접 고르고, 비중과 상하한을 확인해야 보낼 수 있습니다. 예를 들어 “리밸런싱 없음”을 고르면 계획이 나오지 않습니다.
-          </p>
+          <Warning phone={phone} testId="target-warning">
+            아직 목표가 없습니다. 규칙을 직접 고르고, 비중과 상하한을 확인해야 보낼 수 있습니다. 예를 들어 “리밸런싱 없음”을 고르면 계획이 나오지 않습니다. {help}
+          </Warning>
         ) : null}
         {pending && done === null ? (
-          <p className="acct-notice" data-testid="target-replaces">
+          <Warning phone={phone} testId="target-replaces">
             이미 대기 중인 변경이 있습니다({kstLong(pending.effectiveAt)} 적용 예정). 새로 제안하면 그것을 대체합니다.
-          </p>
+          </Warning>
         ) : null}
 
         <div className="acct-target-rows">
@@ -190,7 +228,7 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
                 ×
               </button>
               <details className="acct-target-limits">
-                <summary>상하한</summary>
+                <summary>{phone ? limitsLine(asset) : '상하한'}</summary>
                 <div className="field-pair">
                   <label className="field">
                     <span className="field__label">하한</span>
@@ -294,24 +332,50 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
         {!passkeysSupported() ? <p className="acct-notice">이 브라우저에서는 패스키를 쓸 수 없어 목표를 바꿀 수 없습니다.</p> : null}
         {error ? (
           <p className="acct-notice" role="alert" data-testid="target-error">
-            {error}
+            <Bracketed>{error}</Bracketed>
           </p>
         ) : null}
         {done ? (
           <p className="acct-ok" role="status" data-testid="target-done">
-            제안했습니다. {kstLong(done)} (한국 시간)부터 적용됩니다.
+            제안했습니다. {kstLong(done)} <span className="acct-when">(한국 시간)</span>부터 적용됩니다.
           </p>
         ) : null}
         <div className="acct-actions acct-actions--end">
-          <button type="button" className="btn acct-btn" onClick={onClose}>
-            닫기
-          </button>
+          {onClose ? (
+            <button type="button" className="btn acct-btn" onClick={onClose}>
+              닫기
+            </button>
+          ) : null}
           <button type="submit" className="btn btn--strong acct-btn" disabled={busy || read === null || !built.ok || (needsAck && !acknowledged) || !passkeysSupported() || done !== null} data-testid="target-submit">
             {busy ? '확인하는 중…' : '패스키로 확인하고 제안'}
           </button>
         </div>
-      </form>
-    </dialog>
+    </form>
   )
+}
+
+/** A notice of the form: the phone's is the kit's card with its mark, from 768 the boxed line. */
+function Warning({ phone, testId, children }: { phone: boolean | undefined; testId: string; children: ReactNode }) {
+  if (!phone)
+    return (
+      <p className="acct-notice" data-testid={testId}>
+        {children}
+      </p>
+    )
+  return (
+    <div className="pcard pcard--warn pstate pstate--warn" data-testid={testId}>
+      <span className="pstate__icon" aria-hidden="true">
+        !
+      </span>
+      <p>{children}</p>
+    </div>
+  )
+}
+
+/** What the limits are, on the line that opens them: a side left empty follows the band width. */
+function limitsLine(asset: FormAsset): string {
+  if (!asset.lower && !asset.upper) return '허용 범위: 밴드 폭'
+  const side = (value: string): string => (value ? `${value}%` : '밴드 폭')
+  return `허용 범위: ${side(asset.lower)} – ${side(asset.upper)}`
 }
 

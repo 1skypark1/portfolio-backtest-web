@@ -1,19 +1,16 @@
 // The session behind 내 메뉴, the same on every tab: PhoneHome holds it for the home and the log, TabMenu for the others.
-// It reads the status once per tab change, again when the menu opens and when the app returns, and tells the warning line
-// what it read, so that the line and the menu agree.
+// It reads the status once per tab change, again when the menu opens, when the app returns and when a request answers, and
+// tells the warning line what it read, so that the line and the menu agree.
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { GatewayError } from '../api/gateway'
 import { focusIfLost } from '../components/focus'
 import { useAccountSession } from '../features/account/session'
 import { useReread } from '../features/account/useReread'
 import { routeFromHash } from '../router/router'
 import type { TabId } from '../router/tabs'
 import { MENU_BUTTON, MENU_CLOSED, type MenuState } from './PhoneMenu'
+import { useHeardFlight } from './useHeardFlight'
 import { applyRead, forgetWarnings, knownWarnings, noteWarnings, readWarnings, warningsMark } from './warnings'
-
-/** What the gateway took and the screen could not read back. */
-export const ACCEPTED = { halt: '주문 정지', cancel: '목표 변경 취소' } as const
 
 interface Options {
   /** A failed read on a tab change keeps the open session (every screen but the log, which shows the error). */
@@ -25,11 +22,9 @@ interface Options {
 }
 
 export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
-  const { phase, check, value, reread, reading } = useAccountSession(tab, undefined, keep)
+  const { phase, check, value, reread, reading, gateway } = useAccountSession(tab, undefined, keep)
   const [menu, setMenu] = useState<MenuState>(MENU_CLOSED)
-  // What the gateway accepted here, with the failed read there already was when it did (none as a rule).
-  const [accepted, setAccepted] = useState<{ what: keyof typeof ACCEPTED; before: GatewayError | null } | null>(null)
-  const accept = (what: keyof typeof ACCEPTED): void => setAccepted({ what, before: value?.unread ?? null })
+  useHeardFlight(reread, phase.kind === 'anon', value?.gateway)
   // The retry takes the focus where the screens it replaces had it. On a first open that fails nothing had it.
   const cameDown = useRef(false)
   const signedIn = useRef(false)
@@ -56,7 +51,7 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
   useReread(again, () => {
     // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
     const open = document.querySelectorAll('dialog[open], .tip__pop')
-    if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
+    if (menu.sub === null && open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
     again()
   })
 
@@ -81,26 +76,20 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
     return () => window.removeEventListener('hashchange', listen)
   }, [])
 
-  // A session that ends takes the open sheets and the known warnings with it.
+  // A session that ends takes the open sheets and the known warnings with it. A first answer of "not signed in" ends
+  // nothing: what the reader opened while it was on its way stays.
   useEffect(() => {
     if (phase.kind !== 'anon') return
-    setMenu(MENU_CLOSED)
     forgetWarnings()
-    // Signed out by hand, there is nothing left to report about what was asked before.
-    if (!phase.expired) setAccepted(null)
+    if (!signedIn.current && !phase.expired) return
+    setMenu(MENU_CLOSED)
     // Only a session that ended: on a first open nothing had the focus, and the button would be ringed for no reason.
     if (signedIn.current) focusIfLost(MENU_BUTTON)
   }, [phase.kind])
 
-  // Down: the status went away, or an accepted halt or cancel cannot be confirmed. The sheets of the session go with it,
-  // and the menu must not cover the retry.
-  const unconfirmed = accepted !== null && Boolean(value?.unread) && value?.unread !== accepted.before
-  const down = phase.kind === 'error' || unconfirmed
-  const [shownDown, setShownDown] = useState(down)
-  if (down !== shownDown) {
-    setShownDown(down)
-    if (down && signedIn.current) setMenu(MENU_CLOSED)
-  }
+  // Down: the status went away (a tab change on the log that could not read it). No sheet is open then: a read made for an
+  // answer or a return keeps the session, so nothing late closes a sheet.
+  const down = phase.kind === 'error'
   useEffect(() => {
     if (!down) return
     if (signedIn.current || cameDown.current) focusIfLost(retry)
@@ -113,7 +102,6 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
   useEffect(() => {
     if (!read || !value) return
     noteWarnings({ halted: read.halted })
-    setAccepted(null)
     if (cameDown.current) {
       cameDown.current = false
       focusIfLost(MENU_BUTTON)
@@ -135,17 +123,13 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
     value,
     menu,
     setMenu,
-    /** What to say was accepted and not read back, or null. */
-    notice: accepted !== null && (phase.kind !== 'authed' || unconfirmed) ? accepted.what : null,
-    onHalted: (): void => {
-      accept('halt')
-      noteWarnings({ halted: true })
-    },
-    onCancelled: (): void => accept('cancel'),
-    /** Why the menu has no status to show: an error to say and retry, or a first read on its way. */
+    /**
+     * Why the menu has no status to show: an error to say and retry, or a first read on its way. A halt can be sent all
+     * the same.
+     */
     unavailable:
-      phase.kind === 'error' || phase.kind === 'checking'
-        ? { error: phase.kind === 'error' ? phase.error : null, reading, onRetry: () => void reread() }
+      gateway && (phase.kind === 'error' || phase.kind === 'checking')
+        ? { error: phase.kind === 'error' ? phase.error : null, reading, onRetry: () => void reread(), gateway }
         : undefined,
   }
 }

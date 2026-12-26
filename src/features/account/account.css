@@ -224,6 +224,11 @@
   padding-top: var(--space-4);
 }
 
+/* Only a phone draws this as a card (src/phone/home.css). */
+.acct-login__card {
+  display: contents;
+}
+
 .acct-enroll {
   margin-top: var(--space-2);
 }
@@ -711,4 +716,9 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--status-warning);
+}
+
+/* A time that does not fit breaks away from its label, never at its colon. */
+.acct-when {
+  white-space: nowrap;
 }

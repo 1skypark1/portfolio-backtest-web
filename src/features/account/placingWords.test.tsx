@@ -16,11 +16,12 @@ import { SessionContext } from './session'
 const KINDS = ['none', 'different', 'matched', 'later-word'] as const
 type Kind = (typeof KINDS)[number]
 
+const CHECK = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 같은 종목의 주문이 살아 있거나 이번 미국 장에서 체결됐으면 그 줄은 내지 않습니다.'
 const WHOLE = '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'
 const sentences = (funded: boolean): Record<Kind, string> => ({
   none: `“아직 안 냄”인 ${funded ? '' : '매도 '}줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.`,
   different:
-    '“토스 앱 주문과 수량이 다름”인 줄은 토스 앱에서 그 주문을 먼저 봅니다. 이 계획의 주문이고 한 주라도 체결됐거나 아직 살아 있으면 다시 내지 않습니다. 체결 없이 취소했거나 다른 계획의 주문이면 이 줄을 적힌 수량대로 냅니다.',
+    '“토스 앱 주문과 수량이 다름”인 줄은 수량이 다른 주문이 이미 있으므로 다시 내지 않습니다. 모자란 몫은 다음 점검의 새 계획이 다룹니다.',
   matched: '묶인 줄은 다시 내지 않습니다.',
   'later-word': '이미 낸 것으로 보이는 줄은 다시 내지 않습니다.',
 })
@@ -109,6 +110,8 @@ describe.each(Object.entries(PLACES))('%s', (_place, render) => {
       const shown = screenText(render(planOf(funded, mix))).replace(/\s+/g, ' ')
       const has = (kind: Kind): boolean => mix.includes(kind)
       const whole = mix.every((kind) => kind === 'none')
+      // A row that may be placed: once, the check of the Toss app's order list (§8.5 P11, the late list); none without one.
+      expect(shown.split(CHECK).length - 1, 'check first').toBe(has('none') ? 1 : 0)
       // Every row still to be placed: the words for the whole plan, as before.
       for (const kind of KINDS) expect(shown.includes(words[kind]), kind).toBe(!whole && has(kind))
       if (whole) return
@@ -118,11 +121,30 @@ describe.each(Object.entries(PLACES))('%s', (_place, render) => {
       const at = KINDS.filter(has).map((kind) => shown.indexOf(words[kind]))
       expect(at).toEqual([...at].sort((a, b) => a - b))
       // Without the sentences for the rows that may be placed, nothing is left that says to place a row.
-      const rest = shown.replaceAll(words.none, ' ').replaceAll(words.different, ' ')
+      const rest = shown.replaceAll(words.none, ' ')
       const said = (rest.match(/[^.]*?다\./g) ?? []).map((s) => s.trim()).filter((s) => PLACING.test(s) && !GENERAL.some((g) => g.test(s)))
       expect(said).toEqual([])
       // With no such row at all, not even the general words, but for the plan that comes after an exchange.
-      if (!has('none') && !has('different')) expect(shown).not.toMatch(/직접 냅니다|전에 냅니다|까지 낼 수/)
+      if (!has('none')) expect(shown).not.toMatch(/직접 냅니다|전에 냅니다|까지 낼 수/)
     })
   })
 })
+
+// A plan short of dollars with no row to place: no sell at all, or sells with no sells-only plan open. Only the exchange and
+// what it leads to is said (every row already says it is not placed now).
+describe.each(Object.entries(PLACES))('%s: short with nothing to place', (_place, render) => {
+  const row = (side: string, legNo: number): Leg => ({ ...base.legs[0]!, legNo, symbol: `S${legNo}`, side, match: 'none' })
+  it.each([
+    ['one buy', ['BUY']],
+    ['two buys', ['BUY', 'BUY']],
+    ['a sell and a buy, no sells-only plan open', ['SELL', 'BUY']],
+  ])('%s', (_name, sides) => {
+    const plan: Plan = { ...base, funded: false, legs: sides.map((side, i) => row(side, i + 1)), alternatives: [] }
+    const shown = screenText(render(plan)).replace(/\s+/g, ' ')
+    expect(shown).not.toContain(CHECK)
+    expect(shown).not.toContain(sentences(false).none)
+    expect(shown).not.toMatch(/직접 냅니다|전에 냅니다|까지|낼 수 있습니다(?<!새로 나온 계획을 오늘 안에 낼 수 있습니다)(?<!새 계획을 오늘 안에 낼 수 있습니다)|“매도만” 계획|매도만 먼저|두 가지 길/)
+    expect(shown).toContain('환전')
+  })
+})
+

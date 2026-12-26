@@ -51,7 +51,9 @@ export async function calculateContribution(gateway: Gateway, usd: string): Prom
   try {
     return { ok: true, value: await gateway.getContribution(usd) }
   } catch (error) {
-    return failed(error instanceof GatewayError && error.code === 'invalid_amount' ? '금액을 확인하세요.' : errorText(error))
+    const code = error instanceof GatewayError ? error.code : ''
+    if (code === 'invalid_target') return failed('목표에 국내 종목이 있어 계산하지 않습니다. 목표에서 빼세요.')
+    return failed(code === 'invalid_amount' ? '금액을 확인하세요.' : errorText(error))
   }
 }
 
@@ -74,10 +76,21 @@ function targetMessage(error: unknown): string {
  * Proposes the target: a fresh passkey signature for this purpose first, then the change. `sign` is the browser's passkey
  * step (injected, so a test needs no authenticator).
  */
-export async function proposeTarget(gateway: Gateway, target: Target, sign: (options: unknown) => Promise<unknown>): Promise<Outcome<{ effectiveAt: string }>> {
+export async function proposeTarget(
+  gateway: Gateway,
+  target: Target,
+  sign: (options: unknown) => Promise<unknown>,
+  /** The change itself is being sent; the returned function says that it answered. The passkey step is no wait for one. */
+  sending?: () => () => unknown,
+): Promise<Outcome<{ effectiveAt: string }>> {
   try {
     await gateway.authVerify(await sign(await gateway.authOptions()), 'target')
-    return { ok: true, value: await gateway.postTarget(target) }
+    const answered = sending?.()
+    try {
+      return { ok: true, value: await gateway.postTarget(target) }
+    } finally {
+      answered?.()
+    }
   } catch (error) {
     return failed(targetMessage(error))
   }

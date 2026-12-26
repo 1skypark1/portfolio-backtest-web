@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChartTheme } from '../../lib/theme'
-import { namePlace, phoneSeries } from './ForecastChart'
+import { ageAt, phoneSeries, shownAt } from './ForecastChart'
 import type { ChartPoint } from './resultModel'
 
 const theme = { accent: '#00f', surface: '#fff', textMuted: '#666', textSecondary: '#666', text: '#000', axisText: '#666', gridLine: '#eee', font: 'sans' } as ChartTheme
@@ -53,35 +53,36 @@ describe('the retirement age of the phone forecast', () => {
   })
 })
 
-describe('the name of a line by its end', () => {
-  const measure = (word: string): number => word.length * 20
-  const place = (x: number, ruleX: number | null) => namePlace('하위 5%', x, ruleX, 200, measure)
-
-  it('stands before the end of the line', () => {
-    expect(place(150, null)).toEqual({ text: '하위 5%', align: 'right', dx: -4 })
-    expect(place(150, 20)).toEqual({ text: '하위 5%', align: 'right', dx: -4 })
-  })
-
-  it('breaks into two lines rather than lie on the retirement line', () => {
-    expect(place(140, 70)).toEqual({ text: '하위\n5%', align: 'right', dx: -4 })
-  })
-
-  it('goes after the end when there is no room before it', () => {
-    expect(place(60, 40)).toEqual({ text: '하위 5%', align: 'left', dx: 6 })
+describe('the names of the two lines', () => {
+  // They are said over the plot, where they cannot meet on a short phone.
+  it('are not written on the chart', () => {
+    expect(look({ low: until(30) }).ids).not.toContain('p50-name')
+    expect(look({ low: until(30) }).ids).not.toContain('p5-name')
   })
 })
 
-describe('the two names where both lines end at one place', () => {
-  const nameOf = (all: Series[], id: string) => (all.find((s) => s.id === id)!.data![0] as { label: { position: [number, number]; lineHeight: number } }).label
+describe('the age read from the phone forecast', () => {
+  const ages = points.map((p) => p.label)
 
-  it('puts the lower 5% name above the middle one rather than on it', () => {
-    const { all } = look({ middle: until(30), low: until(30) })
-    const [middle, low] = [nameOf(all, 'p50-name'), nameOf(all, 'p5-name')]
-    expect(low.position[1] + low.lineHeight).toBeLessThanOrEqual(middle.position[1])
+  it('is the last age of the plan until one is chosen, and again once the chosen one has left the plan', () => {
+    expect(shownAt(ages, null)).toBe(ages.length - 1)
+    expect(shownAt(ages, '60세')).toBe(ages.indexOf('60세'))
+    expect(shownAt(ages, '95세')).toBe(ages.length - 1)
   })
 
-  it('leaves it by its own line when the two end apart', () => {
-    const { all } = look({ low: until(20) })
-    expect(nameOf(all, 'p5-name').position[1]).toBe(nameOf(all, 'p50-name').position[1])
+  it('is the age under the finger, the ends for a press beside the plot', () => {
+    const grid = { left: 6, right: 40 }
+    const width = 6 + 550 + 40
+    expect(ageAt(6 + 0, width, grid, 56)).toBe(0)
+    expect(ageAt(6 + 250, width, grid, 56)).toBe(25)
+    expect(ageAt(6 + 550, width, grid, 56)).toBe(55)
+    expect(ageAt(0, width, grid, 56)).toBe(0)
+    expect(ageAt(width, width, grid, 56)).toBe(55)
+  })
+
+  it('has a vertical line at the chosen age and none before a press', () => {
+    const lineOf = (chosen: number | null) => (phoneSeries(points, 'spendable', 0, until(55), until(55), 55, null, theme, 390, chosen).series as unknown as { id?: string; markLine?: { data: { xAxis: number }[] } }[]).find((s) => s.id === 'p5')!.markLine
+    expect(lineOf(null)).toBeUndefined()
+    expect(lineOf(25)!.data).toEqual([{ xAxis: 25 }])
   })
 })

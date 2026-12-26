@@ -1,0 +1,79 @@
+/* The lines about a request that is still open or went wrong (RequestLines): under the head at every width, and at the
+   foot of an open sheet. */
+
+/* A column of its own: the warning line's grid-area means nothing inside it. */
+.shell__warn {
+  grid-area: warn;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.preq {
+  box-sizing: border-box;
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin: 0 calc(var(--gutter, 16px) + var(--safe-r)) 8px calc(var(--gutter, 16px) + var(--safe-l));
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--r-ctl, 12px);
+  background: var(--status-warning-wash);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.preq[data-wrong='true'] {
+  background: var(--danger-wash);
+}
+
+.preq p {
+  flex: 1 1 12em;
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.preq button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-ctl, 12px);
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Where a line is the first thing on the page (the home, which keeps no row for its head, and from 768) it stands a
+   card's gap below the status bar. */
+.app[data-phone='true'] .shell:has(> .phead[data-own='true']) > .shell__warn .preq-list > .preq:first-child,
+.app[data-phone='false'] .shell__warn .preq-list > .preq:first-child {
+  margin-top: var(--gap, 12px);
+}
+
+/* The menu button stands over the first line where the head keeps no row of its own (the home). */
+.app[data-phone='true'] .shell:has(> .phead[data-own='true']) > .shell__warn .preq-list > .preq:first-child {
+  margin-right: calc(var(--gutter) + var(--safe-r) + 52px);
+}
+
+.preq-host {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+  padding: 8px 0 var(--safe-b);
+}
+
+.preq-host:empty {
+  display: none;
+}
+
+.preq-host .preq {
+  margin-inline: 16px;
+}

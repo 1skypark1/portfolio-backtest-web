@@ -21,10 +21,19 @@ interface Props {
 }
 
 export function SettingsDialog({ open, onClose, data }: Props) {
+  return (
+    <Sheet open={open} onClose={onClose} title="설정" testId="settings">
+      <SettingsBody data={data} />
+    </Sheet>
+  )
+}
+
+/** The settings themselves, also a screen of the phone's 내 메뉴. */
+export function SettingsBody({ data }: { data: LoadedData | null }) {
   const { preference, setPreference } = useTheme()
 
   return (
-    <Sheet open={open} onClose={onClose} title="설정" testId="settings">
+    <>
       <Segmented
         label="화면 테마"
         value={preference}
@@ -39,6 +48,6 @@ export function SettingsDialog({ open, onClose, data }: Props) {
           <DataFreshness data={data} />
         </div>
       ) : null}
-    </Sheet>
+    </>
   )
 }
