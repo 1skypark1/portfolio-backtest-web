@@ -29,10 +29,10 @@ const MAY_REAPPEAR = '지금은 저장본이 보이지 않지만, 답을 못 받
 const SAVE_UNCONFIRMED = '저장됐는지 확인하지 못했습니다. 아직 반영되지 않았지만 요청이 늦게 도착하면 저장될 수 있습니다. 잠시 뒤 다시 확인하세요.'
 const DELETE_UNCONFIRMED = '지워졌는지 확인하지 못했습니다. 저장본이 아직 남아 있지만 요청이 늦게 도착하면 지워질 수 있습니다. 잠시 뒤 다시 확인하세요.'
 
-/** The saved plan was never read, so nothing is said of what still works with it. */
 /** Nothing of what the Mac holds was ever read: not taken over, not waiting for a choice, not one that cannot be opened. */
 export const planNeverRead = ({ base, other, locked }: SyncState): boolean => base === null && other === null && locked === null
 
+/** The saved plan was never read, so nothing is said of what still works with it. */
 export const PLAN_UNREAD_TEXT = 'Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다.'
 
 const status = (key: string, tone: Tone, text: string): SaveStatus => ({ key, tone, text })

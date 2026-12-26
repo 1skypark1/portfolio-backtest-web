@@ -200,12 +200,18 @@ test.describe('on a phone', () => {
       await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
       await expect(placing.first()).toBeVisible()
 
+      // The order sheet stays open over it: it goes by the same words.
+      await page.getByTestId('plan-open').click()
+      const sheet = page.getByTestId('plan-sheet')
+      await expect(sheet).toContainText('토스 앱에서 직접 내기')
       const account = await held(page, '**/api/v1/account')
       gw.force.set(`GET /api/v1/${lost}`, { status: 502 })
       await comeBack()
       await expect.poll(account.count).toBeGreaterThan(0)
       await expect(card.locator('.phome__title')).toHaveText(lost === 'status' ? '상태를 다시 읽지 못했습니다' : '계획을 다시 읽지 못했습니다')
       await expect(placing).toHaveCount(0)
+      await expect(sheet).toBeVisible()
+      await expect(sheet).not.toContainText('토스 앱에서 직접 내기')
       await account.open()
     })
   }
