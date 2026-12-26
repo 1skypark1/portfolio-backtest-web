@@ -4,7 +4,7 @@
 #
 # A data or engine change is refused here: check:data needs the real data, so it lands on the owner's Mac (ops/land.sh). So
 # is a change of .github/workflows/, which the token of a workflow may not push.
-# The push to develop happens only while the repository variable LAND_PUSH is `on`; otherwise the run stops after the
+# The push happens only while the repository variable LAND_PUSH is `on` (docs/harness/ci.md); otherwise the run stops after the
 # checks and says so. Only people who can write to the repository can push a `land/` branch, so no outside code runs here.
 # This workflow and its script come from the pushed branch: a change of .github/ or ops/ is reviewed before it is pushed.
 name: land

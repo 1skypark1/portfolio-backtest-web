@@ -1,6 +1,6 @@
 # CI: 검사, check:data 상태, 작업 이슈 잠금
 
-에이전트의 브랜치는 PR 없이 [`ops/land.sh`](process.md#구현-세션의-병합)로 병합한다([ADR 0007](../adr/0007-land-with-a-local-gate.md)). CI는 두 곳에서 쓴다. `develop` push마다 아래 job을 모두 돌아 병합 뒤의 상태를 판정하고, PR(외부인의 것)에서는 병합 전에 돈다. macOS 러너는 쓰지 않는다([이 Mac에서만 도는 검사](#이-mac에서만-도는-검사)). 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
+에이전트의 브랜치는 PR 없이 [`ops/land.sh`](process.md#구현-세션의-병합)로 병합한다([ADR 0007](../adr/0007-land-with-a-local-gate.md)). CI는 두 곳에서 쓴다. `develop` push마다 아래 job을 모두 돌아 병합 뒤의 상태를 판정하고, PR(외부인의 것)에서는 병합 전에 돈다. `ci.yml`은 macOS 러너를 쓰지 않는다([이 Mac에서만 도는 검사](#이-mac에서만-도는-검사)). 데이터·엔진 변경이 아니면 [GitHub에서 병합](#github에서-병합)할 수도 있다. 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
 
 ## 파일
 
@@ -9,6 +9,7 @@
 | `.github/workflows/ci.yml` | `pull_request`, `develop` push, 수동 실행에서 검사를 돌린다(`secrets`, `linux`). |
 | `ops/ci-scope.sh`, `ops/paths.sh` | 바꾼 경로에 따라 돌 검사를 고른다. `ops/land.sh`도 같은 지도를 쓴다([아래](#바꾼-경로별-검사)). |
 | `.github/workflows/data-gate.yml` | `pull_request_target`(과 PR 번호를 받는 `workflow_dispatch`)에서 돌며, PR 머리 커밋에 `data-gate` **커밋 상태**를 올린다. |
+| `.github/workflows/land.yml`, `ops/land-ci.sh`, `ops/land-judge.mjs` | `land/<이름>` 브랜치를 검사하고 `develop`에 병합한다([아래](#github에서-병합)). 시험은 `ops/land-ci.test.mjs`. |
 | `.github/workflows/lock-owner-issues.yml` | 소유자가 연 이슈를 잠근다. |
 | `ops/original-checkout.sh` | 원본 체크아웃에서 받은 커밋의 `check:data`를 돌리고 상태를 올린다([프로세스](process.md#원본-체크아웃)). |
 | `ops/post-check-data-status.sh` | 이 Mac에서 `check:data`가 통과한 트리에 `check-data` 커밋 상태를 올리고, `data-gate`에 다시 판정하라고 요청한다. |
@@ -30,13 +31,24 @@
 
 ## 이 Mac에서만 도는 검사
 
-2026-12-26 소유자 지시로 macOS 러너를 쓰지 않는다. 그 job이 돌리던 `test:rust`(fmt, clippy, test)와 e2e는 이 Mac에서 돈다.
+2026-12-26 소유자 지시로 `ci.yml`에서 macOS 러너를 뺐다(같은 날 뒤에 [GitHub에서 병합](#github에서-병합)하는 길에만 다시 쓰기로 했다). 그 job이 돌리던 `test:rust`(fmt, clippy, test)와 e2e는 이 Mac에서 돈다.
 
 - `ops/land.sh`: 병합 전에 [바꾼 경로](#바꾼-경로별-검사)가 필요로 할 때.
 - `ops/release-check.sh`: 릴리스 태그를 설치하기 전에 경로와 상관없이 모두.
 - 외부인의 PR: [손으로 돌린다](#외부인의-pr).
 
 **빠지는 것:** 경로 지도가 두 검사를 고르지 않은 병합이 그 검사를 깨면 `develop`에서는 드러나지 않고 다음에 그 검사가 도는 병합이나 릴리스 전 확인에서야 보인다. 그 병합의 변경 탓이 아닌 실패(날짜에 기대는 시험, F71)도 같다. 깨끗한 설치 위의 실행은 릴리스 전 확인에만 남고, 이 Mac보다 느린 기계에서만 드러나던 타이밍 결함(F57, F60, F66)은 드러날 곳이 없다. F66에서 쓴 macOS 러너의 반복 재현도 쓰지 않는다.
+
+## GitHub에서 병합
+
+`git push origin HEAD:refs/heads/land/<이름>`으로 올리면 `land.yml`이 최신 `develop`을 합치고, 그 결과에서 바꾼 경로가 필요로 하는 검사를 돌리고, 모두 통과하면 `develop`에 올린다([ADR 0008](../adr/0008-land-from-github.md)). Mac을 쓰지 않으므로 클라우드 세션도 끝까지 병합한다. 검토와 기록은 `ops/land.sh`로 병합할 때와 같이 먼저 끝낸다.
+
+- **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 켜려면 규칙 `develop: pull request`에 GitHub Actions 예외도 있어야 한다. 둘 다 소유자 승인 항목이다. 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
+- **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다)와 `.github/workflows/`(GitHub의 토큰이 올릴 수 없다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
+- **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돌고, 타입 검사·vitest·공개 빌드와 pytest·도구 시험·cargo-deny는 Linux, Rust 시험과 e2e(세 조각)는 macOS 러너에서 돈다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
+- **순서:** 한 번에 하나이고 나머지는 차례를 기다린다(`queue: max`). 도는 사이 `ops/land.sh`가 `develop`을 옮기면 올리지 않는다. 그 실행의 job을 모두 다시 돌린다(`gh run rerun <id>`).
+- **병합 뒤:** `land/` 브랜치를 지우고 `develop`의 CI를 시작시킨다. 원본 체크아웃은 다음 `ops/land.sh`나 `ops/original-checkout.sh pull`이 맞춘다.
+- **신뢰:** 워크플로와 `ops/land-ci.sh`는 올린 브랜치의 것이 돈다. `land/`에 올릴 수 있는 것은 저장소에 쓸 수 있는 사람뿐이고, `ops/` 변경은 독립 검토를 먼저 받는다. 포크의 PR은 이 워크플로를 돌리지 못한다.
 
 ## 바꾼 경로별 검사
 
@@ -126,7 +138,7 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 - **Settings → Actions → General**
   - Fork pull request workflows from outside collaborators: **Require approval for all outside collaborators**. 외부인 PR의 CI는 매번 승인한다. 승인 전에 PR이 바꾼 워크플로와 `ops/`를 읽는다. PR의 워크플로 파일이 그 PR에서는 PR의 것으로 돈다.
   - 같은 곳의 "Send write tokens to workflows from fork pull requests"와 "Send secrets and variables to workflows from fork pull requests"는 **끈다**(기본값). `ci.yml`은 `pull_request`만 쓰고 비밀값을 읽지 않는다. `pull_request_target`은 `data-gate.yml` 하나만 쓴다([신뢰 경계](#신뢰-경계)). 이 트리거는 외부인 PR의 실행 승인과 상관없이 돌지만 기준 커밋의 코드로 API만 읽고 상태를 올린다.
-  - Workflow permissions: **Read repository contents and packages permissions**. "Allow GitHub Actions to create and approve pull requests"는 끈다. 워크플로가 쓰기 권한을 쓰는 곳은 `lock-owner-issues`의 `issues: write`와 `data-gate.yml`의 `statuses: write` 둘이다.
+  - Workflow permissions: **Read repository contents and packages permissions**. "Allow GitHub Actions to create and approve pull requests"는 끈다. 워크플로가 쓰기 권한을 쓰는 곳은 `lock-owner-issues`의 `issues: write`, `data-gate.yml`의 `statuses: write`, `land.yml` 마지막 job의 `contents: write`와 `actions: write`다.
   - Actions permissions: **Require actions to be pinned to a full-length commit SHA**를 켠다. 워크플로의 모든 액션은 이미 SHA로 고정돼 있다(`# vX.Y.Z` 주석). 올릴 때는 SHA와 주석을 함께 바꾸고 `ops/ci-workflow.test.mjs`를 돌린다.
 - **Settings → Actions → Policies**: GitHub은 2026-12-02부터 공개 저장소의 `pull_request_target`을 기본으로 차단한다. 정책 **data-gate: allow pull_request_target**이 `.github/workflows/data-gate.yml` 한 파일에만 `pull_request_target`과 `workflow_dispatch`를 허용한다(2026-12-17 소유자 승인). 이 정책이 없거나 파일 이름을 바꾸면 PR의 `data-gate` 실행이 `startup_failure`로 끝나고 상태가 올라오지 않는다.
 - **Settings → General → Pull Requests**: **Allow auto-merge**는 켜져 있지만 쓰지 않는다([외부인의 PR](#외부인의-pr)).
