@@ -294,7 +294,7 @@ function Unavailable({ error, reading, onRetry }: NonNullable<Props['unavailable
               !
             </span>
             <p>
-              <Bracketed>{errorText(error)}</Bracketed> 상태를 읽기 전에는 주문 정지 여부를 알 수 없습니다. 정지 요청은 아래에서 보낼 수 있습니다.
+              <Bracketed>{errorText(error)}</Bracketed> 상태를 읽기 전에는 주문 정지 여부를 알 수 없습니다. 정지 요청은 지금도 보낼 수 있습니다.
             </p>
           </div>
           {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
