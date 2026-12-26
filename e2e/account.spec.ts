@@ -2,7 +2,7 @@
 // crates/pbl-gateway/api/examples. No real gateway, broker, key or ledger is involved. The passkey flows run on
 // Chromium's virtual authenticator (CDP WebAuthn); WebKit is not covered, so the phone check stays with the owner.
 
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
@@ -302,6 +302,44 @@ test.describe('home', () => {
       await expect(page.getByTestId(focus)).toBeFocused()
     })
   }
+
+  for (const [name, answer, says] of [
+    ['is refused as malformed', (route: Route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_pending"}' }), 'invalid_pending'],
+    ['loses its connection', (route: Route) => route.abort('internetdisconnected'), '게이트웨이에 연결하지 못했습니다'],
+  ] as const) {
+    test(`a cancel that ${name} says so and can be sent again (#168)`, async ({ page }) => {
+      const gw = freshGateway()
+      await start(page, gw)
+      await openTab(page, 'home')
+      const refuse = (route: Route) => (route.request().method() === 'DELETE' ? answer(route) : route.fallback())
+      await page.route('**/api/v1/target/pending?*', refuse)
+      await page.getByTestId('target-cancel').click()
+      await page.getByTestId('target-cancel-confirm').click()
+      await expect(page.getByTestId('action-error')).toContainText(says)
+      await expect(page.getByTestId('target-pending')).toBeVisible()
+      expect(gw.target.pending).not.toBeNull()
+      // The question stays, so the same cancel can be sent again.
+      await page.unroute('**/api/v1/target/pending?*', refuse)
+      await page.getByTestId('target-cancel-confirm').click()
+      await expect(page.getByTestId('target-pending')).toHaveCount(0)
+      await expect(page.getByTestId('action-error')).toHaveCount(0)
+    })
+  }
+
+  test('a refused cancel keeps its notice when the status cannot be read after it (#168)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('target-cancel').click()
+    gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed', assets: [{ symbol: 'NEW', weightBp: 10000 }] } }
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    const failed = page.waitForResponse((r) => r.url().endsWith('/api/v1/status') && r.status() === 500)
+    await page.getByTestId('target-cancel-confirm').click()
+    await failed
+    await expect(page.getByTestId('target-pending')).toContainText('NEW')
+    await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 바뀌었습니다')
+    await expect(page.getByTestId('target-cancel')).toBeFocused()
+  })
 
   test('a cancel being confirmed closes and says so when a reread shows another change (#168)', async ({ page }) => {
     const gw = freshGateway()

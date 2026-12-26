@@ -103,7 +103,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
           else if (out.moved) moved(out.moved.waiting)
           else setProblem(out.message)
           if (out.ok || out.moved) {
-            await session.reload()
+            // A failed read after a refusal keeps the screen, and with it the notice.
+            await (out.ok ? session.reload() : session.refresh())
             target.reload()
           }
           setBusy(false)

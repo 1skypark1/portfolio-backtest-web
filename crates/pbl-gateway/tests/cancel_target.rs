@@ -128,6 +128,19 @@ async fn a_cancel_that_does_not_name_a_change_is_refused() {
     assert_eq!(cancels(&w), 0);
 }
 
+/// A change takes effect when a check records it, not when its time comes (T2).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_whose_time_came_can_be_cancelled_until_a_check_records_it() {
+    let (w, cookie) = with_change().await;
+    let a = shown(&w, &cookie).await;
+    w.h.advance(73 * 3_600_000);
+
+    assert_eq!(delete(&w, &cookie, &cancel_of(&a)).await.0, 204);
+
+    assert!(shown(&w, &cookie).await.is_null());
+    assert_eq!(w.h.count("TARGET_EFFECTIVE"), 1, "only the first target's");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_with_nothing_waiting_is_refused() {
     let (w, cookie) = with_change().await;
@@ -140,7 +153,9 @@ async fn a_cancel_with_nothing_waiting_is_refused() {
     assert_eq!(cancels(&w), 1);
 }
 
-/// The change is compared with what waits when the cancel gets the state lock, not with what waited when it was sent.
+/// The change is compared with what waits once the cancel has the state lock, not with what waited when it was sent. This does not
+/// show that the compare and the record share one lock: the single guard held through `cancel_pending_target` (src/ops.rs) is what
+/// makes them one step.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_replaced_while_the_cancel_waits_for_the_lock_leaves_the_new_one() {
     let (w, cookie) = with_change().await;
