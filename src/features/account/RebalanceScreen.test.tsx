@@ -8,6 +8,7 @@ import { examples, rawExamples } from '../../test-support/gatewayExamples'
 import { helpTips } from '../../test-support/helpTipMock'
 import { count, placeWordsIn, screenText } from '../../test-support/screenText'
 import { RESUME_ON_MAC } from './haltMessage'
+import { placingOf } from './placing'
 import { HaltedNote, PlanMain, PlanSide, RebalanceScreen } from './RebalanceScreen'
 import { Columns } from './ui'
 import { SessionContext, type SessionValue } from './session'
@@ -57,17 +58,28 @@ const SHORT_PLANS = {
   },
 } as const satisfies Record<string, PlanChange>
 
-/** The plan card for the example plan changed by `change`, read through the adapter. */
-async function renderPlan(change: PlanChange, { helpOpen = false }: { helpOpen?: boolean } = {}): Promise<string> {
+const CUTOFF = Date.parse(rawExamples.plan.plan.cutoffAt)
+
+interface Seen {
+  helpOpen?: boolean
+  halted?: boolean
+  doubt?: boolean
+  held?: boolean
+  now?: Date
+}
+
+/** The plan card for the example plan changed by `change`, read through the adapter; an hour before its cutoff unless `now` is given. */
+async function renderPlan(change: PlanChange, { helpOpen = false, halted = false, doubt = false, held = false, now = new Date(CUTOFF - 3_600_000) }: Seen = {}): Promise<string> {
   const raw = structuredClone(rawExamples.plan)
   change(raw.plan)
   const gateway = createMemoryGateway({ ...examples, plan: raw })
   const plan = await gateway.getPlansCurrent()
   if (!plan) throw new Error('no plan')
+  const placing = placingOf(plan, { halted, doubt, held }, now)
   helpTips.open = helpOpen
   try {
     return renderToString(
-      <Columns main={<PlanMain plan={plan} />} side={<PlanSide gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />} />,
+      <Columns main={<PlanMain plan={plan} placing={placing} />} side={<PlanSide gateway={gateway} plan={plan} placing={placing} halted={halted} onChanged={() => {}} />} />,
     )
   } finally {
     helpTips.open = false
@@ -158,6 +170,39 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
   })
 })
 
+describe('Says to place the orders only while they may be placed (#169)', () => {
+  const PLACING_WORDS = ['data-testid="manual-guide"', '토스 앱에서', '낼 수 있습니다', '환전하기', '매도만 먼저']
+  const STATES: [name: string, state: string, seen: Seen, why: string, says: string][] = [
+    ['EXECUTING', 'EXECUTING', {}, 'closed', '이미 모두 묶여 있습니다'],
+    ['DONE', 'DONE', {}, 'closed', '“완료” 상태입니다'],
+    ['SKIPPED', 'SKIPPED', {}, 'closed', '“건너뜀” 상태입니다'],
+    ['halted', 'PROPOSED', { halted: true }, 'halted', '주문 정지 중입니다'],
+    ['at the cutoff', 'PROPOSED', { now: new Date(CUTOFF) }, 'passed', '지났습니다. 지금 내지 마세요'],
+    ['past the cutoff', 'PROPOSED', { now: new Date(CUTOFF + 60_000) }, 'passed', '지났습니다. 지금 내지 마세요'],
+    ['a status that was not read again', 'PROPOSED', { doubt: true }, 'unread', '알 수 없습니다'],
+    ['being read again', 'PROPOSED', { held: true }, 'held', '다시 읽기 전에는 내지 마세요'],
+  ]
+  for (const funded of [true, false]) {
+    const kind = funded ? 'funded' : 'short of dollars'
+    it(`PROPOSED, ${kind}: shows the steps`, async () => {
+      const html = await renderPlan(inState('PROPOSED', { funded }))
+      expect(html).toContain('data-testid="manual-guide"')
+      expect(html).toContain('까지 낼 수 있습니다')
+      expect(html).not.toContain('data-testid="manual-not-now"')
+    })
+    for (const [name, state, seen, why, says] of STATES) {
+      it(`${name}, ${kind}: says the state instead`, async () => {
+        const html = await renderPlan(inState(state, { funded }), { ...seen, helpOpen: true })
+        for (const word of PLACING_WORDS) expect(html).not.toContain(word)
+        expect(html).toContain(`data-why="${why}"`)
+        expect(screenText(html).replace(/\n/g, '')).toContain(says)
+        expect(placeWordsIn(screenText(html))).toEqual([])
+        expect(repeated(sentences(html))).toEqual([])
+      })
+    }
+  }
+})
+
 describe('The plan card', () => {
   it('shows an executing plan as executing, waiting for its fills past the cutoff, with nothing to skip', async () => {
     const html = await renderPlan(inState('EXECUTING'))
@@ -170,7 +215,8 @@ describe('The plan card', () => {
 
   it('names the cutoff as the cutoff, never as the close', async () => {
     for (const state of ['PROPOSED', 'EXECUTING']) {
-      const html = await renderPlan(inState(state))
+      // An executing plan names it behind the "?" beside its state.
+      const html = await renderPlan(inState(state), { helpOpen: true })
       expect(html).toContain('컷오프')
       expect(html).not.toContain('마감 시각')
     }

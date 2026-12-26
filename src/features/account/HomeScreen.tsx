@@ -9,9 +9,12 @@ import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
+import { cutoffPassed } from './placing'
 import { TargetDialog } from './TargetDialog'
 import { Card, Columns, ErrorBox, Loaded, errorText } from './ui'
 import { useResource, type Resource } from './useResource'
+import { useNotified } from './useNotified'
+import { useNow } from './useNow'
 import { useSession } from './session'
 
 type HomeState = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown'
@@ -42,6 +45,13 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
   const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
+  // `AccountScreen` reads the status again on the same word.
+  useNotified(() => {
+    account.reload()
+    plan.reload()
+    target.reload()
+  })
+  const now = useNow()
   const [confirmHalt, setConfirmHalt] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
@@ -66,6 +76,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       status={status}
       account={account.state}
       plan={plan.state}
+      unsure={session.reading || plan.reading || session.unread !== null}
+      now={now}
       target={target.state}
       reload={{ account: account.reload, plan: plan.reload, target: target.reload }}
       ui={{ confirmHalt, confirmCancel, targetOpen, busy, problem }}
@@ -99,6 +111,9 @@ export interface HomeViewProps {
   status: Status
   account: Resource<Account>
   plan: Resource<Plan | null>
+  /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
+  unsure?: boolean
+  now: Date
   target: Resource<TargetState>
   reload: { account(): void; plan(): void; target(): void }
   ui: { confirmHalt: boolean; confirmCancel: boolean; targetOpen: boolean; busy: boolean; problem: string }
@@ -115,9 +130,11 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, target, reload, ui, onOpenTab, on }: HomeViewProps) {
-  const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
-  const text = STATE_TEXT[state]
+export function HomeView({ status, account, plan, unsure = false, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+  const current = plan.status === 'ready' && !unsure ? plan.data : undefined
+  const state = homeState(status, current)
+  const passed = (state === 'plan' || state === 'short') && current ? cutoffPassed(current, now) : false
+  const text = passed ? { ...STATE_TEXT[state], detail: '계획의 컷오프가 지났습니다. 지금 내지 마세요.' } : STATE_TEXT[state]
   const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null

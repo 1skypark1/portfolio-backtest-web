@@ -18,6 +18,8 @@ import { SessionContext, type SessionValue } from './session'
 vi.mock('../../components/HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
 
 const noop = (): void => {}
+/** Before the example plan's cutoff (2000-01-03T20:50Z). */
+const BEFORE = new Date('2000-01-03T16:00:00.000Z')
 const idle = { confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }
 const handlers: HomeViewProps['on'] = {
   setConfirmHalt: noop,
@@ -33,7 +35,7 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(
   gw: Gateway,
   ui: HomeViewProps['ui'] = idle,
-  { planError = false, helpOpen = false, account: accountState = 'ready' }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error' } = {},
+  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
@@ -47,6 +49,8 @@ async function renderHome(
           status={status}
           account={accountState === 'ready' ? { status: 'ready', data: account } : accountState === 'loading' ? { status: 'loading' } : { status: 'error', error: new GatewayError(502, 'HTTP_502') }}
           plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
+          unsure={unsure}
+          now={now}
           target={{ status: 'ready', data: target }}
           reload={reload}
           ui={ui}
@@ -95,7 +99,7 @@ describe('Home on the example answers', () => {
     const value: SessionValue = { status, gateway: gw, reload: async () => {}, refresh: async () => {}, unread: null, reading: false, expire: noop, signOut: async () => {} }
     const html = renderToString(
       <SessionContext.Provider value={value}>
-        <HomeView status={status} account={{ status: 'loading' }} plan={{ status: 'loading' }} target={{ status: 'loading' }} reload={{ account: noop, plan: noop, target: noop }} ui={idle} onOpenTab={noop} on={handlers} />
+        <HomeView status={status} account={{ status: 'loading' }} plan={{ status: 'loading' }} now={BEFORE} target={{ status: 'loading' }} reload={{ account: noop, plan: noop, target: noop }} ui={idle} onOpenTab={noop} on={handlers} />
       </SessionContext.Provider>,
     )
     const main = html.indexOf('acct-col--main')
@@ -139,6 +143,19 @@ describe('Home on the example answers', () => {
     const html = await renderHome(createMemoryGateway(examples))
     expect(html).toContain('목표 변경 설명')
     expect(html).not.toContain('패스키 확인이 한 번 더 필요합니다')
+  })
+
+  it('says to place a plan only while its cutoff is ahead and it is not being read again (#169, #170)', async () => {
+    const plan = structuredClone(rawExamples.plan)
+    plan.plan.funded = true
+    const gw = createMemoryGateway({ ...examples, plan })
+    expect(await renderHome(gw)).toContain('토스 앱에서 직접 냅니다')
+    const passed = await renderHome(gw, idle, { now: new Date('2000-01-03T20:50:00.000Z') })
+    expect(passed).toContain('지금 내지 마세요')
+    expect(passed).not.toContain('토스 앱에서 직접 냅니다')
+    const unsure = await renderHome(gw, idle, { unsure: true })
+    expect(unsure).toContain('data-state="unknown"')
+    expect(unsure).not.toContain('토스 앱에서 직접 냅니다')
   })
 
   it('says there is nothing to do when the gateway has no plan', async () => {

@@ -2,14 +2,18 @@
 // calculator. This build places, approves and arms nothing (M6 is read only): the only actions are skipping a plan
 // and the calculator, which reads.
 
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
+import { focusIfLost } from '../../components/focus'
 import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
+import { placingOf, type Placing } from './placing'
 import { Card, Columns, Loaded } from './ui'
+import { useNotified } from './useNotified'
+import { useNow } from './useNow'
 import { useResource } from './useResource'
 import { useSession } from './session'
 
@@ -17,18 +21,28 @@ export function RebalanceScreen() {
   const session = useSession()
   const { status, gateway } = session
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
+  // `AccountScreen` reads the status again on the same word.
+  useNotified(plan.reload)
+  const now = useNow()
   const shown = plan.state.status === 'ready' ? plan.state.data : null
+  const held = session.reading || plan.reading
+  const placing = shown ? placingOf(shown, { halted: status.halted, doubt: session.unread !== null, held }, now) : null
 
   return (
     <div className="acct-stack" data-testid="rebalance">
       <h1 className="acct-h1">리밸런스</h1>
       {status.halted ? <HaltedNote planShown={shown !== null} /> : null}
+      {held && plan.state.status === 'ready' ? (
+        <p className="acct-muted" role="status" data-testid="rebalance-reading">
+          상태와 계획을 다시 읽는 중입니다.
+        </p>
+      ) : null}
       {/* One Columns for every state, with the form always second in the side column: moving it when the plan arrives would
           build it again, and drop the focus and the keys of someone typing in it. */}
       <Columns
         main={
-          shown ? (
-            <PlanMain plan={shown} />
+          shown && placing ? (
+            <PlanMain plan={shown} placing={placing} />
           ) : (
             <Loaded resource={plan.state} reload={plan.reload} what="계획">
               {() => (
@@ -43,7 +57,7 @@ export function RebalanceScreen() {
         }
         side={
           <>
-            {shown ? <PlanSide gateway={gateway} plan={shown} halted={status.halted} onChanged={plan.reload} /> : null}
+            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={status.halted} onChanged={plan.reload} /> : null}
             <ContributionForm gateway={gateway} />
           </>
         }
@@ -77,8 +91,9 @@ export const AFTER_WEIGHTS_HELP = '계획을 만든 시세에서, 목표 종목 
 /**
  * One plan as the gateway shows it: proposed, executing (every leg bound, §8.5 P11, P13), or done or skipped today. The main
  * column: the plan, its dollars and the weights after it. `PlanSide` follows it in the one-column order (see Columns).
+ * Words that say to place its orders are shown only when `placing` is `may`.
  */
-export function PlanMain({ plan }: { plan: Plan }) {
+export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
   const open = plan.state === 'PROPOSED'
   const executing = plan.state === 'EXECUTING'
   const sellsOnly = plan.alternatives.find((a) => a.variant === 'sellsOnly')
@@ -100,7 +115,7 @@ export function PlanMain({ plan }: { plan: Plan }) {
             <p className="acct-muted" data-testid="plan-executing">
               모든 다리가 묶였습니다.
             </p>
-          ) : open ? (
+          ) : placing === 'may' ? (
             <p className="acct-muted">
               {kst(plan.createdAt)}에 만들었고, 컷오프 <strong>{kst(plan.cutoffAt)}</strong>까지 낼 수 있습니다 (한국 시간).
             </p>
@@ -176,20 +191,22 @@ export function PlanMain({ plan }: { plan: Plan }) {
             </div>
           ) : null}
         </dl>
-        {!plan.funded ? (
+        {!plan.funded && open ? (
           <div className="acct-funding" data-testid="plan-funding">
             <p className="acct-funding__title">달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다</p>
-            <ol className="acct-steps">
-              <li>
-                <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다.
-              </li>
-              <li>
-                <strong>매도만 먼저.</strong>{' '}
-                {sellsOnly
-                  ? `매도만 하는 계획이 따로 있습니다(${sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 내는 법은 “토스 앱에서 직접 내기”에 있습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.`
-                  : '매도만 하는 계획은 지금 없습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.'}
-              </li>
-            </ol>
+            {placing === 'may' ? (
+              <ol className="acct-steps">
+                <li>
+                  <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다.
+                </li>
+                <li>
+                  <strong>매도만 먼저.</strong>{' '}
+                  {sellsOnly
+                    ? `매도만 하는 계획이 따로 있습니다(${sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 내는 법은 “토스 앱에서 직접 내기”에 있습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.`
+                    : '매도만 하는 계획은 지금 없습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.'}
+                </li>
+              </ol>
+            ) : null}
           </div>
         ) : null}
       </Card>
@@ -210,32 +227,46 @@ export function PlanMain({ plan }: { plan: Plan }) {
   )
 }
 
-/** The side column of a plan: how to place it by hand, and skipping. */
-export function PlanSide({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void }) {
-  // The confirmation belongs to the plan it was opened for: a plan read again after a refused skip does not inherit it (#151).
-  const [confirmFor, setConfirmFor] = useState<string | null>(null)
-  const confirm = confirmFor === plan.planId
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const open = plan.state === 'PROPOSED'
-  const sellsOnly = plan.alternatives.find((a) => a.variant === 'sellsOnly')
-
-  const skip = async (): Promise<void> => {
-    setBusy(true)
-    setError('')
-    const outcome = await skipPlan(gateway, plan.planId)
-    if (outcome.ok) {
-      setConfirmFor(null)
-      onChanged()
-    } else {
-      setError(outcome.message)
-      if (outcome.refresh) onChanged()
-    }
-    setBusy(false)
+/** Why the plan's orders are not to be placed now, where the steps to place them would be. */
+function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
+  switch (placing) {
+    case 'held':
+      return '다시 읽기 전에는 내지 마세요.'
+    case 'halted':
+      return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
+    case 'unread':
+      return '상태를 읽지 못해 지금 내도 되는지 알 수 없습니다. 이 계획의 주문을 내지 마세요.'
+    case 'passed':
+      return `컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지났습니다. 지금 내지 마세요.`
+    case 'closed':
+      return plan.state === 'EXECUTING'
+        ? '이 계획의 주문은 이미 모두 묶여 있습니다. 다시 내면 같은 주문이 한 번 더 나갑니다.'
+        : `이 계획은 “${codeLabel(plan.state)}” 상태입니다. 이 계획의 주문을 내지 마세요.`
   }
+}
 
+/** The steps to place a plan by hand, or why not to. A matched, ended or halted plan's orders could be placed twice or against the halt (#169). */
+function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
+  const sellsOnly = plan.alternatives.find((a) => a.variant === 'sellsOnly')
+  // A read, a halt or the cutoff can take the steps away while a "?" in them has the focus: the reason they went takes it.
+  const focused = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return
+    focused.current = null
+    focusIfLost('[data-testid="manual-not-now"]')
+  })
+
+  if (placing !== 'may') {
+    return (
+      <Card title="지금은 내지 않음">
+        <p className="acct-value" tabIndex={-1} data-testid="manual-not-now" data-why={placing}>
+          {notNowText(plan, placing)}
+        </p>
+      </Card>
+    )
+  }
   return (
-    <>
+    <div style={{ display: 'contents' }} onFocus={(event) => (focused.current = event.target)} onBlur={() => (focused.current = null)}>
       <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
         <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
         <ol className="acct-steps">
@@ -259,6 +290,36 @@ export function PlanSide({ gateway, plan, halted, onChanged }: { gateway: Gatewa
           </li>
         </ol>
       </Card>
+    </div>
+  )
+}
+
+/** The side column of a plan: how to place it by hand, and skipping. */
+export function PlanSide({ gateway, plan, placing, halted, onChanged }: { gateway: Gateway; plan: Plan; placing: Placing; halted: boolean; onChanged(): void }) {
+  // The confirmation belongs to the plan it was opened for: a plan read again after a refused skip does not inherit it (#151).
+  const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  const confirm = confirmFor === plan.planId
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const open = plan.state === 'PROPOSED'
+
+  const skip = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    const outcome = await skipPlan(gateway, plan.planId)
+    if (outcome.ok) {
+      setConfirmFor(null)
+      onChanged()
+    } else {
+      setError(outcome.message)
+      if (outcome.refresh) onChanged()
+    }
+    setBusy(false)
+  }
+
+  return (
+    <>
+      <ManualGuide plan={plan} placing={placing} />
 
       {open && !halted ? (
         <Card title="건너뛰기" help={{ title: '건너뛰기', paragraphs: ['이번 계획을 내지 않기로 하면 건너뜁니다. 같은 이유와 같은 이탈 종목이면 다시 알리지 않고, 이탈 종목이 바뀌거나 정기 리밸런싱일이 오면 다시 알립니다.'] }}>

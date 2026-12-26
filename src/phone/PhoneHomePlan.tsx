@@ -7,6 +7,7 @@ import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
+import { cutoffPassed, mayPlaceOrders } from '../features/account/placing'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
 import { focusIfLost } from '../components/focus'
 import { Sheet } from '../components/Sheet'
@@ -15,16 +16,6 @@ export const sellsOnlyOf = (plan: Plan): Plan['alternatives'][number] | undefine
 
 /** The one time in force every leg has, said once under the list instead of on each row. */
 export const sharedTif = (plan: Plan): string | null => (plan.legs.every((leg) => leg.timeInForce === plan.legs[0]?.timeInForce) ? (plan.legs[0]?.timeInForce ?? null) : null)
-
-/** After the cutoff an order is bound to no plan (docs/CONTRACT.md §8.10). The cutoff itself, and a time that cannot be read, count as passed. */
-export const cutoffPassed = (plan: Plan, now: Date): boolean => !(now.getTime() < Date.parse(plan.cutoffAt))
-
-/**
- * Whether the words that say to place this plan's orders may be shown: the plan is still open and its cutoff ahead,
- * nothing is halted and what is shown was read. The card and the sheet ask this one place; while a read is running both
- * keep the words held back (`held`) instead, so that nothing jumps on every return.
- */
-export const mayPlaceOrders = (plan: Plan, halted: boolean, doubt: boolean, now: Date): boolean => plan.state === 'PROPOSED' && !halted && !doubt && !cutoffPassed(plan, now)
 
 export function LegRows({ plan, tifInSheet }: { plan: Plan; tifInSheet?: boolean }) {
   return (

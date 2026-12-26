@@ -13,13 +13,19 @@ import { LoginScreen } from './LoginScreen'
 import { LogScreen } from './LogScreen'
 import { RebalanceScreen } from './RebalanceScreen'
 import { SessionContext, useAccountSession, type Phase, type SessionValue } from './session'
-import { ErrorBox, Splash } from './ui'
-
+import { ErrorBox, Splash, StatusUnread } from './ui'
+import { useNotified } from './useNotified'
 
 /** `gateway` is the adapter the screens talk to; the app passes none and gets the HTTP one. */
 export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTabId; onOpenTab(tab: AccountTabId): void; gateway?: Gateway }) {
   const { phase, check, value } = useAccountSession(tab, gateway)
-  return <AccountView tab={tab} onOpenTab={onOpenTab} phase={phase} check={check} value={value} />
+  // A tapped notification reads the status again here; each screen reads its own data again. Nothing was pressed on the
+  // screen, so a failed read keeps it (and what is typed in it) and says so.
+  useNotified(() => {
+    if (phase.kind === 'error') check()
+    else void value?.refresh()
+  })
+  return <AccountView tab={tab} onOpenTab={onOpenTab} phase={phase} check={check} value={value} header={value?.unread ? <StatusUnread onRetry={() => void value.refresh()} /> : null} />
 }
 
 interface ViewProps {
@@ -28,7 +34,7 @@ interface ViewProps {
   phase: Phase
   check(): void
   value: SessionValue | null
-  /** Drawn above every phase. The phone's menu button lives here, so it stays through a session change. */
+  /** Drawn above every phase: the phone's menu button (it stays through a session change), and from 768 a status that was not read again. */
   header?: ReactNode
   /** Drawn for a signed-in session in place of the tab's screen (the phone's screens). */
   content?: ReactNode

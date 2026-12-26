@@ -52,6 +52,18 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
   )
 }
 
+/** The status could not be read again: what the screen says about a halt, and whether to place orders, may be old. */
+export function StatusUnread({ onRetry }: { onRetry(): void }) {
+  return (
+    <div className="acct-error" role="alert" data-testid="status-unread">
+      <p className="acct-error__text">상태를 다시 읽지 못했습니다. 정지 상태와 장부는 마지막으로 읽은 값입니다. 다시 읽기 전에는 주문을 내지 마세요.</p>
+      <button type="button" className="btn" onClick={onRetry} data-testid="status-retry">
+        다시 시도
+      </button>
+    </div>
+  )
+}
+
 /** Shows the loading line, the error with a retry, or the data. */
 export function Loaded<T>({ resource, reload, children, what }: { resource: Resource<T>; reload(): void; children(data: T): ReactNode; what: string }) {
   if (resource.status === 'loading') return <p className="acct-muted" role="status">{what}을(를) 읽는 중입니다.</p>

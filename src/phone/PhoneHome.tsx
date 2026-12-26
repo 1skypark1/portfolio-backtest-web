@@ -7,6 +7,7 @@ import { AccountScreen, AccountView } from '../features/account/AccountScreen'
 import type { GatewayError } from '../api/gateway'
 import { LogScreen } from '../features/account/LogScreen'
 import { useAccountSession, useSession } from '../features/account/session'
+import { useNotified } from '../features/account/useNotified'
 import type { AccountTabId } from '../router/tabs'
 import { focusIfLost } from '../components/focus'
 import { PhoneHomeView } from './PhoneHomeView'
@@ -44,7 +45,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
   const signedIn = useRef(false)
   if (value) signedIn.current = true
 
-  // The app came back to the front, or a notification was tapped (public/sw.js says so: the address may not change).
+  // The app came back to the front, or a notification was tapped.
   const again = useEffectEvent(() => {
     if (phase.kind === 'error') {
       // Nothing on the error screen is read on its own: the whole check runs. With nothing focused, neither its failure
@@ -62,21 +63,15 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
     const back = (): void => {
       if (document.visibilityState === 'visible') again()
     }
-    const told = (event: MessageEvent): void => {
-      if ((event.data as { pbl?: unknown } | null)?.pbl !== 'notification') return
-      // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
-      const open = document.querySelectorAll('dialog[open], .tip__pop')
-      if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
-      again()
-    }
-    const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
     document.addEventListener('visibilitychange', back)
-    worker?.addEventListener('message', told)
-    return () => {
-      document.removeEventListener('visibilitychange', back)
-      worker?.removeEventListener('message', told)
-    }
+    return () => document.removeEventListener('visibilitychange', back)
   }, [])
+  useNotified(() => {
+    // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
+    const open = document.querySelectorAll('dialog[open], .tip__pop')
+    if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
+    again()
+  })
 
   // Moving between the home and the log takes the focused control away: it goes to the way back.
   const wasLog = useRef(log)

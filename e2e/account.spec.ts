@@ -9,6 +9,9 @@ import { examples } from './fixtures/account/examples.mjs'
 import { expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
+// The example plan's cutoff is 05:50 on 4 January 2000 in Korea: the specs that place a plan by hand stand before it.
+const BEFORE_CUTOFF = new Date('2000-01-03T16:00:00.000Z')
+
 const ZERO_PLAN_ID = '00000000000000000000000000'
 
 async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
@@ -438,6 +441,8 @@ test.describe('home', () => {
 })
 
 test.describe('rebalance', () => {
+  test.beforeEach(({ page }) => page.clock.setFixedTime(BEFORE_CUTOFF))
+
   test('an unfunded plan shows what is short and both ways out, and tells the owner to place it in the Toss app', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
