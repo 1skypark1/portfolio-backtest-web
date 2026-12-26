@@ -49,7 +49,7 @@ const plan: Plan = {
 const ready = <T,>(data: T): Resource<T> => ({ status: 'ready', data })
 const failed: Resource<never> = { status: 'error', error: new GatewayError(500, 'HTTP_500') }
 
-function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null>; unread?: { status?: GatewayError; plan?: GatewayError } } = {}): string {
+function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null>; unread?: { status?: GatewayError; account?: GatewayError; plan?: GatewayError } } = {}): string {
   return renderToString(
     <PhoneHomeView
       status={{ ...status, ...over.status }}
@@ -63,6 +63,8 @@ function home(over: { status?: Partial<Status>; account?: Resource<Account>; pla
     />,
   ).replaceAll('<!-- -->', '')
 }
+/** What is read, with the tags that keep a date or a bracket on one line taken out. */
+const words = (html: string): string => html.replace(/<[^>]+>/g, '')
 /** The state card only: the sheets, closed, are in the page too and are not what is on the screen. */
 const card = (html: string): string => html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('</section>'))
 
@@ -101,30 +103,26 @@ describe('the phone home', () => {
     const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
     const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('SELL', 'matched', 2), leg('BUY', 'none', 3)] }) })
     expect(card(some)).toContain('남은 주문 1건')
-    expect(card(some)).toContain('“아직 안 냄”인 줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다. 묶인 줄은 다시 내지 않습니다.')
+    for (const said of ['“아직 안 냄”인 줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.', '묶인 줄은 다시 내지 않습니다.', '내기 전에 토스 앱의 주문 목록에']) expect(card(some)).toContain(said)
     // The rows it names are marked with the same words.
     expect(card(some)).toContain('data-match="none">아직 안 냄')
     expect(some).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
     const none = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'later-word', 2)] }) })
     expect(none).not.toContain('직접 냅니다')
     expect(none).not.toContain('05:50까지')
-    expect(card(none)).toContain('묶인 줄은 다시 내지 않습니다. 이미 낸 것으로 보이는 줄은 다시 내지 않습니다.')
+    expect(words(card(none))).toContain('묶인 줄은 다시 내지 않습니다.이미 낸 것으로 보이는 줄은 다시 내지 않습니다.')
+    expect(none).not.toContain('주문 목록에 같은 종목')
   })
 
-  it('asks about a row with an order of another quantity, on the card and in the sheet, and does not call it placed (#191)', () => {
-    const ask = '토스 앱에서 그 주문을 먼저 봅니다. 이 계획의 주문이고 한 주라도 체결됐거나 아직 살아 있으면 다시 내지 않습니다.'
+  it('does not place a row with an order of another quantity again, on the card or in the sheet (#193)', () => {
+    const said = '수량이 다른 주문이 이미 있으므로 다시 내지 않습니다. 모자란 몫은 다음 점검의 새 계획이 다룹니다.'
     const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
-    for (const legs of [[leg('SELL', 'matched', 1), leg('BUY', 'different', 2)], [leg('SELL', 'different', 1), leg('BUY', 'none', 2)]]) {
-      const html = home({ plan: ready({ ...plan, legs }) })
-      expect(card(html)).toContain(ask)
-      expect(card(html)).toContain('05:50까지')
-      const guide = html.slice(html.indexOf('data-testid="manual-guide"'))
-      for (const said of [ask, '전에 냅니다']) expect(guide).toContain(said)
-      expect(html).not.toContain('이미 낸 주문이 있습니다')
-      expect(html).not.toContain('남은 주문')
-    }
-    const short = { ...plan, funded: false, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }], legs: [leg('SELL', 'different', 1), leg('BUY', 'none', 2)] }
-    for (const said of [ask, '매도만 먼저']) expect(card(home({ plan: ready(short) }))).toContain(said)
+    const all = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'different', 2)] }) })
+    expect(card(all)).toContain(said)
+    for (const gone of ['직접 냅니다', '05:50까지', 'data-testid="manual-guide"', '남은 주문']) expect(all).not.toContain(gone)
+    const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'different', 1), leg('BUY', 'none', 2)] }) })
+    expect(card(some)).toContain('남은 주문 1건')
+    expect(some.slice(some.indexOf('data-testid="manual-guide"'))).toContain(said)
   })
 
   it('has no skip button on a plan kept after a failed read (#191)', () => {
@@ -147,7 +145,7 @@ describe('the phone home', () => {
   it('marks every buy when short, and names the sells-first way only when there is such a plan', () => {
     const short = { ...plan, funded: false, dollars: { haveUsd: '5.00', needUsd: '30.00', shortUsd: '25.00' } }
     const alone = card(home({ plan: ready(short) }))
-    for (const text of ['달러 부족', '달러 부족 · 지금 내지 않음', '$25.00', '환전하기']) expect(alone).toContain(text)
+    for (const text of ['달러 $25.00 부족', '달러 부족 · 지금 내지 않음', '환전하기', '주문 계획 보기']) expect(alone).toContain(text)
     expect(alone).not.toContain('매도만')
     const both = card(home({ plan: ready({ ...short, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }) }))
     for (const text of ['환전하기', '매도만 먼저', '충당됨']) expect(both).toContain(text)
@@ -155,24 +153,51 @@ describe('the phone home', () => {
 
   it('says a halt, who and when, and when the values were read', () => {
     const html = home({ status: { halted: true, haltedBy: 'owner-phone', haltedAt: '2000-01-03T15:00:00.000Z', haltCodes: ['OWNER_HALT'] } })
-    for (const text of ['data-state="halted"', '주문 정지됨', '정지한 쪽: 폰', '폰이나 Mac에서 정지함', 'Mac에서만', '마지막으로 읽은 값 · 01/03 23:30']) expect(html).toContain(text)
+    for (const text of ['data-state="halted"', '주문 정지됨', '정지한 쪽: 폰', '폰이나 Mac에서 정지함', 'Mac에서만']) expect(html).toContain(text)
+    expect(words(html)).toContain('마지막으로 읽은 값 · 01/03 23:30')
   })
 
   it('says old values and when they were read', () => {
     const html = home({ account: ready({ ...account, stale: true }) })
     expect(card(html)).toContain('데이터가 오래됨')
-    expect(html).toContain('마지막으로 읽은 값 · 01/03 23:30')
+    expect(words(html)).toContain('마지막으로 읽은 값 · 01/03 23:30')
     expect(card(home({ account: ready({ ...account, stale: true }), plan: ready(plan) }))).toContain('오래된 데이터입니다')
   })
 
   it('never says nothing to do while the plan is read or could not be', () => {
     const reading = home({ account: { status: 'loading' }, plan: { status: 'loading' } })
-    expect(reading).toContain('계좌을(를) 읽는 중입니다.')
+    expect(reading).toContain('계좌를 읽는 중입니다.')
     expect(card(reading)).toContain('확인하는 중')
     const broken = home({ account: failed, plan: failed })
     expect(card(broken)).toContain('계획을 읽지 못함')
     expect(broken).toContain('다시 시도')
     expect(reading + broken).not.toContain('할 일 없음')
+  })
+
+  it('folds a plan away during a halt and says nothing to place (#184)', () => {
+    const html = card(home({ status: { halted: true, haltedBy: 'owner-phone', haltedAt: '2000-01-03T15:00:00.000Z', haltCodes: [] }, plan: ready(plan) }))
+    expect(html).toContain('정지 전 계획 보기')
+    for (const gone of ['data-testid="leg-row"', 'data-testid="plan-open"', '냅니다', '낼 수']) expect(html).not.toContain(gone)
+  })
+
+  it('never writes an unknown value as 0, and keeps a real 0', () => {
+    const lost: Account = { ...account, totalUsd: '0.00', totalKrw: '0.00', positions: [{ ...account.positions[0]!, priceUsd: '0.00', valueUsd: '0.00', weightPct: 0, band: 'below' }] }
+    const html = home({ account: ready(lost) })
+    for (const said of ['알 수 없음', 'AAA의 시세나 환율을 몰라', '비중을 알 수 없음']) expect(html).toContain(said)
+    for (const gone of ['$0', '₩0', '0.0%', '아래로 이탈', '범위 안입니다']) expect(words(html)).not.toContain(gone)
+    const never = home({ account: ready({ ...account, asOf: null, stale: true, totalUsd: '0.00', totalKrw: '0.00', fxUsdKrw: '0.00', cashUsd: '0.00', cashKrw: '0.00', positions: [], curve: [] }) })
+    expect(words(never)).toContain('아직 계좌를 읽지 못했습니다.')
+    for (const gone of ['$0', '₩0', '보유 종목이 없습니다']) expect(words(never)).not.toContain(gone)
+    const empty = home({ account: ready({ ...account, totalUsd: '0.00', totalKrw: '0.00', cashUsd: '0.00', cashKrw: '0.00', positions: [], curve: [] }) })
+    expect(words(empty)).toContain('$0')
+    expect(words(empty)).toContain('보유 종목이 없습니다')
+  })
+
+  it('says that the service on the Mac does not answer when there is no connection', () => {
+    const html = home({ plan: ready(plan), unread: { status: new GatewayError(0, 'network'), account: new GatewayError(502, 'HTTP_502') } })
+    expect(card(html)).toContain('거래 점검이 멈췄습니다')
+    expect(words(card(html))).toContain('Tailscale 연결도 확인하세요')
+    expect(words(html)).toContain('마지막으로 읽은 값')
   })
 
   it('points at a waiting target change, a ledger that needs a look and a holding outside the target', () => {

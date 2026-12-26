@@ -6,8 +6,10 @@ import { useEffect, useRef, useState } from 'react'
 import { AccountScreen, AccountView } from '../features/account/AccountScreen'
 import { LogScreen } from '../features/account/LogScreen'
 import { useSession } from '../features/account/session'
+import { SlowRetry } from '../features/account/ui'
 import type { AccountTabId } from '../router/tabs'
 import { PhoneHomeView } from './PhoneHomeView'
+import { OPEN_TABS_TEXT, PlainScreen, ReadFailure } from './PhoneHomeError'
 import { MENU_CLOSED, PhoneMenu } from './PhoneMenu'
 import { useKept } from './useKept'
 import { ACCEPTED, useMenuSession } from './useMenuSession'
@@ -90,6 +92,27 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
       check={check}
       value={value}
       header={header}
+      screens={{
+        checking: (retry) => (
+          <PlainScreen title={log ? '기록' : '홈'}>
+            <div className="pcard">
+              <p className="acct-muted" role="status">
+                로그인 상태를 확인하는 중입니다.
+              </p>
+              <SlowRetry onRetry={retry} />
+            </div>
+          </PlainScreen>
+        ),
+        error: (error, retry) => (
+          <PlainScreen title={log ? '기록' : '홈'}>
+            <div className="pcard pcard--warn">
+              <ReadFailure error={error} onRetry={retry} />
+            </div>
+            <p className="phome__open">{OPEN_TABS_TEXT}</p>
+          </PlainScreen>
+        ),
+        open: '시장, 백테스트, 전망은 로그인 없이도 볼 수 있습니다.',
+      }}
       content={
         log ? <LogScreen /> : <Home round={`${tab}:${round}`} onOpenTarget={() => setMenu({ menu: false, sub: 'target' })} onOpenMenu={() => setMenu({ menu: true, sub: null })} />
       }

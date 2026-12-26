@@ -209,25 +209,24 @@ describe('A plan with some rows placed (#191)', () => {
   const bound = (l: RawLeg, match: string): RawLeg => ({ ...l, match })
   const text = async (change: PlanChange): Promise<string> => screenText(await renderPlan(change, { helpOpen: true })).replace(/\n/g, '')
 
-  it('a row of another quantity and none without an order: what to check, the price and the cutoff, and not that it is placed', async () => {
+  it('a row of another quantity and none without an order is not placed again (#193)', async () => {
     const change: PlanChange = (p) => {
       p.funded = true
       p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'BUY', 2), 'different')]
     }
     const html = await renderPlan(change)
     const shown = await text(change)
-    expect(html).toContain('data-testid="manual-guide"')
-    for (const said of ['토스 앱에서 그 주문을 먼저 봅니다', '지정가 $10.00', '(한국 시간) 전에 냅니다', '묶인 줄은 다시 내지 않습니다']) expect(shown).toContain(said)
-    for (const absent of ['이미 낸 주문이 있습니다', '“아직 안 냄”인', '이 계획의 종목, 방향, 수량, 지정가를 그대로']) expect(shown).not.toContain(absent)
+    expect(html).not.toContain('data-testid="manual-guide"')
+    for (const said of ['다시 내지 않습니다. 모자란 몫은 다음 점검의 새 계획이 다룹니다.', '묶인 줄은 다시 내지 않습니다']) expect(shown).toContain(said)
+    for (const absent of ['전에 냅니다', '“아직 안 냄”인', '이 계획의 종목, 방향, 수량, 지정가를 그대로', '주문 목록에 같은 종목']) expect(shown).not.toContain(absent)
     expect(repeated(sentences(html))).toEqual([])
   })
 
-  it('short of dollars with a sell of another quantity: the sells-first way stays, with what to check', async () => {
+  it('short of dollars with a sell of another quantity: the sells-first way is for a sell that has no order', async () => {
     const shown = await text((p) => {
-      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'SELL', 2), 'different'), leg(3, 'CCC', 'BUY', 3)]
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'different'), leg(2, 'BBB', 'SELL', 2), leg(3, 'CCC', 'BUY', 3)]
     })
-    for (const said of ['매도만 먼저', '토스 앱에서 그 주문을 먼저 봅니다']) expect(shown).toContain(said)
-    expect(shown).not.toContain('이미 낸 주문이 있습니다')
+    for (const said of ['매도만 먼저', '수량이 다른 주문이 이미 있으므로']) expect(shown).toContain(said)
   })
 
   it('a plan kept after a failed read has no skip button', async () => {

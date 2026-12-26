@@ -1,0 +1,41 @@
+// The phone home's screens when there is nothing to show yet: reading, not read, or the gateway out of reach. They have the
+// same title and cards as the home, and say which tabs work without a connection.
+
+import type { ReactNode } from 'react'
+import { GatewayError } from '../api/gateway'
+import { errorText } from '../api/gatewaySession'
+
+/** No answer at all, or the answer of a proxy with nothing behind it: the service on the Mac is not up. */
+export const outage = (error: unknown): boolean => error instanceof GatewayError && (error.code === 'network' || error.status === 502)
+
+export const OUTAGE_TITLE = '거래 점검이 멈췄습니다'
+export const OPEN_TABS_TEXT = '시장, 백테스트, 전망은 연결 없이도 볼 수 있습니다.'
+
+/** Why the read failed, with a way to try again. */
+export function ReadFailure({ error, onRetry, titled = true }: { error: unknown; onRetry?: () => void; titled?: boolean }) {
+  return (
+    <div className="phfail" role="alert" data-testid="gateway-error">
+      {titled ? <p className="phfail__title">{outage(error) ? OUTAGE_TITLE : '읽지 못했습니다'}</p> : null}
+      <p>
+        {outage(error)
+          ? 'Mac의 서비스가 응답하지 않습니다. 보통 1~2분 안에 저절로 다시 켜집니다. 계속 이러면 Mac이 켜져 있고 서비스 사용자가 로그인되어 있는지 보세요. 폰이 tailnet에 붙지 않아도 이렇게 보이니 Tailscale 연결도 확인하세요.'
+          : errorText(error)}
+      </p>
+      {onRetry ? (
+        <button type="button" className="pbtn pbtn--primary" onClick={onRetry} data-testid="retry">
+          다시 시도
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** A screen of the home that has no values: its title, then cards. */
+export function PlainScreen({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="phscreen">
+      <h1 className="phome__h1">{title}</h1>
+      {children}
+    </div>
+  )
+}

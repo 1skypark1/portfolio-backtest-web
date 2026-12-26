@@ -215,17 +215,18 @@ test.describe('a plan placed in part (#191)', () => {
   test('some rows matched or of another quantity: each kind of row has its sentence', async ({ page }) => {
     await open(page, withLegs(funded(), ['SELL', 'matched'], ['SELL', 'different'], ['BUY', 'none']))
     await expect(guide(page)).toContainText('“아직 안 냄”인 줄은')
-    await expect(guide(page)).toContainText('토스 앱에서 그 주문을 먼저 봅니다')
+    await expect(guide(page)).toContainText('수량이 다른 주문이 이미 있으므로 다시 내지 않습니다')
+    await expect(guide(page)).toContainText('내기 전에 토스 앱의 주문 목록에')
     await expect(guide(page)).toContainText('묶인 줄은 다시 내지 않습니다')
     await expect(guide(page)).not.toContainText('이 계획의 종목, 방향, 수량, 지정가를 그대로')
   })
 
-  test('a row whose order of another quantity was cancelled can still be placed: the price and the cutoff are there', async ({ page }) => {
+  test('only a row of another quantity is left: nothing says to place it (#193)', async ({ page }) => {
     await open(page, withLegs(funded(), ['SELL', 'different']))
-    await expect(guide(page)).toContainText('체결 없이 취소했거나 다른 계획의 주문이면 이 줄을 적힌 수량대로 냅니다')
-    await expect(guide(page)).toContainText('전에 냅니다')
+    await expect(notNow(page)).toHaveAttribute('data-why', 'placed')
+    await expect(notNow(page)).toContainText('다시 내지 않습니다')
     await expect(page.getByTestId('leg-row')).toContainText('지정가 $10.00')
-    await expect(screen(page)).not.toContainText('이미 낸 주문이 있습니다')
+    await expect(screen(page)).not.toContainText('전에 냅니다')
   })
 
   test('every sell done and the buys left short of dollars: no sells-first way, on the plan or on the home', async ({ page }) => {

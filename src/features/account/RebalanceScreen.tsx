@@ -9,7 +9,7 @@ import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, whichRows, type Placing } from './placing'
+import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, type Placing } from './placing'
 import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
@@ -289,6 +289,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
   return (
     <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
       <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+      {toPlace(plan) ? <p className="acct-value" data-testid="check-first">{CHECK_FIRST_TEXT}</p> : null}
       <ol className="acct-steps">
         {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
             short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the

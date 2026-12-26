@@ -11,7 +11,7 @@ import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
-import { placingOf, rowText, whichRows } from './placing'
+import { CHECK_FIRST_TEXT, placingOf, rowText, toPlace, whichRows } from './placing'
 import { TargetDialog } from './TargetDialog'
 import { Card, Columns, ErrorBox, Loaded, SlowRetry, errorText, useFocusKept } from './ui'
 import { useResource, type Resource } from './useResource'
@@ -44,9 +44,10 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
 function planDetail(plan: Plan, now: Date): string | null {
   const placing = placingOf(plan, { halted: false, doubt: false, held: false }, now)
   if (placing === 'passed') return '계획의 컷오프가 지났습니다. 지금 내지 마세요.'
-  if (whichRows(plan) === 'all') return null
+  const check = placing === 'may' && toPlace(plan) ? ` ${CHECK_FIRST_TEXT}` : ''
+  if (whichRows(plan) === 'all') return check ? `${STATE_TEXT[plan.funded ? 'plan' : 'short'].detail}${check}` : null
   const what = plan.funded ? '검토할 계획이 있습니다.' : '계획은 있지만 매수에 쓸 달러가 모자랍니다.'
-  return `${what} 리밸런스 탭에서 줄마다 확인하세요. ${rowText(plan)}`
+  return `${what} 리밸런스 탭에서 줄마다 확인하세요. ${rowText(plan)}${check}`
 }
 
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {

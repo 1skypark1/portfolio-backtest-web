@@ -8,11 +8,11 @@ export const cutoffPassed = (plan: Plan, now: Date): boolean => !(now.getTime() 
 
 /**
  * What a row's `match` leaves to do. A plan bound in part stays PROPOSED (§8.5 P13), so its state says nothing of a row.
- * `different` does not say that the row was placed: any order of that day, symbol and side with another quantity is
- * answered so, a cancelled one and one of an earlier plan too. Only the owner knows. An unknown word counts as placed.
+ * `different` says that the owner placed the row with another quantity, after the plan was made, and that the order is live
+ * or filled in part (§8.5 P11): it is not placed again, and what is short is the next plan's. An unknown word counts as
+ * placed. Only `none` is still to be placed.
  */
 const notPlaced = (leg: Leg): boolean => leg.match === 'none'
-const toCheck = (leg: Leg): boolean => leg.match === 'different'
 
 /** The rows that may be placed at all: the buys of a plan short of dollars never are. */
 const placeable = (plan: Plan): Leg[] => (plan.funded ? plan.legs : plan.legs.filter((leg) => leg.side === 'SELL'))
@@ -20,15 +20,17 @@ const placeable = (plan: Plan): Leg[] => (plan.funded ? plan.legs : plan.legs.fi
 /** Some row has an order: matched, or of another quantity. */
 export const partlyPlaced = (plan: Plan): boolean => !plan.legs.every(notPlaced)
 
+/** Some row that may be placed has no order yet: the screen then asks to look at the Toss app's order list first. */
+export const toPlace = (plan: Plan): boolean => placeable(plan).some(notPlaced)
+
 /**
- * The rows that words about placing are for: all of them, those `left` without an order, only ones to `check` (an order of
- * another quantity), or null when each has its order. A plan short of dollars with no sells keeps its words (`all`).
+ * The rows that words about placing are for: all of them, those `left` without an order, or null when each has its order.
+ * A plan short of dollars with no sells keeps its words (`all`).
  */
-export function whichRows(plan: Plan): 'all' | 'left' | 'check' | null {
+export function whichRows(plan: Plan): 'all' | 'left' | null {
   const legs = placeable(plan)
   if (legs.every(notPlaced)) return 'all'
-  if (legs.some(notPlaced)) return 'left'
-  return legs.some(toCheck) ? 'check' : null
+  return legs.some(notPlaced) ? 'left' : null
 }
 
 /**
@@ -65,7 +67,7 @@ const sentence = (kind: RowKind, funded: boolean): string => {
     case 'none':
       return `“${MATCH_LABEL.none}”인 ${funded ? '' : '매도 '}줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.`
     case 'different':
-      return `“${MATCH_LABEL.different}”인 줄은 토스 앱에서 그 주문을 먼저 봅니다. 이 계획의 주문이고 한 주라도 체결됐거나 아직 살아 있으면 다시 내지 않습니다. 체결 없이 취소했거나 다른 계획의 주문이면 이 줄을 적힌 수량대로 냅니다.`
+      return `“${MATCH_LABEL.different}”인 줄은 수량이 다른 주문이 이미 있으므로 다시 내지 않습니다. 모자란 몫은 다음 점검의 새 계획이 다룹니다.`
     case 'matched':
       return '묶인 줄은 다시 내지 않습니다.'
     case 'unknown':
@@ -76,6 +78,12 @@ const sentence = (kind: RowKind, funded: boolean): string => {
 /** The sentences for the kinds of row a plan has among those that may be placed; none while no row has an order (`all`). */
 export const rowSentences = (plan: Plan): { kind: RowKind; text: string }[] =>
   whichRows(plan) === 'all' ? [] : KINDS.filter((kind) => placeable(plan).some((leg) => kindOf(leg) === kind)).map((kind) => ({ kind, text: sentence(kind, plan.funded) }))
+
+/**
+ * Said once beside the words that say to place a row: an order made just before the plan came out can be late in the
+ * broker's list, so its row still reads as not placed (§8.5 P11).
+ */
+export const CHECK_FIRST_TEXT = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요.'
 
 /** What to place of a funded plan while no row has an order: the plan as it is. */
 export const WHOLE_PLAN_TEXT = '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'
