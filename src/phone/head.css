@@ -45,14 +45,11 @@
   visibility: hidden;
 }
 
-/* A halt or a cancel the gateway took but could not be read back, said over the tab it was asked from. */
+/* A halt or a cancel the gateway took but could not be read back, on the tab it was asked from: a row of its own, under
+   the head and the warning line, so that it covers neither. */
 .phead__notice {
-  position: absolute;
-  z-index: 6;
-  top: calc(var(--safe-t) + 56px);
-  left: calc(var(--gutter) + var(--safe-l));
-  right: calc(var(--gutter) + var(--safe-r));
-  margin: 0;
+  grid-area: note;
+  margin: 0 calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
 }
 
 /* The log's warning line is in the head's place: it leaves the menu button its corner. */

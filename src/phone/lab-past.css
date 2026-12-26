@@ -236,7 +236,7 @@
 
 /* ------------------------------------------------------------------ the weights panel */
 
-/* Nothing floats over the weights: the tab bar and the past/future row stand aside until 닫기 or Escape. */
+/* Nothing floats over the weights: the tab bar, the head and the menu button stand aside until 닫기 or Escape. */
 .app[data-phone='true']:has(.view__pane:not([hidden]) .plab[data-editing='true']) :is(.nav, .phead, .phmenu__open) {
   display: none;
 }
