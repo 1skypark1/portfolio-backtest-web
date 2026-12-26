@@ -49,7 +49,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 
 ### 발견의 기록
 
-지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #95, #96, #104, #121을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
+지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #95, #96, #104, #121, #123을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
 
 | 발견 | 옛 동작을 잡는 것 |
 |---|---|
@@ -59,6 +59,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 | #104 기다리던 점검이 본 체결, 목록에서 빠진 주문의 체결 | `Broken` 변형 둘(`waiting-check-forgets-fill`, `unlisted-fill-not-compared`)과 시험(`unlisted_fill.rs`). 기다리는 동안의 조회 창과 기다림의 시작 시각은 시험만(`unlisted_fill.rs`, `slow_check.rs`) |
 | F3 #76, F8 #90, F10 #92 보유를 기다리지 않는 체결 | 시험만(`late_fill.rs`, `fill_ahead.rs`). 모델은 이 기다림을 보지 않는다(5절) |
 | #121 재시작 뒤 늦게 나온 주문을 지금의 체결로 비교한 것 | 시험만(`late_order_restart.rs`). 모델은 장부가 남기는 첫 체결(`firstFill`)로 맞췄지만, 옛 동작을 변형으로 돌려도 규칙이 깨지지 않는다. 보유가 따라오지 않은 늘어난 체결은 보유 변화가 아니어서 5절의 범위 밖이다 |
+| #123 처음 체결을 장부가 모르는 늦은 주문(기록 실패, 꺼져 있던 게이트웨이)의 지금 체결을 기준선의 것으로 본 것 | 시험만(`late_order_missed.rs`, `judgment.rs`의 `r5_a_late_fill_is_in_the_baseline_only_when_the_broker_dates_it_before`). 모델에는 시각이 없어 처음 볼 때 기준선의 몫이 0인 것과 처음 체결인 것을 둘 다 허용한다. 옛 동작은 그 안에 들어 있고, 앞선 목록은 5절의 범위 밖이라 규칙이 깨지지 않는다 |
 | #94 첫 대사가 본 체결, 앞의 체결이 기다리는 동안 나온 새 체결 | 시험만(`first_fill.rs`). 모델은 첫 대사 뒤에서 시작하고 이 기다림을 보지 않는다(5절) |
 | F5 #86 체결이 기준선에 없는 주문의 조회 창 | 시험만(`query_window.rs`의 재시작 시험과 `judgment.rs`의 `r4_…`). 창이 그 주문을 놓쳐도 #104 뒤로는 R5가 마지막 목록 값으로 비교하므로 규칙이 깨지지 않는다. 변형 `window-forgets-waiting-fill`은 그래서 뺐다(2026-12-18) |
 | F6 #88 주문 ack의 조회 창 | 시험만(`ack_window.rs`). ack가 주문을 놓쳐도 #89 뒤로는 세 규칙이 깨지지 않는다. `ABSENT`라는 기록이 틀릴 뿐이다 |
@@ -72,7 +73,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 `sync`는 모델이 코드를 맞게 말한다고 마지막으로 확인한 커밋이다. `check.mjs`가 이 블록을 읽어 그 커밋과 지금 작업 트리를 파일마다 비교한다(시험 모듈, 한 줄을 다 쓰는 주석, 줄바꿈은 무시). 콜론 뒤는 모델이 말하는 함수다.
 
 ```coverage
-sync b10974469fcd6280152f80a4b0da4d7d5560afbc
+sync d2fbbfcfda625c0eb2544ca78875344d8afa7f45
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
@@ -104,6 +105,6 @@ crates/pbl-account/src/plan.rs: gate make_plan
 
 **기준선의 짝(R5, #95):** `BaselineIsOneReconcile`은 기준선의 체결이 그 보유를 읽은 `RECONCILE`까지 목록이 마지막으로 보여 준 값인지 본다. ack가 기준선의 체결만 옮기면 깨진다. 상쇄나 따라오지 않는 보유가 실제로 보고되는지는 모델이 보지 않고 `tests/ack_keeps_change.rs`가 본다. 이 규칙은 다른 변형의 원래 깨짐을 가리지 않도록 그 변형들에서는 빼고 돌린다.
 
-**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`, `tests/fill_ahead.rs`, `tests/fill_taken_back.rs`, `tests/first_fill.rs`, `tests/unlisted_fill.rs`, `tests/query_window.rs`, `tests/judgment.rs`의 `r7_…`·`r5_…`가 본다), 조회 창의 날짜 계산(모델에는 날짜가 없다. `tests/query_window.rs`, `tests/ack_window.rs`, `tests/matched_window.rs`와 `tests/judgment.rs`의 `r4_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`와 `tests/second_change.rs`가 본다), 체결이 기다리는 주문을 조회 창에 두는 것(모델은 코드보다 넓게, 창 밖에 있을 수 있다고 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
+**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`, `tests/late_order_missed.rs`, `tests/fill_ahead.rs`, `tests/fill_taken_back.rs`, `tests/first_fill.rs`, `tests/unlisted_fill.rs`, `tests/query_window.rs`, `tests/judgment.rs`의 `r7_…`·`r5_…`가 본다), 조회 창의 날짜 계산(모델에는 날짜가 없다. `tests/query_window.rs`, `tests/ack_window.rs`, `tests/matched_window.rs`와 `tests/judgment.rs`의 `r4_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`와 `tests/second_change.rs`가 본다), 체결이 기다리는 주문을 조회 창에 두는 것(모델은 코드보다 넓게, 창 밖에 있을 수 있다고 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
 
 이 검사의 통과는 이 모델의 통과이지 게이트웨이 전체의 통과가 아니다. `npm run check`를 대신하지 않고 그 안에서 돌지도 않는다.

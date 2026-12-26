@@ -118,13 +118,32 @@ async fn a_fill_that_the_baseline_holdings_already_had_is_planned_after_one_wait
     assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
 }
 
-/// The holdings get the share during the wait. Its quantity equals the fill, but so would a transfer's: the change is not
+/// The fill came after the baseline, as the broker's time says (#123): it is like the fill of a newer order, and the share that arrives is
+/// explained by it.
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_get_the_share_of_a_fill_after_the_baseline_are_explained() {
+    let (h, id) = order_before_the_baseline().await;
+    baseline(&h).await;
+    fill_on_the_lists_only(&h, &id);
+    h.advance(NEXT_CHECK);
+    let r = h.check(CheckKind::Regular).await;
+    assert_waits(&h, &r, 1);
+
+    holdings_catch_up(&h);
+    h.advance(1_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
+    assert!(!r.proposed.is_empty(), "{r:?}");
+    assert!(!position_unexplained(&h));
+}
+
+/// The fill is from before the baseline, whose holdings lacked it. They get the share during the wait. Its quantity equals the fill, but so would a transfer's: the change is not
 /// explained by itself. It waits as any change does, then it is the owner's to accept.
 #[tokio::test(flavor = "multi_thread")]
 async fn holdings_that_catch_up_during_the_wait_are_an_unexplained_change() {
     let (h, id) = order_before_the_baseline().await;
-    baseline(&h).await;
     fill_on_the_lists_only(&h, &id);
+    baseline(&h).await;
     h.advance(NEXT_CHECK);
     let r = h.check(CheckKind::Regular).await;
     assert_waits(&h, &r, 1);
@@ -148,13 +167,13 @@ async fn holdings_that_catch_up_during_the_wait_are_an_unexplained_change() {
     assert!(!r.proposed.is_empty(), "{r:?}");
 }
 
-/// The limit of R7 (assumption A9): holdings that need longer than `listGraceSec` and the next check are planned over. When
+/// The limit of R7 (assumption A9), for a fill from before the baseline: holdings that need longer than `listGraceSec` and the next check are planned over. When
 /// they do catch up, the change is unexplained, so it cannot pass unseen.
 #[tokio::test(flavor = "multi_thread")]
 async fn holdings_that_do_not_catch_up_within_the_wait_are_taken_as_they_are() {
     let (h, id) = order_before_the_baseline().await;
-    baseline(&h).await;
     fill_on_the_lists_only(&h, &id);
+    baseline(&h).await;
     h.advance(NEXT_CHECK);
     let r = h.check(CheckKind::Regular).await;
     assert_waits(&h, &r, 1);
@@ -176,8 +195,8 @@ async fn holdings_that_do_not_catch_up_within_the_wait_are_taken_as_they_are() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_during_the_wait_starts_it_over() {
     let (h, id) = order_before_the_baseline().await;
-    baseline(&h).await;
     fill_on_the_lists_only(&h, &id);
+    baseline(&h).await;
     h.advance(NEXT_CHECK);
     let r = h.check(CheckKind::Regular).await;
     assert_waits(&h, &r, 1);

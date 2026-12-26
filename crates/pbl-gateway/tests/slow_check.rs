@@ -266,8 +266,10 @@ async fn the_wait_for_a_fill_starts_when_the_lists_have_arrived() {
 async fn the_wait_for_a_late_fill_starts_when_the_lists_have_arrived() {
     let h = reconciled().await;
     let id = only_the_lists_show(&h, "BUY");
-    h.ctl
-        .edit_order(&id, |o| o.ordered_at_ms -= 2 * HALF_AN_HOUR);
+    h.ctl.edit_order(&id, |o| {
+        o.ordered_at_ms -= 2 * HALF_AN_HOUR;
+        o.filled_at_ms = Some(o.ordered_at_ms); // the baseline holdings had it
+    });
     let observed = h.clock_ms();
     slow_read(&h, LATER_READS[1], |_| {});
     assert!(h.check(CheckKind::Regular).await.reconcile_deferred);

@@ -352,8 +352,8 @@ pub struct ReconcileJudgmentInput<'a> {
     pub now: Millis,
     /// The position changes that the lists do not explain, per symbol (R7). Kept in memory by the caller.
     pub unexplained_waits: &'a BTreeMap<String, ChangeWait>,
-    /// The late orders seen so far: the orders that the baseline did not see although they are older, with the fill each first
-    /// showed. That fill counts as part of the baseline holdings; any more came after the baseline (R5). Kept in memory by the caller.
+    /// The late orders seen so far: the orders that the baseline did not see although they are older, each with the fill that counts
+    /// as part of the baseline holdings ([`track_late_orders`]); any more came after the baseline (R5). Kept in memory by the caller.
     pub late_orders: &'a BTreeMap<String, u64>,
     /// The listed fills that the holdings may lack (R7). Kept in memory by the caller.
     pub fill_waits: &'a FillWaits,
@@ -469,7 +469,7 @@ pub fn closes_to_ask(
 
 /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
 fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
-    info.filled_day.or_else(|| {
+    info.filled_day().or_else(|| {
         let d = crate::nytime::ny_date(b.ordered_at);
         (d == crate::nytime::ny_date(now)).then_some(d)
     })
@@ -553,11 +553,19 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         .iter()
         .map(|h| (h.symbol.clone(), h.qty))
         .collect();
-    track_late_orders(view, shown, cfg, now, &mut j.late_orders, &mut j.fill_waits);
+    track_late_orders(
+        view,
+        shown,
+        &lists.fills,
+        cfg,
+        now,
+        &mut j.late_orders,
+        &mut j.fill_waits,
+    );
     let baseline = view.baseline().map(|b| {
         let mut b = b.clone();
-        for (id, first_shown) in &j.late_orders {
-            b.order_fills.entry(id.clone()).or_insert(*first_shown);
+        for (id, in_holdings) in &j.late_orders {
+            b.order_fills.entry(id.clone()).or_insert(*in_holdings);
         }
         b
     });
@@ -1063,9 +1071,14 @@ fn unlisted_orders(view: &dyn LedgerState, orders: &[BrokerOrder]) -> Vec<Broker
 
 /// Notes each late order as it is first seen and forgets those that are late no more. A late order that first shows with a fill
 /// starts a wait (R7): one observation cannot tell whether the baseline holdings had that share.
+///
+/// After the wait that fill counts as the baseline's only when the broker says that the order's last fill is from before the baseline.
+/// Otherwise all of it counts as newer, and holdings that lack it are reported: the order may have shown less when nobody could record
+/// it, because the write failed or the gateway was off (#123).
 fn track_late_orders(
     view: &dyn LedgerState,
     shown: LastShown<'_>,
+    fills: &BTreeMap<String, FillInfo>,
     cfg: &Config,
     now: Millis,
     late: &mut BTreeMap<String, u64>,
@@ -1075,8 +1088,14 @@ fn track_late_orders(
         .baseline()
         .map(|b| missed_orders(b, shown.orders()))
         .unwrap_or_default();
+    let baseline_at = view.baseline().map(|b| b.at);
+    // the broker's time can be cut to the second that the fill was in
+    let before_the_baseline = |id: &str| {
+        let filled_at = fills.get(id).and_then(|i| i.filled_at);
+        filled_at.is_some_and(|f| baseline_at.is_some_and(|b| f.0 + 999 <= b.0))
+    };
     for (id, &filled) in &missed {
-        let first_shown = late.entry(id.clone()).or_insert_with(|| {
+        let in_holdings = late.entry(id.clone()).or_insert_with(|| {
             // After a restart the ledger still knows the fill that the order first showed, and not only the one that it has now: a
             // fill that came later must not count as the baseline's (#121). A check that saw the lists take some of it back wrote a
             // RECONCILE (O9), so the order is late no more.
@@ -1084,10 +1103,16 @@ fn track_late_orders(
             if filled_qty > 0 {
                 wait_for_fill(waits, id, filled_qty, shown.at);
             }
-            filled_qty
+            // When the order filled on since the ledger first recorded it, the broker's time is that of the later fill and says nothing
+            // about the first one, which then counts as newer too.
+            if before_the_baseline(id) {
+                filled_qty
+            } else {
+                0
+            }
         });
         // A fill that the lists take back (O9) was never on the baseline's lists: it explains no change of the holdings.
-        *first_shown = (*first_shown).min(filled);
+        *in_holdings = (*in_holdings).min(filled);
     }
     // An order that drops off the lists during its wait is the same one when it comes back, and an order whose wait is over is kept
     // while it is late, or it would wait again at every check.
@@ -1167,7 +1192,7 @@ fn note_first_fills(
             .iter()
             .find(|l| l.order_id == b.order_id)
             .map(|l| l.listed_fill);
-        let filled_day = fills.get(&b.order_id).and_then(|i| i.filled_day);
+        let filled_day = fills.get(&b.order_id).and_then(FillInfo::filled_day);
         let may_lag = b.filled_qty > 0
             && (targets.contains(&b.order_id) || filled_day.is_none_or(|d| d >= creation_date));
         note_listed_fill(
