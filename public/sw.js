@@ -1,5 +1,5 @@
 // Service worker of the account screens (docs/CONTRACT.md §8.13). It does two things: show a notification when a push
-// arrives, and open the right screen when it is tapped. It has no fetch handler, so it never serves, caches or keeps
+// arrives, and open the right screen when it is tapped (an open window is also told of the tap). It has no fetch handler, so it never serves, caches or keeps
 // anything the gateway sends: account data is never stored by the worker.
 //
 // The notification text comes from this file, by the kind `k` of the push, never from the payload's `t` or `u`. A push
@@ -45,6 +45,8 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => w.url.startsWith(self.registration.scope))
       if (!open) return self.clients.openWindow(target)
+      // The app reads the account again on this word: moving to the address it is already on may change nothing.
+      open.postMessage({ pbl: 'notification' })
       // A window this worker does not control refuses navigate(); then a new window is opened on the screen instead.
       return open
         .focus()

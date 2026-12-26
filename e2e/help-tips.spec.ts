@@ -61,7 +61,8 @@ const WIDTHS = [
 ]
 
 for (const { name, width, height } of WIDTHS) {
-  test.describe(`home, ${name}`, () => {
+  // A phone draws its own home in place of the home and rebalance screens (e2e/phone-home.spec.ts, phone-menu.spec.ts).
+  if (width >= 768) test.describe(`home, ${name}`, () => {
     test.use({ viewport: { width, height } })
 
     test('keeps the facts and the warnings on the screen and opens the explanations from "?"', async ({ page }) => {
@@ -130,7 +131,7 @@ for (const { name, width, height } of WIDTHS) {
     })
   })
 
-  test.describe(`rebalance, ${name}`, () => {
+  if (width >= 768) test.describe(`rebalance, ${name}`, () => {
     test.use({ viewport: { width, height } })
 
     test('a funded plan opens the weights, the steps after placing, the cutoff and the skipping notes from "?"', async ({ page }) => {
@@ -241,7 +242,8 @@ test.describe('the shared "?" on the account screens', () => {
   test('the mark is 16px and takes the press in a 44px area on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 402, height: 874 })
     await start(page, freshGateway())
-    await openTab(page, 'rebalance')
+    await openTab(page, 'home')
+    await page.getByTestId('plan-open').click()
     const tip = page.getByRole('button', { name: '변경 후 비중 설명', exact: true })
     await tip.scrollIntoViewIfNeeded()
     const box = (await tip.boundingBox())!

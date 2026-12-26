@@ -368,8 +368,9 @@ test.describe('wide desktop', () => {
     })
   }
 
-  test('rebalance keeps its one-column order below 1440, on the phone and the iPad', async ({ page }) => {
-    for (const width of [390, 820, 1439]) {
+  // A phone has its own home instead of this screen (e2e/phone-home.spec.ts).
+  test('rebalance keeps its one-column order below 1440, on the iPad', async ({ page }) => {
+    for (const width of [820, 1439]) {
       await useGateway(page, freshGateway())
       await page.route('**/api/v1/plans/current', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 1000))

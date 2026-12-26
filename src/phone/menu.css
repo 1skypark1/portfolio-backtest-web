@@ -1,1 +1,107 @@
 /* The phone's my menu screen (#159). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+
+@container app (max-width: 767px) {
+  .phhead {
+    position: relative;
+    height: 0;
+    z-index: 1;
+  }
+
+  /* Without a session, and on the log, the row takes its own height so nothing is drawn under the buttons. */
+  .phhead[data-signed='false'],
+  .phhead[data-log='true'] {
+    height: 44px;
+    margin-bottom: var(--space-2);
+  }
+
+  .phmenu__open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--control);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+
+  .phhead__back {
+    min-height: 44px;
+    min-width: 64px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* The menu button sits over the top right corner when the row above has no height of its own. */
+  .phhead__notice {
+    margin: 0 0 var(--space-2);
+    padding-right: 52px;
+  }
+
+  .phmenu__card {
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: 14px;
+    background: var(--well);
+  }
+
+  .phmenu__card p {
+    margin: 0;
+  }
+
+  .sheet-dialog .plist {
+    background: var(--well);
+  }
+
+  .sheet-dialog .acct-btn {
+    min-height: 44px;
+  }
+
+  .phmenu__halted-title {
+    font-weight: 700;
+  }
+
+  .phmenu__target {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  /* The sheet already carries the title; the form's own card frame and heading would repeat it. */
+  .phmenu-contribution .acct-card {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .phmenu-contribution .acct-card__title {
+    display: none;
+  }
+
+  /* What is left of that heading is its "?", which goes to the sheet title's line. */
+  .phmenu-contribution .settings__in {
+    position: relative;
+  }
+
+  .phmenu-contribution .acct-card {
+    box-shadow: none;
+  }
+
+  .phmenu-contribution .acct-card__head {
+    position: absolute;
+    top: 49px;
+    right: var(--space-5);
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+}

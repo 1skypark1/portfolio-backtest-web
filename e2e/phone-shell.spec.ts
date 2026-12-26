@@ -18,7 +18,12 @@ async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
 
 const phoneTabs = (page: Page) => page.locator('.nav__list button')
 const hash = (page: Page) => page.evaluate(() => window.location.hash)
-const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName)
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-testid]:not(dialog):not([data-testid="app"])')?.getAttribute('data-testid') ?? document.activeElement?.tagName)
+/** A row of 내 메뉴: the menu is opened first when it is not. */
+const menuRow = async (page: Page, id: string) => {
+  if (!(await page.getByTestId('phone-menu').isVisible())) await page.getByTestId('phone-menu-open').click()
+  return page.getByTestId(id).getByRole('button')
+}
 
 test('has three tabs, starts at home and keeps the lab current on the future', async ({ page }) => {
   await open(page, freshGateway())
@@ -42,7 +47,7 @@ test('opens on the login screen without a session, while the market and the lab 
   await open(page, gw)
   await expect(page.getByTestId('login')).toBeVisible()
   await page.getByTestId('tab-market').click()
-  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
   await expect(page.getByTestId('phone-warning')).toHaveCount(0)
   await page.getByTestId('tab-lab').click()
   await expect(page.getByTestId('display')).toBeVisible()
@@ -52,16 +57,15 @@ test('a rebalance notification shows the orders, and the log address still opens
   await open(page, freshGateway(), '#/rebalance')
   await expect(page.getByTestId('leg-row').first()).toBeVisible()
   await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page')
-  await page.getByTestId('phone-menu-log').click()
+  await (await menuRow(page, 'phone-menu-log')).click()
   await expect(page.getByTestId('log')).toBeVisible()
-  expect(await focused(page)).toBe('phone-menu-log')
+  await expect.poll(() => focused(page)).toBe('log-back')
   await page.goto('/#/log')
   await page.reload()
   await expect(page.getByTestId('log')).toBeVisible()
-  await page.getByTestId('phone-menu-home').click()
-  await page.getByRole('button', { name: '기록 보기' }).click()
-  await expect(page.getByTestId('log')).toBeVisible()
-  await expect.poll(() => focused(page)).toBe('phone-menu-log')
+  await page.getByTestId('log-back').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
 })
 
 test('says a halt and a short on every tab but home, and the line leads home', async ({ page }) => {
@@ -91,7 +95,7 @@ test('takes no room when nothing is wrong', async ({ page }) => {
   const gw = freshGateway()
   gw.plan.plan.funded = true
   await open(page, gw, '#/market')
-  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
   await expect.poll(() => gw.calls.filter((c) => c.path === '/api/v1/account').length).toBeGreaterThan(0)
   await expect(page.getByTestId('phone-warning')).toHaveCount(0)
   expect(await page.locator('.view').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(0)
@@ -110,7 +114,7 @@ test('the settings are a sheet that closes four ways and gives the focus back', 
   await open(page, freshGateway())
   const sheet = page.getByTestId('settings')
   const openIt = async () => {
-    await page.getByTestId('phone-menu-settings').click()
+    await (await menuRow(page, 'phone-menu-settings')).click()
     await expect(sheet).toBeVisible()
     // Wait out the slide up.
     await expect.poll(() => sheet.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
@@ -118,6 +122,7 @@ test('the settings are a sheet that closes four ways and gives the focus back', 
   const closed = async () => {
     await expect(sheet).toBeHidden()
     expect(await focused(page)).toBe('phone-menu-settings')
+    await expect(page.getByTestId('phone-menu'), 'the menu under it stays').toBeVisible()
   }
   await openIt()
   const box = (await sheet.boundingBox())!
@@ -139,7 +144,8 @@ test('the settings are a sheet that closes four ways and gives the focus back', 
 
 test('the target dialog and the "?" sheet close by a pull as well', async ({ page }) => {
   await open(page, freshGateway())
-  await expect(page.getByTestId('logout'), 'signing out stays reachable on the phone').toBeAttached()
+  await expect((await menuRow(page, 'phone-menu-logout')), 'signing out stays reachable on the phone').toBeVisible()
+  await (await menuRow(page, 'phone-menu-target')).click()
   await page.getByTestId('target-open').focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByTestId('target-dialog')
@@ -153,7 +159,9 @@ test('the target dialog and the "?" sheet close by a pull as well', async ({ pag
   await expect(dialog).toBeHidden()
   expect(await focused(page)).toBe('target-open')
 
-  await page.goto('/#/rebalance')
+  await page.goto('/#/log')
+  await page.reload()
+  await (await menuRow(page, 'phone-menu-contribution')).click()
   const mark = page.getByRole('button', { name: '추가 자금 계산 설명' })
   await mark.click()
   await expect(page.locator('.tip__pop')).toBeVisible()
@@ -165,7 +173,7 @@ test('the target dialog and the "?" sheet close by a pull as well', async ({ pag
 test('a sheet does not slide when motion is reduced', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await open(page, freshGateway())
-  await page.getByTestId('phone-menu-settings').click()
+  await (await menuRow(page, 'phone-menu-settings')).click()
   expect(await page.getByTestId('settings').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
 })
 
@@ -193,7 +201,7 @@ for (const width of [320, 390, 402]) {
     for (const at of ['home', 'rebalance', 'log', 'market', 'lab', 'forecast']) {
       await page.goto(`/#/${at}`)
       await expect(page.getByTestId(`tab-${at === 'market' ? 'market' : at === 'lab' || at === 'forecast' ? 'lab' : 'home'}`)).toHaveAttribute('aria-current', 'page')
-      if (at !== 'home') await expect(page.getByTestId('phone-warning')).toBeVisible()
+      if (at !== 'home' && at !== 'rebalance') await expect(page.getByTestId('phone-warning')).toBeVisible()
       expect(await overflowOffenders(page), at).toEqual([])
       const small = await page.locator('.nav__list button, .psub__btn, .pwarn').evaluateAll((els) =>
         els.filter((el) => el.getBoundingClientRect().height < 44 || el.getBoundingClientRect().width < 44).map((el) => el.textContent),

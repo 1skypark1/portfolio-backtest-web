@@ -2,8 +2,8 @@
 // the phase that decides which screen shows. The rules live in api/gatewaySession.ts; this file only wires them to React.
 // The cookie itself is HttpOnly and never visible here; the only test of a session is asking.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { httpGateway, type Gateway, type Status } from '../../api/gateway'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { httpGateway, type Gateway, type GatewayError, type Status } from '../../api/gateway'
 import { createGatewaySession, type GatewaySession, type Phase } from '../../api/gatewaySession'
 
 export type { Phase }
@@ -14,6 +14,10 @@ export interface SessionValue {
   gateway: Gateway
   /** Reads the status again (after an action that changes it). */
   reload(): Promise<void>
+  /** Reads it again keeping the session on a failed read (`unread` then says so): for reads nothing was pressed for. */
+  refresh(): Promise<void>
+  /** Why `status` is not from the last read, or null when it is. */
+  unread: GatewayError | null
   /** A read came back 401: the session is over. */
   expire(): void
   signOut(): Promise<void>
@@ -27,8 +31,11 @@ export function useSession(): SessionValue {
   return value
 }
 
-/** Reads the status when it mounts and whenever `refreshOn` changes, so a screen opens on the current state. */
-export function useAccountSession(refreshOn: string, adapter: Gateway = httpGateway): { phase: Phase; check(): void; value: SessionValue | null } {
+/**
+ * Reads the status when it mounts and whenever `refreshOn` changes, so a screen opens on the current state. With `keep`,
+ * a failed read on a change keeps the open session (the phone's home; the other screens show the error).
+ */
+export function useAccountSession(refreshOn: string, adapter: Gateway = httpGateway, keep = false): { phase: Phase; check(): void; value: SessionValue | null } {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
   const [session, setSession] = useState<GatewaySession | null>(null)
 
@@ -38,14 +45,24 @@ export function useAccountSession(refreshOn: string, adapter: Gateway = httpGate
     return () => created.dispose()
   }, [adapter])
 
+  const keepRef = useRef(keep)
+  keepRef.current = keep
   useEffect(() => {
-    if (session) void session.load()
+    if (session) void session.load({ keep: keepRef.current })
   }, [session, refreshOn])
 
   const value = useMemo<SessionValue | null>(
     () =>
       phase.kind === 'authed' && session
-        ? { status: phase.status, gateway: session.gateway, reload: session.load, expire: session.expire, signOut: session.signOut }
+        ? {
+            status: phase.status,
+            unread: phase.unread ?? null,
+            gateway: session.gateway,
+            reload: () => session.load(),
+            refresh: () => session.load({ keep: true }),
+            expire: session.expire,
+            signOut: session.signOut,
+          }
         : null,
     [phase, session],
   )

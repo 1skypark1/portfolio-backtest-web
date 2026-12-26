@@ -30,7 +30,7 @@ export function MarketSummary({ rows, period, onPeriod }: { rows: readonly Marke
   )
 }
 
-function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeriod(period: MarketPeriod): void }) {
+export function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeriod(period: MarketPeriod): void }) {
   const group = useRef<HTMLDivElement>(null)
   // A radio group: one stop for Tab, the arrow keys move the choice.
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -54,7 +54,7 @@ function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeriod(peri
 }
 
 /** The fact stays on the screen ("기준일 2026-11-10 · 다른 날짜 9개"); the date-by-date count and what it means are behind the "?". */
-function AsOfLine({ mix }: { mix: AsOfMix }) {
+export function AsOfLine({ mix }: { mix: AsOfMix }) {
   if (mix.latest === null) return null
   return (
     <p className="sum__asof" data-testid="market-summary-asof">
@@ -76,8 +76,8 @@ function AsOfLine({ mix }: { mix: AsOfMix }) {
   )
 }
 
-const PRICE_HELP = ['분배금을 더하지 않은 종가의 변화(가격 기준)입니다. 배당이 큰 자산(SCHD 등)은 총수익보다 낮게 보입니다.']
-const RATE_HELP = ['금리 자산(미국 국채 금리, 금리차)은 수익률이 아니라 금리 수준의 변화를 bp(0.01%p)로 봅니다.', '금리가 오르내리는 것은 좋고 나쁨이 아니어서 빨강·파랑 대신 회색으로 그립니다.']
+export const PRICE_HELP = ['분배금을 더하지 않은 종가의 변화(가격 기준)입니다. 배당이 큰 자산(SCHD 등)은 총수익보다 낮게 보입니다.']
+export const RATE_HELP = ['금리 자산(미국 국채 금리, 금리차)은 수익률이 아니라 금리 수준의 변화를 bp(0.01%p)로 봅니다.', '금리가 오르내리는 것은 좋고 나쁨이 아니어서 빨강·파랑 대신 회색으로 그립니다.']
 
 function Block({ block, mix, period }: { block: SummaryBlock; mix: AsOfMix; period: MarketPeriod }) {
   const rate = block.kind === 'rate'

@@ -269,7 +269,7 @@ describe('The halt note names the plan by what is on the screen, never by where 
     const gateway = createMemoryGateway(examples)
     await gateway.postHalt()
     const status = await gateway.getStatus()
-    const value: SessionValue = { status, gateway, reload: async () => {}, expire: () => {}, signOut: async () => {} }
+    const value: SessionValue = { status, gateway, reload: async () => {}, refresh: async () => {}, unread: null, expire: () => {}, signOut: async () => {} }
     // A server render has not read the plan yet: no plan is drawn, so the note does not name one, and the one sentence about resuming is there.
     const html = renderToString(
       <SessionContext.Provider value={value}>

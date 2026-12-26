@@ -21,14 +21,13 @@ export const test = base.extend({
 
 /**
  * Opens a screen by the app's own buttons at any width. From 768 every screen has its tab; a phone has three tabs, and
- * reaches the rebalance and log screens through the account screens' links and the forecast through the lab's switch.
+ * reaches the forecast through the lab's switch. A phone's rebalance screen is the home itself, which the notification's
+ * address opens, and its log is opened by its address too: the menu row needs a session (e2e/phone-menu.spec.ts).
  */
 export async function goTab(page: import('@playwright/test').Page, id: 'home' | 'market' | 'rebalance' | 'lab' | 'forecast' | 'log'): Promise<void> {
   const phone = (page.viewportSize()?.width ?? 1280) < 768
-  if (phone && (id === 'rebalance' || id === 'log')) {
-    await page.getByTestId('tab-home').click()
-    await page.getByTestId(`phone-menu-${id}`).click()
-  } else if (phone && id === 'forecast') {
+  if (phone && (id === 'rebalance' || id === 'log')) await page.evaluate((hash) => void (window.location.hash = hash), `#/${id}`)
+  else if (phone && id === 'forecast') {
     await page.getByTestId('tab-lab').click()
     await page.getByTestId('lab-switch-forecast').click()
   } else await page.getByTestId(`tab-${id}`).click()

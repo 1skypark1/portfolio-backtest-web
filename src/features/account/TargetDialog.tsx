@@ -34,13 +34,15 @@ interface Props {
   onClose(): void
   /** The change was accepted: the screen reads the status and the target again. */
   onProposed(): void
+  /** Where a waiting change can be cancelled, as the "?" names it. */
+  cancelPlace?: string
 }
 
 /**
  * The window reads the target again each time it opens and starts from what it read, so a screen left open for days
  * never fills it from a target that has since been replaced. What it read stays fixed while the window is open.
  */
-export function TargetDialog({ open, onClose, onProposed }: Props) {
+export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }: Props) {
   const { gateway } = useSession()
   const ref = useRef<HTMLDialogElement | null>(null)
   const drag = useSheetDrag(onClose)
@@ -128,7 +130,17 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
       data-sheet=""
       aria-labelledby="target-title"
       data-testid="target-dialog"
-      onClose={onClose}
+      onCancel={(event) => {
+        // Escape closes through the state like every other way out; left to the browser, the state would still say open
+        // until the late close event, and opening again in between would do nothing.
+        if (event.target !== ref.current) return
+        event.preventDefault()
+        onClose()
+      }}
+      onClose={() => {
+        // The event comes in a later task: a dialog that is open again by then must not be closed by its last closing.
+        if (!ref.current?.open) onClose()
+      }}
       onClick={(event) => {
         if (event.target === ref.current) onClose()
       }}
@@ -145,7 +157,7 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
           <h2 className="settings__title" id="target-title">
             목표 변경
           </h2>
-          <HelpTip title="목표 변경" paragraphs={['제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.']} />
+          <HelpTip title="목표 변경" paragraphs={[`제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 ${cancelPlace}에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.`]} />
         </div>
         {read === null && readFailed === null ? (
           <p className="acct-muted" role="status" data-testid="target-reading">

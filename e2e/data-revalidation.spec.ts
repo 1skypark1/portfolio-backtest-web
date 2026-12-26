@@ -86,7 +86,9 @@ for (const width of [402, 768, 1024, 1440]) {
       } finally {
         releaseInitial()
       }
-      await expect(page.getByTestId('market-row-SP500')).toContainText('6,123.45')
+      // A phone's list has no prices or per-row dates: the newer close moves the 기준일 it names.
+      if (width < 768) await expect(page.getByTestId('market-summary-asof')).toContainText('2025-03-10')
+      else await expect(page.getByTestId('market-row-SP500')).toContainText('6,123.45')
       await page.getByTestId('tab-lab').click()
       await expect(finalValue(page)).toBeVisible()
       await expect(notice(page)).toHaveCount(1)
@@ -166,16 +168,20 @@ for (const width of [402, 768, 1024, 1440]) {
         reads++
         return offline ? route.abort('internetdisconnected') : route.fulfill({ json: file })
       })
+      // A phone's list shows the change, not the price, and its open sheet covers the rest of the screen.
+      const phone = width < 768
       const row = page.getByTestId('market-row-SP500')
+      const shows = (price: string, ytd: string) => (phone ? expect(page.getByTestId('phone-market-change-SP500')).toHaveText(ytd) : expect(row).toContainText(price))
       await page.goto('/#/market')
-      await expect(row).toContainText('5,778.15')
-      await expect(row).toContainText(FRIDAY_CLOSE)
+      await page.getByTestId('market-period-YTD').click()
+      await shows('5,778.15', '−1.76%')
+      await expect(phone ? page.getByTestId('market-summary-asof') : row).toContainText(FRIDAY_CLOSE)
       await expect(warning(page)).toHaveCount(0)
 
-      await page.getByTestId('market-period-YTD').click()
-      await page.getByTestId('market-open-KOSPI').click()
+      await (phone ? page.getByTestId('phone-market-row-KOSPI').getByRole('button') : page.getByTestId('market-open-KOSPI')).click()
       const chart = page.getByTestId('market-detail-chart')
-      await chart.getByRole('radio', { name: '2022' }).click({ force: true })
+      // The year's chip as a finger presses it: in a phone's sheet the radio inside it is not a place to click.
+      await chart.locator('label', { hasText: '2022' }).click()
       await expect(chart.getByTestId('zoom-reset')).toBeVisible()
 
       // Changed bytes with the same generation must be ignored.
@@ -183,7 +189,7 @@ for (const width of [402, 768, 1024, 1440]) {
       const same = page.waitForResponse('**/data/market.json')
       await foreground(page)
       await same
-      await expect(row).toContainText('5,778.15')
+      await shows('5,778.15', '−1.76%')
       await foreground(page)
       expect(reads).toBe(2)
 
@@ -194,24 +200,26 @@ for (const width of [402, 768, 1024, 1440]) {
       kospi.levels.push(2600)
       await nextCheck(page)
       await foreground(page)
-      await expect(row).toContainText('6,123.45')
-      await expect(row).toContainText('2025-03-10')
+      await shows('6,123.45', '+4.11%')
+      await expect(phone ? page.getByTestId('market-summary-asof') : row).toContainText('2025-03-10')
       await expect(page.getByTestId('market-period-YTD')).toBeChecked()
       await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
       await expect(chart.getByTestId('zoom-reset')).toBeVisible()
       await expect(warning(page)).toHaveCount(1)
       await expect(warning(page)).toContainText('서버 데이터가 5일 전 것입니다')
       await expect(page.getByText('생성 시각이 3일을 넘게 지났습니다.', { exact: false })).toHaveCount(0)
-      await warning(page).getByRole('button', { name: '굳은 데이터 설명' }).click()
-      await expect(page.getByRole('dialog', { name: '굳은 데이터' })).toContainText('생성 시각이 3일을 넘게 지났습니다.')
-      await page.keyboard.press('Escape')
+      if (!phone) {
+        await warning(page).getByRole('button', { name: '굳은 데이터 설명' }).click()
+        await expect(page.getByRole('dialog', { name: '굳은 데이터' })).toContainText('생성 시각이 3일을 넘게 지났습니다.')
+        await page.keyboard.press('Escape')
+      }
 
       offline = true
       await nextCheck(page)
       const failure = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/market.json'))
       await foreground(page)
       await failure
-      await expect(row).toContainText('6,123.45')
+      await shows('6,123.45', '+4.11%')
       await expect(page.getByTestId('market-unreadable')).toHaveCount(0)
       await expect(warning(page)).toHaveCount(1)
 
@@ -222,7 +230,7 @@ for (const width of [402, 768, 1024, 1440]) {
       const invalid = page.waitForResponse('**/data/market.json')
       await foreground(page)
       await invalid
-      await expect(row).toContainText('6,123.45')
+      await shows('6,123.45', '+4.11%')
       await expect(warning(page)).toHaveCount(1)
 
       file.generatedAt = MONDAY
@@ -230,15 +238,17 @@ for (const width of [402, 768, 1024, 1440]) {
       kospi.levels.splice(-2)
       await nextCheck(page)
       await foreground(page)
-      await expect(row).toContainText('6,300')
+      await shows('6,300', '+7.11%')
       await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
       await expect(chart.getByTestId('zoom-reset')).toBeVisible()
       await expect(warning(page)).toHaveCount(0)
       expect(reads).toBe(6)
+      if (phone) await page.keyboard.press('Escape')
       await page.getByTestId('tab-lab').click()
       await expect(page.getByTestId('lab')).toBeVisible()
       await page.getByTestId('tab-market').click()
-      await expect(row).toContainText('6,300')
+      if (phone) await page.getByTestId('market-period-YTD').click() // the tab was left: the period starts over
+      await shows('6,300', '+7.11%')
       await foreground(page)
       expect(reads).toBe(6)
     })
@@ -448,7 +458,7 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(page.getByTestId('missing-data')).toBeAttached()
       offline = false
       await foreground(page)
-      await expect(page.getByTestId('market-table')).toBeVisible()
+      await expect(page.getByTestId(width < 768 ? 'phone-market-list' : 'market-table')).toBeVisible()
       await page.getByTestId('tab-lab').click()
       await expect(finalValue(page)).toBeVisible()
       await expect(notice(page)).toHaveCount(0)

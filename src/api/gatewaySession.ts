@@ -10,14 +10,18 @@ export type Phase =
   | { kind: 'checking' }
   /** `expired` is true when a session that was open ended; false when there was none to begin with (or the owner signed out). */
   | { kind: 'anon'; expired: boolean }
-  | { kind: 'authed'; status: Status }
+  /** `unread` is set when a later read that keeps the session failed: `status` is then the last one that was read. */
+  | { kind: 'authed'; status: Status; unread?: GatewayError }
   | { kind: 'error'; error: GatewayError }
 
 export interface GatewaySession {
   /** The adapter, guarded: a 401 from a call that needs a session ends the session (the login screen takes over). */
   readonly gateway: Gateway
-  /** Reads the status. Only the newest read is reported. */
-  load(): Promise<void>
+  /**
+   * Reads the status. Only the newest read is reported. With `keep`, a failure that is not a 401 leaves an open session on
+   * the last status, marked unread, instead of replacing the screens with the error.
+   */
+  load(options?: { keep?: boolean }): Promise<void>
   /** Marks the check as running again (after a login, or a retry), then reads. */
   restart(): Promise<void>
   /** A read or action came back 401: the session is over. */
@@ -53,6 +57,8 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
   let epoch = 0
   let readSeq = 0
   let kind: Phase['kind'] = 'checking'
+  /** The status of the last read that answered, while the session is open. */
+  let lastStatus: Status | null = null
   let disposed = false
 
   const emit = (phase: Phase): void => {
@@ -93,12 +99,13 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
     }
   }
 
-  const load = async (): Promise<void> => {
+  const load = async (options?: { keep?: boolean }): Promise<void> => {
     const mine = (readSeq += 1)
     try {
       const status = await adapter.getStatus()
       if (mine !== readSeq) return
       if (kind !== 'authed') epoch += 1
+      lastStatus = status
       emit({ kind: 'authed', status })
     } catch (error) {
       if (mine !== readSeq) return
@@ -108,7 +115,11 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
         if (wasOpen) epoch += 1
         emit({ kind: 'anon', expired: wasOpen })
       }
-      else emit({ kind: 'error', error: error instanceof GatewayError ? error : new GatewayError(0, 'unexpected') })
+      else {
+        const failure = error instanceof GatewayError ? error : new GatewayError(0, 'unexpected')
+        if (options?.keep && kind === 'authed' && lastStatus) emit({ kind: 'authed', status: lastStatus, unread: failure })
+        else emit({ kind: 'error', error: failure })
+      }
     }
   }
 

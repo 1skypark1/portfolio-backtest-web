@@ -4,6 +4,7 @@
 // the gateway; a phone also reads it on the other tabs for the warning line (src/phone/WarningLine.tsx).
 
 import './account.css'
+import type { ReactNode } from 'react'
 import type { Gateway } from '../../api/gateway'
 import { SESSION_ENDED_TEXT } from '../../api/gatewaySession'
 import type { AccountTabId } from '../../router/tabs'
@@ -21,11 +22,24 @@ export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTabId; 
   return <AccountView tab={tab} onOpenTab={onOpenTab} phase={phase} check={check} value={value} />
 }
 
+interface ViewProps {
+  tab: AccountTabId
+  onOpenTab(tab: AccountTabId): void
+  phase: Phase
+  check(): void
+  value: SessionValue | null
+  /** Drawn above every phase. The phone's menu button lives here, so it stays through a session change. */
+  header?: ReactNode
+  /** Drawn for a signed-in session in place of the tab's screen (the phone's screens). */
+  content?: ReactNode
+}
+
 /** What the tab shows for a session phase; the phase itself comes from `useAccountSession`. */
-export function AccountView({ tab, onOpenTab, phase, check, value }: { tab: AccountTabId; onOpenTab(tab: AccountTabId): void; phase: Phase; check(): void; value: SessionValue | null }) {
+export function AccountView({ tab, onOpenTab, phase, check, value, header, content }: ViewProps) {
   return (
     <div className="acct" data-testid="account" data-tab={tab}>
       <div className="acct__in">
+        {header}
         {phase.kind === 'checking' ? <Splash text="로그인 상태를 확인하는 중입니다." /> : null}
         {phase.kind === 'anon' ? <LoginScreen onSignedIn={check} notice={phase.expired ? SESSION_ENDED_TEXT : ''} /> : null}
         {phase.kind === 'error' ? (
@@ -36,9 +50,13 @@ export function AccountView({ tab, onOpenTab, phase, check, value }: { tab: Acco
         ) : null}
         {value ? (
           <SessionContext.Provider value={value}>
-            {tab === 'home' ? <HomeScreen onOpenTab={onOpenTab} /> : null}
-            {tab === 'rebalance' ? <RebalanceScreen /> : null}
-            {tab === 'log' ? <LogScreen /> : null}
+            {content ?? (
+              <>
+                {tab === 'home' ? <HomeScreen onOpenTab={onOpenTab} /> : null}
+                {tab === 'rebalance' ? <RebalanceScreen /> : null}
+                {tab === 'log' ? <LogScreen /> : null}
+              </>
+            )}
           </SessionContext.Provider>
         ) : null}
       </div>

@@ -9,8 +9,15 @@ import { changeLook, changeText, lookClass } from './summaryModel'
 import './look.css'
 import './stocks.css'
 
+export const STOCK_HELP = [
+  '기준일의 USD 종가와 그 직전 종가에 대한 등락입니다. 분할은 조정하고 배당은 더하지 않은 가격 기준입니다.',
+  '실시간 시세가 아닙니다. 데이터 업데이트가 마지막으로 받은 완료된 거래일의 값입니다.',
+  '빠진 날이 있으면 비교한 날짜가 그만큼 앞섭니다.',
+  '“자료 없음”은 시장 파일에 그 종목의 종가가 없다는 뜻입니다. 데이터 업데이트가 받아 오면 보입니다.',
+]
+
 /** "+$1.23" / "−$1.23" / "$0.00": the sign follows the cents as shown. */
-function usdChange(value: number): string {
+export function usdChange(value: number): string {
   const body = plain(Math.abs(value), 2)
   const sign = /[1-9]/.test(body) ? (value > 0 ? '+' : '−') : ''
   return `${sign}$${body}`
@@ -25,12 +32,7 @@ export function StockQuotes({ quotes, openId, onOpen }: { quotes: readonly Stock
         </h2>
         <HelpTip
           title="빅테크 · 버크셔"
-          paragraphs={[
-            '기준일의 USD 종가와 그 직전 종가에 대한 등락입니다. 분할은 조정하고 배당은 더하지 않은 가격 기준입니다.',
-            '실시간 시세가 아닙니다. 데이터 업데이트가 마지막으로 받은 완료된 거래일의 값입니다.',
-            '빠진 날이 있으면 비교한 날짜가 그만큼 앞섭니다.',
-            '“자료 없음”은 시장 파일에 그 종목의 종가가 없다는 뜻입니다. 데이터 업데이트가 받아 오면 보입니다.',
-          ]}
+          paragraphs={STOCK_HELP}
         />
         <p className="quotes__unit">USD 종가</p>
       </div>

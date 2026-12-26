@@ -1,1 +1,264 @@
 /* The phone's home screen (#158). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+
+@container app (max-width: 767px) {
+  .phome {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  /* The menu button sits over the top right corner. */
+  .phome__total {
+    min-height: 44px;
+    padding-right: 52px;
+  }
+
+  .phome__line {
+    display: block;
+  }
+
+  .phome__old {
+    font-weight: 600;
+    color: var(--status-warning);
+  }
+
+  .phome__state {
+    border-radius: 14px;
+    background: var(--panel);
+    overflow: hidden;
+  }
+
+  .phome__state[data-state='halted'] .phome__head {
+    background: var(--ink);
+    color: var(--inverse-ink);
+  }
+
+  .phome__state[data-state='short'],
+  .phome__state[data-state='stale'] {
+    background: var(--status-warning-wash);
+  }
+
+  .phome__head {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 64px;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+
+  button.phome__head {
+    cursor: pointer;
+  }
+
+  button.phome__head:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .phome__glyph {
+    flex: none;
+    width: 24px;
+    text-align: center;
+    font-size: var(--text-xl);
+  }
+
+  .phome__head-text {
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid;
+  }
+
+  .phome__title {
+    font-size: var(--text-xl);
+    font-weight: 700;
+  }
+
+  .phome__detail {
+    font-size: var(--text-sm);
+  }
+
+  .phome__chevron {
+    flex: none;
+    font-size: var(--text-xl);
+  }
+
+  .phome__halt,
+  .phome__orders,
+  .phome__stale-note,
+  .phome__unread {
+    padding: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  .phome__unread p {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .phome__skip-error {
+    margin: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  .phome__ref {
+    font-weight: 700;
+    color: var(--status-warning);
+  }
+
+  .phome__halt p,
+  .phome__stale-note,
+  .phome__nobot,
+  .phome__short p,
+  .phome__leg p {
+    margin: 0;
+  }
+
+  .phome__halt,
+  .phome__stale-note,
+  .phome__nobot {
+    font-size: var(--text-sm);
+  }
+
+  .phome__orders {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .phome__legs {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .phome__leg {
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .phome__leg-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .phome__side,
+  .phome__symbol,
+  .phome__qty {
+    font-weight: 700;
+  }
+
+  .phome__symbol,
+  .phome__qty {
+    font-size: var(--text-lg);
+  }
+
+  .phome__qty {
+    margin-left: auto;
+  }
+
+  .phome__leg-note {
+    font-size: var(--text-sm);
+    color: var(--ink-2);
+  }
+
+  .phome__match[data-match='matched'] {
+    color: var(--status-good);
+  }
+
+  .phome__match[data-match='different'] {
+    color: var(--status-warning);
+  }
+
+  .phome__leg-warn,
+  .phome__band:not([data-band='inside']) {
+    font-weight: 600;
+    color: var(--status-warning);
+  }
+
+  .phome__leg-warn {
+    font-size: var(--text-sm);
+  }
+
+  .phome__short {
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  .phome__short-title {
+    font-weight: 700;
+    font-size: var(--text-md);
+  }
+
+  .phome__short ul {
+    margin: 0;
+    padding-left: 1.2em;
+  }
+
+  .phome__notice {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: var(--space-2) var(--space-4);
+    border: 0;
+    border-radius: 14px;
+    background: var(--status-warning-wash);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .phome .plist__detail .rbar {
+    display: block;
+    margin: 6px 0 4px;
+  }
+
+  .phome .plist__text {
+    flex: 1 1 0;
+  }
+
+  .phome__subtitle {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 700;
+  }
+
+  .phome__curve {
+    margin: 0;
+  }
+
+  .phome__reading {
+    margin: var(--space-1) 0;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  /* A finger reads sideways; an up or down swipe still scrolls the page. */
+  .phome__scrub {
+    touch-action: pan-y;
+    cursor: crosshair;
+  }
+
+  .phome__cursor {
+    stroke: var(--ink-3);
+    stroke-width: 1;
+  }
+
+  .phome__plan,
+  .phome__confirm {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .phome__plan > p {
+    margin: 0;
+  }
+
+  .phome__plan-state {
+    font-weight: 700;
+  }
+}

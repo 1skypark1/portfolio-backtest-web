@@ -16,7 +16,9 @@ function load() {
   let focused = 0
   let skipped = 0
   let claimed = 0
+  const told: unknown[] = []
   const windowClient = {
+    postMessage: (message: unknown) => told.push(message),
     url: 'https://pbl.test/',
     focus: () => {
       focused += 1
@@ -62,6 +64,7 @@ function load() {
     shown,
     navigated,
     opened,
+    told,
     windowClient,
     counts: () => ({ focused, skipped, claimed }),
     setClients(list: unknown[]) {
@@ -128,9 +131,16 @@ describe('the service worker', () => {
     expect(sw.opened).toEqual([])
   })
 
+  it('tells the open window that a notification was tapped, with nothing from the account, before it tries to move it', async () => {
+    const sw = load()
+    sw.setClients([sw.windowClient])
+    await sw.click('/#/rebalance')
+    expect(sw.told).toEqual([{ pbl: 'notification' }])
+  })
+
   it('opens a new window when the open one refuses to be moved (a window the worker does not control)', async () => {
     const sw = load()
-    sw.setClients([{ url: 'https://pbl.test/', focus: () => Promise.resolve(), navigate: () => Promise.reject(new TypeError('uncontrolled')) }])
+    sw.setClients([{ url: 'https://pbl.test/', postMessage: () => {}, focus: () => Promise.resolve(), navigate: () => Promise.reject(new TypeError('uncontrolled')) }])
     await sw.click('/#/rebalance')
     expect(sw.opened).toEqual(['https://pbl.test/#/rebalance'])
   })

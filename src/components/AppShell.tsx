@@ -15,11 +15,10 @@ import { PhoneHome } from '../phone/PhoneHome'
 import { PhoneLabFuture } from '../phone/PhoneLabFuture'
 import { PhoneLabPast } from '../phone/PhoneLabPast'
 import { PhoneMarket } from '../phone/PhoneMarket'
-import { PhoneMenuBar } from '../phone/PhoneMenu'
 import { WarningLine } from '../phone/WarningLine'
 import type { LabPortfolios } from '../state/types'
 import { initialTab, openTab, useRouter } from '../router/router'
-import { defaultTab, isAccountTab, phoneTabOf, type AccountTabId } from '../router/tabs'
+import { defaultTab, isAccountTab, phoneTabOf } from '../router/tabs'
 
 export { daysSince } from './shell/DataFreshness'
 
@@ -46,12 +45,6 @@ export function AppShell() {
     const info = TABS.find((t) => t.id === next)!
     setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
   }
-  // A button of a screen that goes away with the move would leave the focus nowhere, so it goes to the phone's link to
-  // where it landed.
-  const openFromScreen = (next: AccountTabId): void => {
-    select(next)
-    if (phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="phone-menu-${next}"]`)?.focus())
-  }
   const openHome = (): void => {
     select('home')
     // The warning line that was pressed is not on the home screen.
@@ -67,9 +60,9 @@ export function AppShell() {
     <div className="app" ref={appRef} data-testid="app">
       <div className="shell">
         <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
-        {phone && tab !== 'home' ? <WarningLine screen={tab} onOpenHome={openHome} /> : null}
+        {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
+        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine screen={tab} onOpenHome={openHome} /> : null}
         {phone && phoneTabOf(tab) === 'lab' ? <LabSwitch tab={tab} onSelect={select} /> : null}
-        {phone && isAccountTab(tab) ? <PhoneMenuBar tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
         <main className="view">
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
@@ -81,7 +74,7 @@ export function AppShell() {
             </div>
           ) : null}
           {marketOpen ? <PhoneMarket phone={phone} state={marketLoad} /> : null}
-          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={openFromScreen} /> : null}
+          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
         </main>
         <p className="visually-hidden" role="status">
