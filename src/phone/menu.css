@@ -54,6 +54,11 @@
     padding-right: 52px;
   }
 
+  .phmenu__unavailable {
+    display: grid;
+    gap: var(--gap);
+  }
+
   .phmenu__card {
     min-width: 0;
     padding: var(--space-3) 18px;
