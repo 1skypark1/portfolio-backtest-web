@@ -138,35 +138,43 @@ test.describe('on a phone', () => {
     })
   }
 
-  test('the title stays as it is while everything is read again, whatever answers first', async ({ page }) => {
-    const gw = freshGateway()
-    await open(page, gw)
-    await expect(page.getByTestId('home-total')).toBeVisible()
-    const title = page.getByTestId('home-status').locator('.phome__title')
-    await expect(title).toBeVisible()
-    const quiet = await title.innerText()
-    for (const path of ['status', 'account', 'plans/current']) gw.force.set(`GET /api/v1/${path}`, { status: 502 })
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(title).toHaveText('Mac에 연결하지 못했습니다')
+  for (const [late, ...paths] of [
+    ['the status', 'status'],
+    ['the account and the plan', 'account', 'plans/current'],
+  ] as const) {
+    test(`the title changes once while everything is read again, with ${late} last`, async ({ page }) => {
+      const gw = freshGateway()
+      await open(page, gw)
+      await expect(page.getByTestId('home-total')).toBeVisible()
+      const title = page.getByTestId('home-status').locator('.phome__title')
+      await expect(title).toBeVisible()
+      const quiet = await title.innerText()
+      for (const path of ['status', 'account', 'plans/current']) gw.force.set(`GET /api/v1/${path}`, { status: 502 })
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const down = 'Mac에 연결하지 못했습니다'
+      await expect(title).toHaveText(down)
 
-    // The titles the card takes from here on.
-    await page.evaluate(() => {
-      const seen: string[] = ((window as unknown as { titles: string[] }).titles = [])
-      new MutationObserver(() => {
-        const now = document.querySelector('[data-testid="home-status"] .phome__title')?.textContent ?? ''
-        if (now !== seen[seen.length - 1]) seen.push(now)
-      }).observe(document.body, { childList: true, subtree: true, characterData: true })
+      // Every title the card takes from here on.
+      await page.evaluate(() => {
+        const seen: string[] = ((window as unknown as { titles: string[] }).titles = [])
+        const note = (): void => {
+          const now = document.querySelector('[data-testid="home-status"] .phome__title')?.textContent ?? ''
+          if (now !== seen[seen.length - 1]) seen.push(now)
+        }
+        note()
+        new MutationObserver(note).observe(document.body, { childList: true, subtree: true, characterData: true })
+      })
+      gw.force.clear()
+      const last = await Promise.all(paths.map((path) => held(page, `**/api/v1/${path}`)))
+      await page.getByTestId('retry').click()
+      for (const read of last) await expect.poll(read.count).toBeGreaterThan(0)
+      await page.waitForTimeout(300)
+      await expect(title).toHaveText(down)
+      for (const read of last) await read.open()
+      await expect(title).toHaveText(quiet)
+      expect(await page.evaluate(() => (window as unknown as { titles: string[] }).titles)).toEqual([down, quiet])
     })
-    gw.force.clear()
-    const status = await held(page, '**/api/v1/status')
-    await page.getByTestId('retry').click()
-    await expect.poll(status.count).toBeGreaterThan(0)
-    await page.waitForTimeout(300)
-    await expect(title).toHaveText('Mac에 연결하지 못했습니다')
-    await status.open()
-    await expect(title).toHaveText(quiet)
-    expect(await page.evaluate(() => (window as unknown as { titles: string[] }).titles)).toEqual([quiet])
-  })
+  }
 })
 
 test.describe('from 768: the halt goes the phone’s way', () => {

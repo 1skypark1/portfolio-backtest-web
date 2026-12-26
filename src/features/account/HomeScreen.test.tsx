@@ -223,7 +223,7 @@ describe('Home on the example answers', () => {
   })
 
   it('shows the confirmation, and an action failure as one Korean line', async () => {
-    const html = await renderHome(createMemoryGateway(examples), { ...idle, confirmHalt: true, problem: '게이트웨이가 오류를 돌려주었습니다(INTERNAL).' })
+    const html = await renderHome(createMemoryGateway(examples), { ...idle, confirmHalt: true, problem: 'Mac이 오류를 돌려주었습니다(INTERNAL).' })
     expect(html).toContain('data-testid="halt-confirm"')
     expect(html).toContain('data-testid="action-error"')
     expect(html).toContain('INTERNAL')
