@@ -1089,6 +1089,55 @@ async fn i193_an_order_bound_to_an_earlier_plan_is_not_compared_with_the_next_on
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn i193_an_order_accepted_as_gone_is_judged_by_the_fill_the_lists_last_showed() {
+    for (filled, want) in [(0, "none"), (1, "different")] {
+        let h = one_leg_world().await;
+        let plan = the_open_plan(&h);
+        let leg = &plan.legs[0];
+        h.advance(60_000);
+        let id = place_qty(&h, leg, 3);
+        if filled > 0 {
+            h.ctl
+                .fill_order(&id, filled, &leg.limit_price_usd.to_string());
+        }
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(only_match(&h), "different", "{filled} filled, live");
+        h.ctl.remove_order(&id);
+        h.advance(10 * 60_000);
+        h.check(CheckKind::Probe).await;
+        ack(&h, &id).await.unwrap();
+        assert_eq!(order_state(&h, &id), pbl_account::order::OrderState::Absent);
+        assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+        assert_eq!(only_match(&h), want, "{filled} filled, gone");
+        // read again from the ledger
+        let h = h.restart();
+        assert_eq!(only_match(&h), want, "{filled} filled, after a restart");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i193_a_sell_of_the_unfunded_full_is_compared_the_same_way() {
+    let (h, full, sells) = short_world().await;
+    let leg = &sells.legs[0];
+    let sell_match = |h: &Harness| {
+        let shown = current(h);
+        assert_eq!(shown["planId"], full.plan_id.as_str());
+        let legs = leg_matches(&shown);
+        legs.into_iter().find(|(s, _)| s == "SELL").unwrap().1
+    };
+    h.advance(60_000);
+    let id = place_qty(&h, leg, leg.qty - 1);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(sell_match(&h), "different");
+    h.ctl.close_order(&id);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(sell_match(&h), "none");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn i193_only_an_open_plan_is_an_alternative() {
     let (h, full, sells) = short_world().await;
     assert_eq!(
