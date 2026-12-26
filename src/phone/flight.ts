@@ -34,6 +34,8 @@ export interface Flight {
    * owner depends on it.
    */
   loggedOut: boolean
+  /** A screen with a session of its own is up (useHeardFlight): without one nothing reads the status. */
+  hearing: boolean
 }
 
 /** How a request other than the halt ended. */
@@ -50,7 +52,7 @@ export const HALT_REFUSED = '정지하지 못했습니다. 로그인이 끝났�
 /** The refusal once another login is open: it was an earlier one's, and this one can send it. */
 export const HALT_REFUSED_EARLIER = '앞선 로그인에서 보낸 정지는 되지 않았습니다.'
 
-const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false }
+const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false, hearing: false }
 let flight: Flight = NOTHING
 /** The halt requests that have not answered. `moot`: something sent later has said what there is to say. */
 const open = new Map<number, { moot: boolean }>()
@@ -60,6 +62,7 @@ let epoch = 0
 /** What the live session sends a halt through (useMenuSession), and what the last one was sent through. */
 let sender: Pick<Gateway, 'postHalt'> | null = null
 let used: Pick<Gateway, 'postHalt'> | null = null
+let hearers = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
 const listeners = new Set<() => void>()
 
@@ -130,6 +133,16 @@ export function resendHalt(): void {
   if (gateway) void requestHalt(gateway)
 }
 
+/** A screen that reads the status as a halt is answered is up; the returned function says that it went. */
+export function hearFlight(): () => void {
+  hearers += 1
+  set({ hearing: true })
+  return () => {
+    hearers -= 1
+    set({ hearing: hearers > 0 })
+  }
+}
+
 export function offerHaltSender(gateway: Pick<Gateway, 'postHalt'>): () => void {
   sender = gateway
   if (flight.loggedOut) set({ loggedOut: false })
@@ -197,7 +210,7 @@ export function forgetFlight(): void {
   sender = used = null
   timers.forEach(clearTimeout)
   timers.clear()
-  set(NOTHING)
+  set({ ...NOTHING, hearing: hearers > 0 })
 }
 
 onStatusRead((sent, status) => {

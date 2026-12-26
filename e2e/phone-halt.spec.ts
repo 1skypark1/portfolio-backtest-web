@@ -59,6 +59,10 @@ async function held(page: Page, pattern: string, method: string) {
     refuse: (at: number) => waiting[at]!.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"SESSION_REQUIRED"}' }),
     /** Answers that it was taken, whatever the session is by now. */
     accept: (at: number) => waiting[at]!.fulfill({ status: 204 }),
+    /** Lets what is asked from here on through; what waits stays unanswered. */
+    pass(): void {
+      holding = false
+    },
     /** Lets everything through from here on. */
     async open(): Promise<void> {
       holding = false
@@ -1081,7 +1085,7 @@ for (const width of [844, 1180]) {
         const card = page.locator('.acct-state[data-testid="home-status"]')
         if (screen === 'home') await expect(card).toContainText(PLACING)
         else await expect(account.getByTestId(funded ? 'manual-guide' : 'plan-funding')).toContainText(PLACING)
-        await loseReads(page)
+        const connect = await loseReads(page)
         await halts.take(0)
         const said = screen === 'home' ? card : account.getByTestId('rebalance-halt-taken')
         await expect(said).toContainText('정지 요청은 받아들여졌습니다. ')
@@ -1091,8 +1095,126 @@ for (const width of [844, 1180]) {
         await expect(account).not.toContainText(PLACING)
         for (const id of ['manual-guide', 'check-first', 'skip-button', 'status-unread', 'halt-accepted']) await expect(page.getByTestId(id), id).toHaveCount(0)
         if (screen === 'rebalance') await expect(account.getByTestId('manual-not-now')).toContainText('주문 정지 중입니다')
-        await expect(said.getByRole('button', { name: '다시 시도' })).toBeVisible()
+        await connect()
+        await said.getByRole('button', { name: '다시 시도' }).click()
+        if (screen === 'home') {
+          await expect(card).toContainText('정지 중')
+          await expect(card).not.toContainText('정지 요청은')
+          await expect(card).toBeFocused()
+        } else {
+          await expect(account.getByTestId('rebalance-halted')).toBeVisible()
+          await expect(account.getByTestId('rebalance-halt-taken')).toHaveCount(0)
+          await expect(page.getByTestId('rebalance-title')).toBeFocused()
+        }
+        await expect(account).not.toContainText(PLACING)
       })
     }
   }
+}
+
+for (const failing of ['the status alone', 'every read'] as const) {
+  test(`the accepted halt's card says the Mac is out of reach only when nothing answered: ${failing} fails`, async ({ page }) => {
+    await open(page, await planGateway(page, true))
+    await expect(page.getByTestId('plan-open')).toBeVisible()
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await closeButton(page).click()
+    if (failing === 'every read') await loseReads(page)
+    else await page.route('**/api/v1/status', (route) => route.abort('internetdisconnected'))
+    await halts.take(0)
+    const card = page.getByTestId('home-status')
+    await expect(card).toContainText('상태를 다시 읽지 못했습니다')
+    // The account and the plan are read again, as on a return to the app.
+    await comeBack(page)
+    if (failing === 'every read') {
+      await expect(card).toContainText('Mac의 서비스는 보통')
+    } else {
+      await expect(card).toContainText('잠시 뒤 다시 시도하세요')
+      await expect(card).not.toContainText('Mac의 서비스는')
+      await expect(card.getByRole('button', { name: 'Mac에 연결하지 못했습니다 설명' })).toHaveCount(0)
+    }
+    await saysTakenOnPhone(page)
+  })
+}
+
+// ------------------------------------------------------- A halt that was read, where there is no status to show
+
+const KNOWN = '주문 정지됨 · 마지막으로 읽은 값'
+
+async function knownStandsFirst(page: Page): Promise<void> {
+  const known = page.getByTestId('known-halt')
+  await expect(known).toHaveText(new RegExp(KNOWN))
+  await expect(known).toBeInViewport()
+  const failure = page.getByTestId('gateway-error').or(page.locator('.acct-error')).first()
+  await expect(failure).toBeVisible()
+  expect((await known.boundingBox())!.y).toBeLessThan((await failure.boundingBox())!.y)
+}
+
+for (const [width, height] of [
+  [390, 844],
+  [844, 390],
+  [1180, 820],
+] as const) {
+  for (const halted of [true, false]) {
+    test(`a ${halted ? 'halt that was read stands first' : 'read without a halt says none'} when the home comes back without a connection, at ${width}`, async ({ page }) => {
+      const gw = freshGateway()
+      if (halted) setHalted(gw)
+      await page.setViewportSize({ width, height })
+      // From 768 the bare address is another tab.
+      await open(page, gw, '#/home')
+      await expect(page.getByTestId('home-status')).toBeVisible()
+      await expect(page.getByTestId('home-status')).not.toContainText('확인하는 중')
+      await tab(page, 'market')
+      const connect = await loseReads(page)
+      await tab(page, 'home')
+      if (halted) await knownStandsFirst(page)
+      else {
+        await expect(page.getByTestId('account')).toContainText('연결하지 못했습니다')
+        await expect(page.getByTestId('known-halt')).toHaveCount(0)
+      }
+      await connect()
+      await page.getByTestId('account').getByRole('button', { name: '다시 시도' }).click()
+      await expect(page.getByTestId('home-status')).toBeVisible()
+      await expect(page.getByTestId('known-halt')).toHaveCount(0)
+    })
+  }
+}
+
+test('from 768 a halt that was read stands first when a tab of the account cannot be read, and goes with the session', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await open(page, gw, '#/home')
+  await expect(page.getByTestId('home-status')).toContainText('정지 중')
+  const connect = await loseReads(page)
+  await page.evaluate(() => void (window.location.hash = '#/rebalance'))
+  await knownStandsFirst(page)
+  await connect()
+  gw.session = false
+  await page.getByTestId('account').getByRole('button', { name: '다시 시도' }).click()
+  await expect(page.getByTestId('login')).toBeVisible()
+  await loseReads(page)
+  await comeBack(page)
+  await page.evaluate(() => void (window.location.hash = '#/home'))
+  await expect(page.getByTestId('known-halt')).toHaveCount(0)
+})
+
+for (const width of [844, 1180]) {
+  test(`turned to ${width} on the market tab, the line of a taken halt says that the home reads the state`, async ({ page }) => {
+    await open(page, freshGateway(), '#/market')
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await closeButton(page).click()
+    const reads = await heldReads(page)
+    await halts.take(0)
+    const line = page.getByTestId('halt-accepted')
+    await expect(line).toContainText('상태를 읽는 중입니다')
+    await page.setViewportSize({ width, height: width === 844 ? 390 : 820 })
+    await expect(line).toContainText('홈을 열면 상태를 읽습니다')
+    await expect(line).not.toContainText('읽는 중')
+    reads.pass()
+    await tab(page, 'home')
+    await expect(page.locator('.acct-state[data-testid="home-status"]')).toContainText('정지 중')
+    await expect(line).toHaveCount(0)
+  })
 }

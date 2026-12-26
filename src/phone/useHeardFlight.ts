@@ -4,7 +4,7 @@
 
 import { useEffect, useEffectEvent, useRef } from 'react'
 import type { Gateway } from '../api/gateway'
-import { offerHaltSender, readFlight, subscribeFlight } from './flight'
+import { hearFlight, offerHaltSender, readFlight, subscribeFlight } from './flight'
 
 export function useHeardFlight(reread: () => Promise<void>, anon: boolean, gateway: Gateway | undefined): void {
   // Never read after a refusal for want of a session: that has ended it already, and another read would take the word of
@@ -22,6 +22,7 @@ export function useHeardFlight(reread: () => Promise<void>, anon: boolean, gatew
     if (news && !anon) void reread()
   })
   useEffect(() => subscribeFlight(() => answered()), [])
+  useEffect(() => hearFlight(), [])
   // A halt sent again from the lines goes through the session that is open now.
   useEffect(() => (gateway ? offerHaltSender(gateway) : undefined), [gateway])
 }

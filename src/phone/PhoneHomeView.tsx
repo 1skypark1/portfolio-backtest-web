@@ -81,6 +81,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
   const doubt = Boolean(unread.status ?? unread.plan)
+  // With an account or a plan read again, the Mac was reached: only the status is out.
+  const answered = (data !== null && !unread.account) || (plan.status === 'ready' && !unread.plan)
   // A status or a plan being read again may have changed already: nothing says to place an order until it has answered.
   const held = Boolean(reading.status || reading.plan)
 
@@ -197,9 +199,9 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     </div>
     )
   const todo = taken ? (
-    <HaltTaken unread={taken.unread} failure={unread.status} onRetry={onRetry} />
+    <HaltTaken unread={taken.unread} failure={unread.status} answered={answered} onRetry={onRetry} />
   ) : (
-    <StateCard accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+    <StateCard answered={answered} accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
   )
   const slots = [<Fragment key="total">{total}</Fragment>, <Fragment key="todo">{todo}</Fragment>]
 
@@ -435,13 +437,15 @@ interface StateProps {
   checkCode: string | null
   accountLoading: boolean
   accountFailed: boolean
+  /** The account or the plan answered, so the Mac was reached. */
+  answered: boolean
 }
 
 /**
  * The card after a halt was taken and before a status says so. It stands in place of everything the state card would say:
  * no plan, no refusal, no outage and no "nothing to do" comes before it.
  */
-function HaltTaken({ unread, failure, onRetry }: { unread: boolean; failure?: GatewayError | null; onRetry?(): void }) {
+function HaltTaken({ unread, failure, answered, onRetry }: { unread: boolean; failure?: GatewayError | null; answered: boolean; onRetry?(): void }) {
   return (
     <section className="phome__state pcard" data-state="unknown" data-testid="home-status" data-says="halt" tabIndex={-1} aria-label="할 일">
       <div className="phome__head" role="status">
@@ -457,7 +461,7 @@ function HaltTaken({ unread, failure, onRetry }: { unread: boolean; failure?: Ga
       </div>
       {failure ? (
         <div className="phome__unread" data-testid="home-unread">
-          <ReadFailure error={failure} failed="status" onRetry={onRetry} titled={false} />
+          <ReadFailure error={failure} failed="status" answered={answered} onRetry={onRetry} titled={false} />
         </div>
       ) : onRetry ? (
         <SlowRetry onRetry={onRetry} />
@@ -467,15 +471,13 @@ function HaltTaken({ unread, failure, onRetry }: { unread: boolean; failure?: Ga
 }
 
 /** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
-function StateCard({ status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode, accountLoading, accountFailed }: StateProps) {
+function StateCard({ answered, status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode, accountLoading, accountFailed }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
   const doubt = Boolean(unread.status ?? unread.plan)
   const failure = unread.status ?? unread.plan ?? unread.account
   const failedRead = unread.status ? 'status' : unread.plan ? 'plan' : 'account'
-  // With an account or a plan read again, the Mac was reached: only the status is out.
-  const answered = (account !== null && !unread.account) || (plan.status === 'ready' && !unread.plan)
   // The service on the Mac is down only when the status read itself is out, and nothing else answered.
   const down = outage(unread.status) && !answered && !status.halted
   // Weights that are not known cannot say that all is well.

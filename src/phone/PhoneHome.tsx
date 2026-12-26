@@ -12,6 +12,7 @@ import { checkCodeOf } from '../features/account/blocked'
 import { PhoneHomeView } from './PhoneHomeView'
 import { OPEN_TABS_TEXT, PlainScreen, ReadFailure } from './PhoneHomeError'
 import { MENU_BUTTON, MENU_CLOSED, PhoneMenu } from './PhoneMenu'
+import { KnownHaltCard } from './KnownHalt'
 import { useFlight } from './useFlight'
 import { useKept } from './useKept'
 import { useMenuSession } from './useMenuSession'
@@ -84,6 +85,8 @@ function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
       screens={{
         checking: (retry) => (
           <PlainScreen title={log ? '기록' : '홈'}>
+            {/* The log has the warning line above it, which says it. */}
+            {log ? null : <KnownHaltCard />}
             <div className="pcard">
               <p className="acct-muted" role="status">
                 로그인 상태를 확인하는 중입니다.
@@ -94,6 +97,7 @@ function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
         ),
         error: (error, retry) => (
           <PlainScreen title={log ? '기록' : '홈'}>
+            {log ? null : <KnownHaltCard />}
             <div className="pcard pcard--warn">
               <ReadFailure error={error} failed="status" onRetry={retry} glyph />
             </div>

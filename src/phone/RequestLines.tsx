@@ -33,7 +33,7 @@ interface Place {
   resends: boolean
 }
 
-function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes, loggedOut }: Flight, { said, saysSending, resends }: Place): Line[] {
+function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes, loggedOut, hearing }: Flight, { said, saysSending, resends }: Place): Line[] {
   const lines: Line[] = []
   const resend = { label: '다시 보내기', testId: 'halt-resend', onPress: resendHalt }
   if (sending && !saysSending) lines.push({ key: 'sending', testId: 'halt-sending', text: '정지를 보내는 중입니다. 아직 답이 없습니다.', actions: sending.slow && !resends ? [resend] : [] })
@@ -55,7 +55,10 @@ function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes,
       ? '정지 요청은 받아들여졌습니다. 로그인하기 전에는 상태를 알 수 없습니다.'
       : halt.unread
         ? '주문 정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.'
-        : '정지 요청은 받아들여졌습니다. 상태를 읽는 중입니다.'
+        : hearing
+          ? '정지 요청은 받아들여졌습니다. 상태를 읽는 중입니다.'
+          : // From 768 the market, the backtest and the forecast have no session: nothing is on its way there.
+            '정지 요청은 받아들여졌습니다. 홈을 열면 상태를 읽습니다.'
     lines.push({ key: 'halt', testId: 'halt-accepted', text })
   }
   if (cancel?.unread) lines.push({ key: 'cancel', testId: 'cancel-accepted', text: '목표 변경 취소 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.' })
