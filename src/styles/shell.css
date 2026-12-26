@@ -55,8 +55,8 @@
      under it (black-translucent), so every tab and the rail start below it without each knowing about it. */
   padding-top: var(--safe-t);
   display: grid;
-  /* "warn" and "sub" are phone rows (src/phone): empty, so zero high, unless something is drawn in them. */
-  grid-template: "warn" auto "sub" auto "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
+  /* "warn" is a phone row (src/phone): empty, so zero high, unless something is drawn in it. */
+  grid-template: "warn" auto "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
 }
 
 /*

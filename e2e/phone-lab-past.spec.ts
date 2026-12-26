@@ -71,18 +71,34 @@ test('leads with the final amount, the share of real ETF record and one chart, w
   expect((await canvas(page).boundingBox())!.y).toBeGreaterThan(share.y)
 })
 
-test('writes three years under the chart: the first, the middle and the last', async ({ page }) => {
+test('writes three years under the chart and amounts beside it, without a press', async ({ page }) => {
   await recordCanvasText(page)
   await open(page)
   const written = () =>
     canvas(page).evaluate((el) => (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement).map(([text]) => text))
   // The fixture's days run from 2000 to 2014.
-  await expect.poll(written).toEqual(['2000', '2007', '2014'])
+  await expect.poll(async () => (await written()).filter((text) => /^\d{4}$/.test(text))).toEqual(['2000', '2007', '2014'])
+  expect((await written()).filter((text) => /^(0|[\d,.]+[만억])$/.test(text)).length).toBeGreaterThanOrEqual(3)
+  await page.getByTestId('phone-stat-mdd').click()
+  await expect.poll(async () => (await written()).filter((text) => /^−?\d+%$/.test(text)).length).toBeGreaterThanOrEqual(3)
+  await page.getByTestId('phone-stat-cagr').click()
   const summary = (await page.getByTestId('display-charts').locator('summary').boundingBox())!
   const note = (await page.locator('.plab__dashnote').boundingBox())!
   // The disclosure and the dash note share one line.
   expect(Math.abs(summary.y + summary.height / 2 - (note.y + note.height / 2))).toBeLessThanOrEqual(2)
   expect((await canvas(page).boundingBox())!.width).toBe((await page.getByTestId('display-charts').boundingBox())!.width)
+})
+
+test('at 320 with doubled text the first and the last year stay under the chart and the middle one goes', async ({ page }) => {
+  await recordCanvasText(page)
+  await page.setViewportSize({ width: 320, height: 700 })
+  // Set before the app starts, as a reader's own text size is: a chart reads it when it is drawn.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')))
+  await open(page)
+  await canvas(page).scrollIntoViewIfNeeded()
+  const years = () =>
+    canvas(page).evaluate((el) => (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement).map(([text]) => text).filter((text) => /^\d{4}$/.test(text)))
+  await expect.poll(years).toEqual(['2000', '2014'])
 })
 
 test('the two statistics switch the chart and the large figure', async ({ page }) => {
@@ -140,13 +156,13 @@ test('edits weights with the chart on screen, dims the last result while they do
 test.describe('on a 390x844 phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('the weights sheet puts the tab bar and the past/future row away and holds four assets under the chart', async ({ page }) => {
+  test('the weights sheet puts the tab bar and the menu button away and holds four assets under the chart', async ({ page }) => {
     await open(page)
     const bar = page.getByTestId('tab-lab')
-    const pastFuture = page.getByTestId('lab-switch')
+    const menu = page.getByTestId('phone-menu-open')
     await row(page, 'weights').click()
     await expect(bar).toBeHidden()
-    await expect(pastFuture).toBeHidden()
+    await expect(menu).toBeHidden()
     const rows = weights(page).locator('.plab__weights li')
     await expect(rows).toHaveCount(4)
     for (const li of await rows.all()) await expect(li.getByTestId('weight-slider')).toBeInViewport({ ratio: 1 })
@@ -158,13 +174,13 @@ test.describe('on a 390x844 phone', () => {
 
     await page.keyboard.press('Escape')
     await expect(bar).toBeVisible()
-    await expect(pastFuture).toBeVisible()
+    await expect(menu).toBeVisible()
     await expect(row(page, 'weights')).toBeFocused()
 
     await page.keyboard.press('Enter')
     await weights(page).getByRole('button', { name: '닫기' }).click()
     await expect(bar).toBeVisible()
-    await expect(pastFuture).toBeVisible()
+    await expect(menu).toBeVisible()
     await expect(row(page, 'weights')).toBeFocused()
   })
 })

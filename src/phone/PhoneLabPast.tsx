@@ -118,7 +118,7 @@ function PastScreen({ data, update }: LabScreenProps) {
         if (event.key === 'Escape' && editing && open === null) closeWeights()
       }}
     >
-      <h1 className="visually-hidden">실험실 과거</h1>
+      <h1 className="visually-hidden">백테스트</h1>
       <div ref={scroller} className="plab__scroll" data-testid="display">
         {data.origin === 'served' ? <StaleDataWarning generatedAt={data.manifest.generatedAt} /> : null}
         {update ? <NewDataNotice {...update} /> : null}

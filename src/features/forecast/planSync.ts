@@ -9,8 +9,9 @@
 // - a write with no answer is neither done nor failed until the gateway has been read again;
 // - one the gateway answered as failed cannot arrive any more: that read settles it, whether it was written or not;
 // - such a write can explain new content only as the step from the version the gateway was last seen at, and only once;
-// - when the session ends, a plan the gateway was last known to hold as it is on screen is taken out of memory; anything
-//   else stays, and so does everything once an answer has put that knowledge in doubt.
+// - when the session ends (an answer says so, or `ended` from outside), a plan the gateway was last known to hold as it
+//   is on screen is taken out of memory; anything else stays, and so does everything once an answer has put that
+//   knowledge in doubt.
 //
 // The form is part of this state, so that replacing it and typing into it can never cross.
 
@@ -103,6 +104,8 @@ export type SyncEvent =
   | { type: 'month'; month: string }
   | { type: 'replace'; form: ForecastForm; paths: string[] }
   | { type: 'importRefused'; reason: Refusal; paths: string[] }
+  /** The session was found to be over elsewhere (api/sessionEnd.ts): a log out, or a 401 another read got. */
+  | { type: 'ended' }
   | { type: 'check' | 'save' | 'delete' | 'take' | 'overwrite' | 'keep' }
   | { type: 'got'; id: number; snapshot: Snapshot }
   | { type: 'saved'; id: number; version: number }
@@ -166,6 +169,8 @@ export function step(state: SyncState, event: SyncEvent): Step {
       return [{ ...state, form: event.form, generation: state.generation + 1, unread: event.paths, note: { kind: 'imported' } }, null]
     case 'importRefused':
       return [{ ...state, note: { kind: 'importRefused', reason: event.reason, paths: event.paths } }, null]
+    case 'ended':
+      return [ended(state), null]
     case 'check':
       return state.op ? [state, null] : start(state, (id) => ({ id, kind: 'check' }))
     case 'take':
@@ -216,6 +221,33 @@ function forget(state: SyncState, link: Link): SyncState {
   return { ...initialState(state.month), link, seq: state.seq, generation: state.generation + 1, wipes: state.wipes + 1 }
 }
 
+/** Whether this screen had a session: it has read the gateway, or been told that the one it had ended. */
+const hadSession = (state: SyncState): boolean => state.link === 'ready' || state.link === 'expired' || state.base !== null || state.other !== null
+
+/**
+ * The same end as a 401 of a request of this screen, told from outside. An answer still on its way belongs to the ended
+ * session and is dropped, so a late read cannot fill the screen; a write among them may or may not have been taken.
+ */
+function ended(state: SyncState): SyncState {
+  const open = hadSession(state)
+  if (!open && state.op === null) return state
+  const link = open ? 'expired' : 'anon'
+  const { op } = state
+  const settled: SyncState = { ...state, op: null, ...(op?.kind === 'save' || op?.kind === 'delete' ? unanswered(state, op) : {}) }
+  return nothingToLose(settled) ? forget(settled, link) : { ...settled, link }
+}
+
+/** A write sent and not answered for: it can still arrive, so it is remembered until the gateway is read again. */
+function unanswered(state: SyncState, op: Extract<Op, { kind: 'save' | 'delete' }>, answered?: string): Pick<SyncState, 'pending' | 'firsts' | 'sinceDelete'> {
+  const write = { base: op.base, text: op.kind === 'save' ? op.text : null, ...(answered === undefined ? {} : { answered }) }
+  const first = op.kind === 'save' && op.base === 0
+  return {
+    pending: [...state.pending, write],
+    firsts: first ? [...state.firsts, op.text] : state.firsts,
+    sinceDelete: first && state.gone ? [...state.sinceDelete, op.text] : state.sinceDelete,
+  }
+}
+
 /** Whether everything on screen is what the gateway was last known to hold, with no write that could change that. */
 function nothingToLose(state: SyncState): boolean {
   const held = state.other ?? state.base
@@ -245,8 +277,7 @@ const REFUSED = new Set([400, 401, 403, 404, 405, 409, 413, 429])
 function failed(state: SyncState, op: Op, failure: Failure): Step {
   const stop = (patch: Partial<SyncState>): Step => [{ ...state, op: null, ...patch }, null]
   if (failure.status === 401) {
-    const wasOpen = state.link === 'ready' || state.link === 'expired' || state.base !== null || state.other !== null
-    const link = wasOpen ? 'expired' : 'anon'
+    const link = hadSession(state) ? 'expired' : 'anon'
     return nothingToLose(state) ? [forget(state, link), null] : stop({ link })
   }
   if (failure.code === 'life-plan-unreadable') return stop({ link: 'broken', moved: true })
@@ -259,13 +290,9 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
   const unknown = failure.status !== 409
   const moved = state.moved || !unknown
   // the gateway says this after trying: the request is over, though a part of the write may have stayed (W8)
-  const write = { base: op.base, text: op.kind === 'save' ? op.text : null, ...(failure.code === 'life-plan-write-failed' ? { answered: failure.code } : {}) }
   const id = state.seq + 1
-  const pending = unknown ? [...state.pending, write] : state.pending
-  const first = unknown && op.kind === 'save' && op.base === 0
-  const firsts = first ? [...state.firsts, op.text] : state.firsts
-  const sinceDelete = first && state.gone ? [...state.sinceDelete, op.text] : state.sinceDelete
-  return [{ ...state, pending, firsts, sinceDelete, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
+  const writes = unknown ? unanswered(state, op, failure.code === 'life-plan-write-failed' ? failure.code : undefined) : {}
+  return [{ ...state, ...writes, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
 }
 
 /** The gateway was read: decide what that means for the screen. */

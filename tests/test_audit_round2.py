@@ -22,6 +22,7 @@ from pipeline.sources import default_adapters
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError
 from pipeline.sources.yahoo import YahooChartAdapter, parse_chart
 from pipeline.validation import (
+    _check_corrections,
     check_distribution_cadence,
     check_duplicate_amounts,
     check_filed_distributions,
@@ -226,7 +227,12 @@ def real_seed(tmp_path_factory):
     root = tmp_path_factory.mktemp("real_seed")
     layout = Layout(root)
     layout.registry_path.parent.mkdir(parents=True)
-    shutil.copy2(REAL_ROOT.registry_path, layout.registry_path)
+    registry = read_json(REAL_ROOT.registry_path)
+    # The registry of the replayed time: a correction entered later would be an add months ahead of the source.
+    for cfg in registry["series"].values():
+        if "distributionCorrections" in cfg:
+            cfg["distributionCorrections"] = [fix for fix in cfg["distributionCorrections"] if fix["date"] <= f"{REPLAY_NOW:%Y-%m-%d}"]
+    layout.registry_path.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
     shutil.copytree(REAL_ROOT.verification_dir, layout.verification_dir)
     code = run_update("full", root=root, adapters=replay_adapters("2026-10-26"), now=SEED_NOW, log=quiet, init_baseline=True)
     assert code == 0, read_json(layout.reports_dir / "last_run.json")["failedChecks"]
@@ -879,7 +885,7 @@ def test_m9_a_new_split_needs_no_edit_to_the_registry_or_filed_file(series_id):
     moved = split_two_for_one(raw, split_day)
     cfg = REAL_REGISTRY["series"][series_id]
     fixed, results = apply_corrections(moved, cfg.get("distributionCorrections"), as_of)
-    assert all(r["status"] == "applied" for r in results), results
+    assert _check_corrections(results)[0], results
     frame = with_total_returns(fixed)
     if series_id in FILED:
         assert check_filed_distributions(frame, {"sharesAsOf": as_of, **FILED[series_id]})[0]

@@ -69,6 +69,8 @@ export interface MarketRow {
   high52: number | null
   high52Date: string | null
   low52: number | null
+  /** The day of that low, the latest on a tie. */
+  low52Date: string | null
   fromHigh52: number | null
   /** Where the close sits in the 52-week range, 0 (the low) to 1 (the high). */
   rangePosition: number | null
@@ -83,6 +85,15 @@ export interface MarketRow {
 /** Index of the last close dated on or before `date`, or -1 when the data starts later. */
 const onOrBefore = (dates: readonly string[], date: string): number => upperBound(dates, date) - 1
 
+/**
+ * The change from `base` to `last` (CONTRACT 9.7): a ratio for a price, bp for a 금리 자산, whose level at or below 0 is a real
+ * level, so any base will do.
+ */
+export function changeSince(base: number, last: number, kind: MarketSeries['kind']): number | null {
+  if (kind === 'rate') return Math.round((last - base) * 100 * 1e6) / 1e6
+  return base > 0 ? last / base - 1 : null
+}
+
 /** One row of the market table (CONTRACT 9.7). A value that cannot be formed from the closes at hand is null, never a partial number. */
 export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   const { dates, levels } = series
@@ -90,7 +101,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   const row: MarketRow = {
     id: series.id, name: series.name, group: series.group, currency: series.currency, kind: series.kind, check: series.check,
     asOf: null, last: null, change1d: null, ytd: null, change1w: null, change1m: null, change3m: null, change1y: null,
-    peakDate: null, fromPeak: null, high52: null, high52Date: null, low52: null, fromHigh52: null, rangePosition: null,
+    peakDate: null, fromPeak: null, high52: null, high52Date: null, low52: null, low52Date: null, fromHigh52: null, rangePosition: null,
     ytdMaxDrawdown: null, volatility: null, spark: [],
   }
   if (n === 0) return row
@@ -99,9 +110,8 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   row.asOf = asOf
   row.last = last
   // A base that is not positive (a row the `positive` check flagged keeps its values) has no meaningful ratio: null, never NaN or Infinity.
-  // A 금리 자산 is compared by the difference of its levels in bp (CONTRACT 9.7): a level at or below 0 is a real level, so any base will do.
   const isRate = series.kind === 'rate'
-  const against = (base: number): number | null => (isRate ? Math.round((last - base) * 100 * 1e6) / 1e6 : base > 0 ? last / base - 1 : null)
+  const against = (base: number): number | null => changeSince(base, last, series.kind)
   const ratioTo = (base: number): number | null => (isRate ? null : against(base))
   if (n >= 2) row.change1d = against(levels[n - 2]!)
   // The last close dated before 1 January of 기준일's year. The series is ascending, so scan back to the first one before it.
@@ -141,11 +151,12 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
     let low = from
     for (let i = from + 1; i < n; i++) {
       if (levels[i]! >= levels[high]!) high = i
-      if (levels[i]! < levels[low]!) low = i
+      if (levels[i]! <= levels[low]!) low = i
     }
     row.high52 = levels[high]!
     row.high52Date = dates[high]!
     row.low52 = levels[low]!
+    row.low52Date = dates[low]!
     row.fromHigh52 = ratioTo(levels[high]!)
     row.rangePosition = levels[high]! === levels[low]! ? null : (last - levels[low]!) / (levels[high]! - levels[low]!)
   }

@@ -57,7 +57,10 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
     if (!open) return
     // Without scrolling: the layout effect below already placed the box, and a focus scroll would move it (#54). 닫기 is outside the
     // part of the box that scrolls, so it is in sight.
-    wrap.current?.querySelector<HTMLElement>('.tip__close')?.focus({ preventScroll: true })
+    // On a phone, where the box is a sheet, its title takes the focus and draws no ring.
+    const sheet = wrap.current?.querySelector<HTMLElement>('.tip__pop')
+    const first = sheet && getComputedStyle(sheet).position === 'fixed' ? '.tip__title' : '.tip__close'
+    wrap.current?.querySelector<HTMLElement>(first)?.focus({ preventScroll: true })
     const onPress = (event: PointerEvent): void => {
       if (event.target instanceof Node && !wrap.current?.contains(event.target)) close(false)
     }
@@ -101,7 +104,7 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
         <>
           <span className="tip__scrim" onClick={() => close(true)} />
           <span ref={drag} data-sheet="" id={panel} className="tip__pop" role="dialog" aria-label={title} style={across.shift ? ({ '--tip-shift': `${across.shift}px` } as CSSProperties) : undefined}>
-            <span className="tip__title" data-sheet-handle="">{title}</span>
+            <span className="tip__title" data-sheet-handle="" tabIndex={-1}>{title}</span>
             {/* Only the paragraphs scroll in a capped box (#54): the title and 닫기 stay in sight. */}
             <span className="tip__body">
               {paragraphs.map((paragraph, i) => (

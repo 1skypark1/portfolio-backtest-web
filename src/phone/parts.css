@@ -13,15 +13,24 @@
 
 .pbig__value {
   font-size: var(--text-hero, 34px);
-  line-height: 1.05;
+  line-height: 1.1;
   font-weight: 700;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
+}
+
+/* Held on one line only once it is known to fit: a figure not measured yet (a closed sheet) wraps like any text. */
+.pbig__value[data-small='false'] {
+  white-space: nowrap;
+}
+
+.pbig__value[data-small='true'] {
+  font-size: var(--t-title, 28px);
 }
 
 .plist {
   margin: 0;
-  padding: 2px 18px;
+  padding: 0 var(--pad, 16px);
   list-style: none;
   border-radius: var(--radius-plate);
   background: var(--panel);
@@ -30,7 +39,7 @@
 
 /* Lines inset from the card's edges. */
 .plist__item + .plist__item {
-  border-top: 1px solid var(--rule);
+  border-top: 0.5px solid var(--rule);
 }
 
 .plist__item {
@@ -43,7 +52,7 @@
   min-width: 56px;
   min-height: 48px;
   border: 0;
-  border-left: 1px solid var(--rule);
+  border-left: 0.5px solid var(--rule);
   background: none;
   color: var(--ink-2);
   cursor: pointer;
@@ -54,12 +63,12 @@
   min-width: 0;
   box-sizing: border-box;
   width: 100%;
-  min-height: 56px;
+  min-height: 60px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) 0;
+  padding: 10px 0;
   border: 0;
   background: none;
   text-align: left;
