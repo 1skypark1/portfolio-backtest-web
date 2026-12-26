@@ -241,7 +241,7 @@ async fn resume_with(
 }
 
 async fn resume(h: &Harness, codes: &[Code]) -> Result<(), Refusal> {
-    resume_with(h, codes, None::<fn() -> Fault>).await
+    resume_with(h, codes, None::<MakeFault>).await
 }
 
 fn write_failed(r: Result<(), Refusal>) {
@@ -284,7 +284,9 @@ fn assert_halted(h: &Harness, case: &str) {
     assert_eq!(h.gw.reads_stopped(), Some(Code::IpNotAllowed), "{case}");
 }
 
-const FAULTS: [(&str, fn() -> Fault); 3] = [
+type MakeFault = fn() -> Fault;
+
+const FAULTS: [(&str, MakeFault); 3] = [
     ("frame left", || Fault::FrameLeft),
     ("landed", || Fault::Landed),
     ("landed, end unknown", || Fault::LandedUnread),
