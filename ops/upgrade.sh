@@ -296,7 +296,7 @@ main() {
     finish 3 "설치는 성공했습니다. 서비스는 일부러 정지해 둔 것이라 켜지 않았습니다." "켜려면 런북 6절의 서비스 재개를 하고, 복사된 내용을 에이전트에게 붙여 넣으세요."
   fi
   if [ -z "$alone" ]; then
-    printf '      지킴이가 서비스를 켜기를 기다립니다(보통 1분 안, 길면 2분).\n' >&3
+    printf '      지킴이가 서비스를 켜기를 기다립니다(보통 1분 안, 길면 2분). 그동안 폰에서 앱을 열지 마세요.\n' >&3
     if ! release_keeper; then
       alone="지킴이를 다시 켜지 못함"
     elif ! wait_until "$KEEPER_TRIES" job; then
