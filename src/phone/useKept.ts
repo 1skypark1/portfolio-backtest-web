@@ -15,13 +15,15 @@ export interface Kept<T> {
   unread: GatewayError | null
   /** A read is on its way over data already shown. */
   reading: boolean
+  /** How many reads have answered with data. */
+  reads: number
   reload(): void
 }
 
 /** Reads when it mounts, when `round` changes and on `reload`. `onRead` sees each answer that counts. */
 export function useKept<T>(load: (signal: AbortSignal, gateway: Gateway) => Promise<T>, round: string, onRead?: (data: T) => void): Kept<T> {
   const { gateway } = useSession()
-  const [read, setRead] = useState<{ last: { data: T } | null; error: GatewayError | null; reading: boolean }>({ last: null, error: null, reading: true })
+  const [read, setRead] = useState<{ last: { data: T } | null; reads: number; error: GatewayError | null; reading: boolean }>({ last: null, reads: 0, error: null, reading: true })
   const [tick, setTick] = useState(0)
   const latest = useRef(createLatest())
   const calls = useRef({ load, onRead })
@@ -33,7 +35,7 @@ export function useKept<T>(load: (signal: AbortSignal, gateway: Gateway) => Prom
     calls.current.load(signal, gateway).then(
       (data) => {
         if (signal.aborted) return
-        setRead({ last: { data }, error: null, reading: false })
+        setRead((now) => ({ last: { data }, reads: now.reads + 1, error: null, reading: false }))
         calls.current.onRead?.(data)
       },
       (error: unknown) => {
@@ -47,5 +49,5 @@ export function useKept<T>(load: (signal: AbortSignal, gateway: Gateway) => Prom
 
   const reload = useCallback(() => setTick((t) => t + 1), [])
   const state: Resource<T> = read.last ? { status: 'ready', data: read.last.data } : read.error ? { status: 'error', error: read.error } : { status: 'loading' }
-  return { state, unread: read.last ? read.error : null, reading: read.last !== null && read.reading, reload }
+  return { state, unread: read.last ? read.error : null, reading: read.last !== null && read.reading, reads: read.reads, reload }
 }

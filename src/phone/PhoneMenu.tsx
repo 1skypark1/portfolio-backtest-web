@@ -37,11 +37,13 @@ interface Props {
   onOpenSettings(): void
   /** The gateway accepted a halt made here, whether or not the status can be read after it. */
   onHalted(): void
+  /** The same for the cancel of a waiting target change. */
+  onCancelled(): void
 }
 
 const QUIET_CLOSE = 'btn acct-btn settings__close'
 
-export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, onHalted }: Props) {
+export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, onHalted, onCancelled }: Props) {
   const close = (): void => onState(MENU_CLOSED)
   return (
     <>
@@ -53,7 +55,7 @@ export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, on
       </button>
       {value ? (
         <SessionContext.Provider value={value}>
-          <SignedInMenu state={state} onState={onState} onOpenLog={onOpenLog} onOpenSettings={onOpenSettings} onHalted={onHalted} />
+          <SignedInMenu state={state} onState={onState} onOpenLog={onOpenLog} onOpenSettings={onOpenSettings} onHalted={onHalted} onCancelled={onCancelled} />
         </SessionContext.Provider>
       ) : (
         <Sheet open={state.menu} onClose={close} title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
@@ -66,7 +68,7 @@ export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, on
   )
 }
 
-function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted }: Omit<Props, 'value'>) {
+function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onCancelled }: Omit<Props, 'value'>) {
   const session = useSession()
   const { status, gateway } = session
   const [busy, setBusy] = useState(false)
@@ -172,7 +174,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted }: O
         <ContributionForm gateway={gateway} />
       </Sheet>
 
-      <TargetSheet open={state.sub === 'target'} onClose={back('target')} />
+      <TargetSheet open={state.sub === 'target'} onClose={back('target')} onCancelled={onCancelled} />
     </>
   )
 }
@@ -214,7 +216,7 @@ function LedgerFacts({ status, ok, unread }: { status: Status; ok: boolean; unre
 }
 
 /** The target in force, a waiting change with its cancel, and the window that proposes a new one. */
-function TargetSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose(): void; onCancelled(): void }) {
   const session = useSession()
   const { status, gateway } = session
   // Read again whenever the ledger has moved, so the sheet never shows a past change.
@@ -269,6 +271,7 @@ function TargetSheet({ open, onClose }: { open: boolean; onClose(): void }) {
         target.reload()
       } else {
         await gateway.deletePendingTarget()
+        onCancelled()
         await session.reload()
         target.reload()
         setConfirmFor(null)

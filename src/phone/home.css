@@ -262,3 +262,14 @@
     font-weight: 700;
   }
 }
+
+/* Words held back while the plan is read again: they keep their place, and a "?" among them keeps the focus. A read
+   answered at once changes nothing: they go only when it takes a while. */
+.phome__held {
+  visibility: hidden;
+  transition: visibility 0s linear 0.4s;
+}
+
+.phome__held .tip {
+  visibility: visible;
+}
