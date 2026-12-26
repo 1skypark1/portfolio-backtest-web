@@ -64,7 +64,7 @@ describe('an expired session (X5)', () => {
   it.each([
     ['halt', (s: ReturnType<typeof setup>['session']) => s.gateway.postHalt()],
     ['skip', (s: ReturnType<typeof setup>['session']) => s.gateway.postSkip('0')],
-    ['cancel a waiting target', (s: ReturnType<typeof setup>['session']) => s.gateway.deletePendingTarget()],
+    ['cancel a waiting target', (s: ReturnType<typeof setup>['session']) => s.gateway.deletePendingTarget({ targetHashPrefix: '00000001', effectiveAt: '2000-01-06T14:30:00.000Z' })],
     ['propose a target', (s: ReturnType<typeof setup>['session']) => s.gateway.postTarget({ assets: [], rule: { kind: 'none' }, cooldownHours: 0 })],
     ['compute extra funds', (s: ReturnType<typeof setup>['session']) => s.gateway.getContribution('10.00')],
     ['read the target', (s: ReturnType<typeof setup>['session']) => s.gateway.getTarget()],

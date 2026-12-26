@@ -11,14 +11,16 @@ import { homeState } from '../features/account/HomeScreen'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar } from '../features/account/parts'
-import { ErrorBox, Loaded } from '../features/account/ui'
+import { cutoffPassed, placingOf, rowText, whichRows } from '../features/account/placing'
+import { ErrorBox, Loaded, SlowRetry } from '../features/account/ui'
+import { useNow } from '../features/account/useNow'
 import type { Resource } from '../features/account/useResource'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
-import { LegRows, PlanSheet, ShortNote, cutoffPassed, mayPlaceOrders } from './PhoneHomePlan'
+import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
 import { Sheet } from '../components/Sheet'
 import './home.css'
 
@@ -58,20 +60,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const [symbol, setSymbol] = useState<string | null>(null)
   const [totalOpen, setTotalOpen] = useState(false)
   // The card says 「오늘」 and 「내일」 and stops saying to place orders at the cutoff, and the read time leaves today's date
-  // out: a screen left open has to say all of it again. On the whole minute, so that a cutoff is not said up to a minute late.
-  const [, setMinute] = useState(0)
-  useEffect(() => {
-    let clock = 0
-    const wait = (): void => {
-      clock = window.setTimeout(() => {
-        setMinute((m) => m + 1)
-        wait()
-      }, 60_000 - (Date.now() % 60_000))
-    }
-    wait()
-    return () => window.clearTimeout(clock)
-  }, [])
-  const now = new Date()
+  // out: a screen left open has to say all of it again.
+  const now = useNow()
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const healthy = ledgerOk(status)
@@ -101,6 +91,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     if (failed.goneAt === null) setFailed({ ...failed, goneAt: planReads })
     else if (planReads > failed.goneAt) setFailed(null)
   }
+  // Read again after an answer that was lost: it was skipped after all.
+  if (failed && plan.status === 'ready' && plan.data?.planId === failed.planId && plan.data.state === 'SKIPPED') setFailed(null)
   const skipError = failed?.message ?? ''
   const openNow = useRef(planOpen)
   openNow.current = planOpen
@@ -177,7 +169,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       )}
 
-      <StateCard now={now} status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+      <StateCard now={now} status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -259,7 +251,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           </dl>
         ) : null}
       </Sheet>
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} held={held} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -344,6 +336,8 @@ interface StateProps {
   unread: Unread
   /** The status or the plan is being read again. */
   held: boolean
+  /** Any of what the home shows is. */
+  reading: boolean
   onRetry?(): void
   /** A skip that failed after its sheet was closed. */
   skipError: string
@@ -352,7 +346,7 @@ interface StateProps {
 }
 
 /** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
-function StateCard({ status, account, plan, reload, unread, held, onRetry, skipError, now, onOpenPlan }: StateProps) {
+function StateCard({ status, account, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
@@ -362,11 +356,15 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
   // the card does not jump on every return.
-  const mayPlace = orders !== null && mayPlaceOrders(orders, status.halted, doubt, now)
+  const placing = orders === null ? 'closed' : placingOf(orders, { halted: status.halted, doubt, held: false }, now)
+  const mayPlace = placing === 'may'
+  // How many are left is known only when no row has an order of another quantity.
+  const left = orders !== null && whichRows(orders) === 'left' && !orders.legs.some((leg) => leg.match === 'different') ? orders.legs.filter((leg) => leg.match === 'none').length : null
   let due = ''
   if (orders?.state === 'PROPOSED') {
     const at = deadlineText(orders.cutoffAt, now)
-    if (!cutoffPassed(orders, now)) due = `${at}까지`
+    if (placing === 'placed') due = orders.funded ? '지금 낼 줄이 없습니다' : ''
+    else if (!cutoffPassed(orders, now)) due = `${at}까지`
     else due = Number.isNaN(Date.parse(orders.cutoffAt)) ? '컷오프 지남' : `컷오프 지남 · ${at}`
   }
   const inside =
@@ -384,7 +382,7 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
       detail = orders ? `부족한 달러 ${usd(orders.dollars.shortUsd)}${due ? ` · ${due}` : ''}` : ''
       break
     case 'plan':
-      title = orders ? `주문 ${orders.legs.length}건` : '계획 있음'
+      title = orders ? (left === null ? `주문 ${orders.legs.length}건` : `남은 주문 ${left}건`) : '계획 있음'
       detail = due
       break
     case 'executing':
@@ -464,10 +462,10 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
       {orders ? (
         <div className="phome__orders">
           <LegRows plan={orders} tifInSheet={orders.state === 'PROPOSED'} />
-          {orders.funded || !mayPlace ? null : <ShortNote plan={orders} held={held} />}
+          {orders.funded || !(mayPlace || placing === 'placed') ? null : <ShortNote plan={orders} held={held} />}
           {orders.state === 'PROPOSED' ? (
             <p className="phome__nobot" data-testid="home-no-orders-note">
-              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null}
+              이 앱은 주문을 내지 않습니다.{mayPlace || placing === 'placed' ? <span className={held ? 'phome__held' : undefined}> {rowText(orders) || '토스 앱에서 직접 냅니다.'}</span> : null}
             </p>
           ) : null}
         </div>
@@ -489,6 +487,8 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
         </div>
       ) : plan.status === 'error' ? (
         <ErrorBox error={plan.error} onRetry={reload} />
+      ) : (reading || plan.status === 'loading') && onRetry ? (
+        <SlowRetry onRetry={onRetry} />
       ) : null}
     </section>
   )

@@ -1,7 +1,7 @@
 // 내 메뉴 on a phone (#159): the log, the target, the extra funds, the notification, the settings, the ledger, halting and
 // signing out. Fake gateway (synthetic examples) only.
 
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
@@ -260,29 +260,69 @@ test('the target sheet reads the status and the target again when it opens', asy
   await expect.poll(() => callsTo(gw, 'GET', '/api/v1/status').length).toBeGreaterThan(statusReads)
 })
 
-for (const [name, next] of [
-  ['another change', () => NEW_PENDING()],
-  ['no change any more', () => null],
+/** The example change, cancelled and proposed again a day later: the same contents, so the same hash. */
+const AGAIN = () => ({ ...freshGateway().target.pending, effectiveAt: '2000-01-07T14:30:00.000Z' })
+const asked = (pending: Record<string, string>) => `?${new URLSearchParams({ targetHashPrefix: pending.targetHashPrefix!, effectiveAt: pending.effectiveAt! })}`
+
+for (const [name, next, says] of [
+  ['another change', NEW_PENDING, '대기 중인 변경이 바뀌었습니다'],
+  ['the same change proposed again', AGAIN, '대기 중인 변경이 바뀌었습니다'],
+  ['no change any more', () => null, '대기 중인 변경이 더 이상 없습니다'],
 ] as const) {
-  test(`confirming a cancel when ${name} is waiting sends no cancel and shows that`, async ({ page }) => {
+  test(`confirming a cancel when ${name} is waiting cancels nothing and shows that (#168)`, async ({ page }) => {
     const gw = freshGateway()
+    const shown = gw.target.pending
     await open(page, gw)
     await page.getByTestId('home-target-pending').click()
     await page.getByTestId('target-cancel').click()
     await expect.poll(() => focused(page)).toBe('target-keep')
-    gw.target = { ...gw.target, pending: next() }
-    if (!next()) gw.status = { ...gw.status, targetPending: null }
+    const waiting = next()
+    gw.target = { ...gw.target, pending: waiting }
+    gw.status = { ...gw.status, targetPending: waiting && { effectiveAt: waiting.effectiveAt } }
+    const reads = callsTo(gw, 'GET', '/api/v1/target').length
     await page.getByTestId('target-cancel-confirm').click()
-    await expect(page.getByTestId('target-sheet').getByTestId('action-error')).toBeVisible()
-    expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(0)
+    await expect(page.getByTestId('target-sheet').getByTestId('action-error')).toContainText(says)
+    // It names the change it showed, and what waits is read only after the refusal.
+    const sent = callsTo(gw, 'DELETE', '/api/v1/target/pending')
+    expect(sent.map((c) => c.query)).toEqual([asked(shown)])
+    expect(gw.calls.slice(0, gw.calls.indexOf(sent[0]!)).filter((c) => c.method === 'GET' && c.path === '/api/v1/target')).toHaveLength(reads)
+    expect(gw.target.pending).toEqual(waiting)
     await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
-    if (next()) {
-      await expect(page.getByTestId('target-pending')).toContainText('NEW')
+    if (waiting) {
+      if (waiting.targetHashPrefix === 'feedfeed') await expect(page.getByTestId('target-pending')).toContainText('NEW')
       await expect.poll(() => focused(page)).toBe('target-cancel')
+      // The change now on the screen can be cancelled.
+      await page.getByTestId('target-cancel').click()
+      await page.getByTestId('target-cancel-confirm').click()
+      await expect(page.getByTestId('target-pending')).toHaveCount(0)
+      expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')[1]!.query).toBe(asked(waiting))
     } else {
       await expect(page.getByTestId('target-pending')).toHaveCount(0)
       await expect.poll(() => focused(page)).toBe('target-open')
     }
+  })
+}
+
+for (const [name, answer, says] of [
+  ['is refused as malformed', (route: Route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_pending"}' }), 'invalid_pending'],
+  ['loses its connection', (route: Route) => route.abort('internetdisconnected'), '게이트웨이에 연결하지 못했습니다'],
+] as const) {
+  test(`a cancel that ${name} says so and can be sent again (#168)`, async ({ page }) => {
+    const gw = freshGateway()
+    await open(page, gw)
+    await page.getByTestId('home-target-pending').click()
+    const refuse = (route: Route) => (route.request().method() === 'DELETE' ? answer(route) : route.fallback())
+    await page.route('**/api/v1/target/pending?*', refuse)
+    await page.getByTestId('target-cancel').click()
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('action-error')).toContainText(says)
+    await expect(page.getByTestId('target-pending')).toBeVisible()
+    expect(gw.target.pending).not.toBeNull()
+    // The question stays, so the same cancel can be sent again.
+    await page.unroute('**/api/v1/target/pending?*', refuse)
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('target-pending')).toHaveCount(0)
+    await expect(page.getByTestId('action-error')).toHaveCount(0)
   })
 }
 

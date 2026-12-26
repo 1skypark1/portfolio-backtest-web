@@ -64,8 +64,9 @@ async fn a_cancelled_change_is_recorded_after_the_wait() {
     let h = start(fixed()).await;
     h.gw.propose_target(target_3()).unwrap();
     h.gw.propose_target(changed_target()).unwrap();
+    let change = h.shown_change();
 
-    let answer = h.held_up(WAIT, || h.gw.cancel_pending_target());
+    let answer = h.held_up(WAIT, || h.gw.cancel_pending_target(&change));
 
     assert_eq!(answer, Ok(()));
     recorded_after_the_wait(&h, "TARGET_CANCELED");

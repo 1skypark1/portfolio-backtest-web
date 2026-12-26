@@ -451,7 +451,7 @@ test('a failed reread does not pass old values off as new, and trying again give
   await expect.poll(() => focused(page)).toBe('home-status')
 })
 
-test('a failed reread of an open plan stops saying to place it, and the sheet and the focus stay', async ({ page }) => {
+test('a failed reread of an open plan stops saying to place it or to skip it, and the sheet and the focus stay', async ({ page }) => {
   const gw = freshGateway()
   gw.plan.plan.funded = true
   await open(page, gw)
@@ -463,7 +463,8 @@ test('a failed reread of an open plan stops saying to place it, and the sheet an
   await comeBack(page)
   await expect(sheet).toContainText('다시 읽지 못했습니다')
   await expect(sheet.getByTestId('manual-guide')).toHaveCount(0)
-  await expect(page.getByTestId('skip-button')).toBeFocused()
+  await expect(page.getByTestId('skip-button')).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: '닫기', exact: true })).toBeFocused()
   await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접 냅니다')
   await expect(page.getByTestId('home-status')).not.toContainText('낼 수 있습니다')
 })
@@ -829,3 +830,35 @@ test('a read that never answers does not hold the words back once a newer one ha
   await expect(place).toBeVisible()
   await expect(page.getByTestId('home-asof')).not.toContainText('다시 읽는 중')
 })
+
+test('a skip whose answer was lost reads the plan again, and does not call a skipped plan not skipped (#191)', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await page.route('**/skip', (route) => {
+    gw.plan.plan.state = 'SKIPPED'
+    return route.abort()
+  })
+  await page.getByTestId('plan-open').click()
+  await page.getByTestId('skip-button').click()
+  await page.getByTestId('skip-confirm').click()
+  await expect(page.getByTestId('plan-sheet').getByTestId('plan-state')).toContainText('건너뜀')
+  await expect(page.getByTestId('skip-error')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('home-status')).toContainText('건너뜀')
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the way to try a read that never answers again can be read on the halted card, in ${colorScheme} (#191)`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    await page.clock.install({ time: new Date('2000-01-03T16:00:00.000Z') })
+    await open(page, haltedWithBothSides())
+    const card = page.getByTestId('home-status')
+    await expect(card.getByTestId('leg-row')).toHaveCount(2)
+    await hold(page, '/api/v1/plans/current')
+    await comeBack(page)
+    await page.clock.fastForward(10_000)
+    await expect(card.getByTestId('slow-retry')).toBeVisible()
+    expect(await faintText(page, '[data-testid="home-status"]')).toEqual([])
+    expect((await card.getByTestId('slow-retry').boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  })
+}

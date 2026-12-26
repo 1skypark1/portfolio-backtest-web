@@ -2,11 +2,12 @@
 // the address moves between the account tabs. On a phone the account tabs are two screens: the home (also what
 // `#/rebalance`, the notification's address, opens) and the log, with 내 메뉴 over both.
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AccountScreen, AccountView } from '../features/account/AccountScreen'
 import type { GatewayError } from '../api/gateway'
 import { LogScreen } from '../features/account/LogScreen'
 import { useAccountSession, useSession } from '../features/account/session'
+import { useReread } from '../features/account/useReread'
 import type { AccountTabId } from '../router/tabs'
 import { focusIfLost } from '../components/focus'
 import { PhoneHomeView } from './PhoneHomeView'
@@ -44,8 +45,8 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
   const signedIn = useRef(false)
   if (value) signedIn.current = true
 
-  // The app came back to the front, or a notification was tapped (public/sw.js says so: the address may not change).
-  const again = useEffectEvent(() => {
+  // The app came back to the front, or a notification was tapped.
+  const again = (): void => {
     if (phase.kind === 'error') {
       // Nothing on the error screen is read on its own: the whole check runs. With nothing focused, neither its failure
       // nor its success moves the focus.
@@ -57,26 +58,13 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
     if (!value) return
     void value.refresh()
     setRound((n) => n + 1)
+  }
+  useReread(again, () => {
+    // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
+    const open = document.querySelectorAll('dialog[open], .tip__pop')
+    if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
+    again()
   })
-  useEffect(() => {
-    const back = (): void => {
-      if (document.visibilityState === 'visible') again()
-    }
-    const told = (event: MessageEvent): void => {
-      if ((event.data as { pbl?: unknown } | null)?.pbl !== 'notification') return
-      // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
-      const open = document.querySelectorAll('dialog[open], .tip__pop')
-      if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
-      again()
-    }
-    const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
-    document.addEventListener('visibilitychange', back)
-    worker?.addEventListener('message', told)
-    return () => {
-      document.removeEventListener('visibilitychange', back)
-      worker?.removeEventListener('message', told)
-    }
-  }, [])
 
   // Moving between the home and the log takes the focused control away: it goes to the way back.
   const wasLog = useRef(log)

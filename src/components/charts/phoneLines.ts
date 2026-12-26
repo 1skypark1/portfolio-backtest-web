@@ -60,9 +60,9 @@ export function useViewportWidth(phone: boolean): number {
   return useSyncExternalStore(onResize, () => (phone ? window.innerWidth : 390), () => 390)
 }
 
-/** The plot's width: the viewport less the page's two margins and what the grid keeps at its sides. */
-export function plotWidth(viewport: number, grid: { left: number; right: number }): number {
-  return viewport - 32 - grid.left - grid.right
+/** The plot's width: the viewport less the page's two margins, the padding of a card around it (both sides) and what the grid keeps. */
+export function plotWidth(viewport: number, grid: { left: number; right: number }, padding = 0): number {
+  return viewport - 32 - padding - grid.left - grid.right
 }
 
 /**
