@@ -16,7 +16,8 @@ const read = (p) => readFileSync(here(p), 'utf8')
 const ci = read('../.github/workflows/ci.yml')
 const gateWf = read('../.github/workflows/data-gate.yml')
 const lock = read('../.github/workflows/lock-owner-issues.yml')
-const workflows = { 'ci.yml': ci, 'data-gate.yml': gateWf, 'lock-owner-issues.yml': lock }
+const landWf = read('../.github/workflows/land.yml')
+const workflows = { 'ci.yml': ci, 'data-gate.yml': gateWf, 'lock-owner-issues.yml': lock, 'land.yml': landWf }
 const pathsScript = here('paths.sh')
 const statusScript = here('post-check-data-status.sh')
 
@@ -120,7 +121,7 @@ test('every action is pinned to a full commit SHA, and no checkout keeps the tok
     for (const ref of withUses) assert.match(ref, /@[0-9a-f]{40}$/, `${file}: ${ref}`)
   }
   const checkouts = Object.values(workflows).flatMap((source) => source.split('\n').flatMap((l, i, all) => (l.includes('actions/checkout@') ? [all.slice(i, i + 8).join('\n')] : [])))
-  assert.equal(checkouts.length, 3)
+  assert.equal(checkouts.length, 10)
   for (const c of checkouts) assert.match(c, /persist-credentials: false/)
 })
 
@@ -151,8 +152,9 @@ function scopeOutputs() {
 /** The checks no CI job runs (owner, 2026-12-26: no macOS job), by the name ops/paths.sh gives them. */
 const macOnly = { 'test:rust': 'rust', 'test:e2e': 'e2e' }
 
-test('no job runs on macOS, and ops/land.sh and ops/release-check.sh run what CI leaves to this Mac', () => {
+test('only land.yml runs on macOS, and ops/land.sh and ops/release-check.sh run what ci.yml leaves out', () => {
   for (const [file, source] of Object.entries(workflows)) {
+    if (file === 'land.yml') continue
     assert.doesNotMatch(uncommented(source), /macos/i, `${file} asks for a macOS runner`)
     for (const [, runner] of uncommented(source).matchAll(/runs-on:(.*)$/gm)) assert.match(runner, /^ ubuntu-\d+\.\d+$/, file)
   }
