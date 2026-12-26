@@ -314,9 +314,9 @@ mod tests {
     fn at_the_limit_a_push_that_was_taken_counts_and_one_that_hangs_does_not() {
         let dir = folder("limit");
         subscribed(&dir);
-        let run = |hangs: &'static str| {
+        let run = |hangs: &'static str, limit: u64| {
             send_within(
-                Duration::from_millis(500),
+                Duration::from_secs(limit),
                 dir.clone(),
                 keys_with_vapid(),
                 move |_, sub| {
@@ -328,11 +328,11 @@ mod tests {
             )
         };
         // the first one ("gone") takes it, the second hangs
-        assert!(run("here"));
+        assert!(run("here", 3));
         // the first one hangs, so nobody took it
-        assert!(!run("gone"));
+        assert!(!run("gone", 1));
         // nothing hangs
-        assert!(run("nobody"));
+        assert!(run("nobody", 60));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

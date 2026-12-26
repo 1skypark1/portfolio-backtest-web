@@ -36,7 +36,7 @@
 # Each goes out once in an outage. An outage lasts until STEADY seconds up, a deliberate stop or a hold; a start that dies
 # again belongs to it, and down_total adds up its times down. told_NAME is how often the alert was tried. It is saved before
 # the alert goes out, so a run that is cut off does not repeat it. A command that failed or gave no answer in NOTIFY_MAX
-# seconds sets again_NAME, the time of the next try; if only the answer was lost, the same alert arrives twice.
+# seconds sets again_NAME, the time of the next try; if only the answer was lost, the same alert arrives again.
 #
 # When the state cannot be saved, see by_the_clock.
 #
