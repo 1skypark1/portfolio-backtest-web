@@ -55,6 +55,7 @@
   }
 
   /* The sheet's screen: the list, or what took its place. */
+  .phmenu__unavailable,
   .phmenu__screen,
   .phmenu__body,
   .phmenu__target,

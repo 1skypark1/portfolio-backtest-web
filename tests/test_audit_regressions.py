@@ -20,6 +20,7 @@ from pipeline.sources.fred import parse_fred_csv
 from pipeline.sources.other import BlsAdapter
 from pipeline.sources.yahoo import YahooValueAdapter, parse_chart
 from pipeline.validation import (
+    _check_corrections,
     check_adj_vs_dividends,
     check_distribution_cadence,
     check_duplicate_amounts,
@@ -92,6 +93,34 @@ def test_corrections_that_no_longer_fit_the_source_are_flagged():
     assert apply_corrections(raw, [{"action": "remove", "date": "2030-01-02", "amount": 0.5, "source": "", "basis": ""}])[1][0]["status"] == "stale"
 
 
+def test_an_add_waits_for_the_source_to_reach_its_day_and_is_then_applied():
+    raw = bars([100.0, 99.0, 100.0, 82.0])
+    fix = [{"action": "add", "date": raw["date"][3], "amount": 18.5, "source": "", "basis": ""}]
+    before = raw.iloc[:3]
+    waiting, results = apply_corrections(before, fix)
+    assert results[0]["status"] == "pending" and _check_corrections(results)[0]
+    assert (waiting["dividend"] == 0).all() and not waiting["corrected"].any()
+    applied, results = apply_corrections(raw, fix)
+    assert results[0]["status"] == "applied" and applied["dividend"].iloc[3] == 18.5
+    # A day the source has passed without a row is not a day to wait for.
+    gap = raw.drop(index=2).reset_index(drop=True)
+    results = apply_corrections(gap, [{**fix[0], "date": raw["date"][2]}])[1]
+    assert results[0]["status"] == "stale" and not _check_corrections(results)[0]
+    # Nor is a day far past the source's end, such as a mistyped year.
+    assert apply_corrections(before, [{**fix[0], "date": "2025-01-10"}])[1][0]["status"] == "stale"
+
+
+def test_a_partly_recorded_year_end_payout_is_a_conflict_not_superseded():
+    fix = next(f for f in REAL_REGISTRY["series"]["VDIGX"]["distributionCorrections"] if f["date"] == "2026-12-23")
+    raw = bars([32.68, 32.72, 26.75], start="2026-12-21")
+    assert raw["date"][2] == "2026-12-23"
+    income, short, long = 0.221400, 0.415131, 5.590148
+    assert fix["amount"] == pytest.approx(income + short + long, abs=1e-9)
+    for recorded, status in ((income, "conflict"), (long, "conflict"), (short + long, "conflict"), (6.227, "superseded"), (6.23, "superseded")):
+        raw.loc[2, "dividend"] = recorded
+        assert apply_corrections(raw, [fix])[1][0]["status"] == status, recorded
+
+
 def test_superseded_add_does_not_double_count_when_yahoo_later_records_it(tmp_path):
     registry = fake_market_registry()
     market = FakeMarket()
@@ -137,7 +166,7 @@ def test_correction_flows_through_every_chain_that_uses_the_series(tmp_path):
 
 
 @pytest.mark.parametrize("series_id, day, action", [
-    ("VOO", "2014-12-18", "add"), ("VDIGX", "2002-12-26", "add"), ("QQQ", "2010-06-25", "remove"),
+    ("VOO", "2014-12-18", "add"), ("VDIGX", "2002-12-26", "add"), ("VDIGX", "2026-12-23", "add"), ("QQQ", "2010-06-25", "remove"),
     ("QQQ", "2011-12-27", "remove"), ("QQQ", "2020-09-21", "add"), ("QLD", "2023-09-20", "remove"),
 ])
 def test_registry_carries_the_reviewed_corrections_with_their_evidence(series_id, day, action):
@@ -176,7 +205,7 @@ def test_real_dividend_records_tie_to_filed_fiscal_totals():
     for series_id, filed in FILED.items():
         raw = read_raw(PROJECT_ROOT / "data" / "raw", "yahoo", series_id)[0]
         fixed, results = apply_corrections(raw, REAL_REGISTRY["series"][series_id].get("distributionCorrections"))
-        assert all(r["status"] == "applied" for r in results)
+        assert _check_corrections(results)[0], results
         passed, detail = check_filed_distributions(with_total_returns(fixed), filed)
         assert passed, f"{series_id}: {detail}"
         # And the checks catch the uncorrected record, except where no correction was needed.

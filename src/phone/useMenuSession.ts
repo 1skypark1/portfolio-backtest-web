@@ -56,8 +56,13 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
       void reread()
       return
     }
-    // Without a session (the login screen, a check on its way) there is nothing to ask again.
-    if (!value) return
+    // The login screen has nothing to ask again.
+    if (phase.kind === 'anon') return
+    // A first read can be on its way for good (the gateway out of reach, and a fetch has no time limit): the new one counts.
+    if (!value) {
+      void reread()
+      return
+    }
     void value.refresh()
     onReturn?.()
   }
@@ -70,7 +75,7 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
 
   // The menu shows the state it was opened on.
   const opened = useEffectEvent(() => {
-    if (phase.kind === 'authed' || phase.kind === 'error') void reread()
+    if (phase.kind !== 'anon') void reread()
   })
   useEffect(() => {
     if (menu.menu) opened()
