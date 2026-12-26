@@ -150,8 +150,12 @@ test('the menu retries with its button, and a return to the app reads again', as
   await menuButton(page).click()
   await expect(page.getByTestId('menu-unread')).toBeVisible()
   await page.getByTestId('menu-retry').focus()
+  const reads = () => gw.calls.filter((c) => c.path === '/api/v1/status').length
+  const before = reads()
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('menu-unread')).toBeVisible()
+  // The button takes no press while it reads, so the second one waits for the first read to end.
+  await expect.poll(reads).toBeGreaterThan(before)
+  await expect(page.getByTestId('menu-retry')).toHaveText('다시 시도')
   await expect(page.getByTestId('menu-retry')).toBeFocused()
   gw.force.clear()
   await page.keyboard.press('Enter')
