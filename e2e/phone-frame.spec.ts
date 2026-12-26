@@ -149,3 +149,20 @@ test('from 768 the focus ring in the market table is the colour of the text', as
     expect(ring, selector).toBe(text)
   }
 })
+
+test('the read time stays on the screen at 200% text while it is being read again', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, freshGateway())
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expect(page.getByTestId('home-status')).toBeVisible()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/v1/status', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.getByTestId('phone-menu-open').click()
+  await expect(page.getByTestId('home-asof')).toContainText('다시 읽는 중')
+  expect(await page.locator(SCREEN.home).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  release()
+})

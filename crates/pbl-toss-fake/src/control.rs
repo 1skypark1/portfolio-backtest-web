@@ -81,6 +81,12 @@ impl Control {
             },
         );
     }
+    /// The quote of `symbol` says `currency`, whatever its market is.
+    pub fn set_quote_currency(&self, symbol: &str, currency: &str) {
+        self.lock()
+            .quote_currency
+            .insert(symbol.into(), currency.into());
+    }
     pub fn remove_quote(&self, symbol: &str) {
         self.lock().quotes.remove(symbol);
     }
