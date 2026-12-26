@@ -227,7 +227,12 @@ def real_seed(tmp_path_factory):
     root = tmp_path_factory.mktemp("real_seed")
     layout = Layout(root)
     layout.registry_path.parent.mkdir(parents=True)
-    shutil.copy2(REAL_ROOT.registry_path, layout.registry_path)
+    registry = read_json(REAL_ROOT.registry_path)
+    # The registry of the replayed time: a correction entered later would be an add months ahead of the source.
+    for cfg in registry["series"].values():
+        if "distributionCorrections" in cfg:
+            cfg["distributionCorrections"] = [fix for fix in cfg["distributionCorrections"] if fix["date"] <= f"{REPLAY_NOW:%Y-%m-%d}"]
+    layout.registry_path.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
     shutil.copytree(REAL_ROOT.verification_dir, layout.verification_dir)
     code = run_update("full", root=root, adapters=replay_adapters("2026-10-26"), now=SEED_NOW, log=quiet, init_baseline=True)
     assert code == 0, read_json(layout.reports_dir / "last_run.json")["failedChecks"]
