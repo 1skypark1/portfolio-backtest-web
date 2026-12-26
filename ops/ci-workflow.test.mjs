@@ -210,7 +210,7 @@ test('every develop commit gets its own full run: no newer push drops a queued o
   ])
 })
 
-test('check:data, the one check CI cannot run, also runs the tests that need the real data', () => {
+test('check:data, which CI cannot run, also runs the tests that need the real data', () => {
   const { scripts } = JSON.parse(read('../package.json'))
   const chain = scripts['check:data'].split(' && ')
   for (const step of ['npm test', 'npm run test:py', 'PBL_REQUIRE_REAL_DATA=1 cargo test --release --locked -p pbl-engine --test realdata']) {
