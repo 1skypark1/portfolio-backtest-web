@@ -80,7 +80,7 @@ export function LoginScreen({ onSignedIn, notice = '' }: { onSignedIn(): void; n
           {notice}
         </p>
       ) : null}
-      <p className="acct-muted">실계좌 화면은 패스키로 로그인한 뒤에 열립니다. 실험실은 로그인 없이 쓸 수 있습니다.</p>
+      <p className="acct-muted">실계좌 화면은 패스키로 로그인한 뒤에 열립니다. 백테스트는 로그인 없이 쓸 수 있습니다.</p>
       {!supported ? (
         <p className="acct-notice" role="alert" data-testid="no-passkeys">
           이 브라우저에서는 패스키를 쓸 수 없습니다. 홈 화면에 추가한 앱이나 최신 Safari·Chrome에서 여세요.

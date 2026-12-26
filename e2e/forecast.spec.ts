@@ -1,4 +1,4 @@
-// The 전망 tab (issue #129) on the synthetic dataset: it sits right after 실험실, computes a plan from the typed fields and a
+// The 전망 tab (issue #129) on the synthetic dataset: it sits right after 백테스트, computes a plan from the typed fields and a
 // copy of a lab portfolio, keeps both forecasts on screen, and stores nothing of what was typed.
 
 import { expect, test, goTab } from './fixtures'
@@ -41,10 +41,10 @@ async function fillPlan(page: Page): Promise<void> {
   await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
 }
 
-test('is the tab right after 실험실 and shows probability, interval, the lowered run and the chart', async ({ page }) => {
+test('is the tab right after 백테스트 and shows probability, interval, the lowered run and the chart', async ({ page }) => {
   await openForecast(page)
   const labels = await page.getByTestId('nav').locator('ul .tab__label').allTextContents()
-  expect(labels).toEqual(['홈', '시장', '리밸런스', '실험실', '전망', '기록'])
+  expect(labels).toEqual(['홈', '시장', '리밸런스', '백테스트', '전망', '기록'])
   await expect(page.getByTestId('forecast-missing')).toContainText('지금 나이')
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
@@ -585,7 +585,7 @@ test('shows the tax paid as an estimate, says what it assumed, and drops it all 
   const tax = page.getByTestId('forecast-tax')
   await expect(tax).toContainText('낸 세금(추정, 오늘 구매력)')
   await expect(page.getByTestId('forecast-limits')).toContainText('금융소득종합과세와 건강보험료')
-  await expect(tax).toContainText('실험실')
+  await expect(tax).toContainText('백테스트')
   await expect(page.getByTestId('forecast-tax-basis')).toContainText('취득가를 적지 않은')
   const assumed = await page.getByTestId('forecast-success').textContent()
 

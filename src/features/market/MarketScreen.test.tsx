@@ -8,7 +8,7 @@ import type { MarketFile, MarketSeries } from '../../lib/market'
 import { hashForRoute, routeFromHash } from '../../router/router'
 import { MarketView } from './MarketScreen'
 import { US_STOCKS } from './stockModel'
-import { MARKET_PERIODS } from './summaryModel'
+import { MARKET_PERIODS, PERIOD_WORDS } from './summaryModel'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
   return {
@@ -197,7 +197,7 @@ describe('the stale-data banner', () => {
 
 
 /** The table's period columns, 1D to 1Y. */
-const PERIODS = MARKET_PERIODS.map((p) => p.label)
+const PERIODS = MARKET_PERIODS.map((p) => PERIOD_WORDS[p.label])
 /** One table row's markup, up to its end. */
 const tableRow = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-row-${id}"`)).split('</tr>')[0]!
 /** The opening tag of the change inside one period cell of a row. */
@@ -294,7 +294,7 @@ describe('the 시장 요약 above the table', () => {
     const table = html.slice(html.indexOf('data-testid="market-table"'))
     expect([...table.matchAll(/data-testid="market-row-(\w+)"/g)].map((m) => m[1])).toEqual(['C', 'A', 'B'])
     expect(html).toMatch(/aria-sort="descending"[^>]*>\s*<button[^>]*data-testid="market-sort-change1m"/)
-    expect(html).toContain('1M 높은 순')
+    expect(html).toContain('1개월 높은 순')
   })
 
   it('draws every asset once, prices and 금리 자산 in two blocks, each in the table order for its period', () => {
@@ -315,7 +315,7 @@ describe('the 시장 요약 above the table', () => {
       series({ id: 'UST10Y', kind: 'rate', group: '금리', dates, levels: [4.0, 4.0, 4.25] }),
     ])
     const inSummary = (id: string) => new RegExp(`data-testid="market-summary-value-${id}"[^>]*>([^<]*)<`).exec(html)?.[1]
-    const inTable = (id: string) => new RegExp(`data-testid="market-row-${id}"[\\s\\S]*?data-label="1M"[^>]*>(?:<span[^>]*>)?([^<]*)<`).exec(html)?.[1]
+    const inTable = (id: string) => new RegExp(`data-testid="market-row-${id}"[\\s\\S]*?data-label="1개월"[^>]*>(?:<span[^>]*>)?([^<]*)<`).exec(html)?.[1]
     for (const [id, text] of [['UP', '+10.00%'], ['DOWN', '−5.00%'], ['UST10Y', '+25bp'], ['NEW', '—']] as const) {
       expect(inSummary(id)).toBe(text)
       expect(inTable(id)).toBe(text)
@@ -345,8 +345,8 @@ describe('the 시장 요약 above the table', () => {
     ])
     expect(rowOf(html, 'SP500')).toContain('class="rk__val look-review"')
     expect(rowOf(html, 'UST10Y')).toContain('class="rk__val look-rate"')
-    expect(changeTag(tableRow(html, 'SP500'), '1M')).toContain('look-review')
-    expect(changeTag(tableRow(html, 'UST10Y'), '1M')).toContain('look-rate')
+    expect(changeTag(tableRow(html, 'SP500'), '1개월')).toContain('look-review')
+    expect(changeTag(tableRow(html, 'UST10Y'), '1개월')).toContain('look-rate')
   })
 
   it('writes every look in the same class as the table does: one rule for the number in both places', () => {
@@ -359,7 +359,7 @@ describe('the 시장 요약 above the table', () => {
       rising('SP500', { check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
     ])
     const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
-    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1M') ?? '')?.[1]
+    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1개월') ?? '')?.[1]
     const expected = { UP: 'tone-up', DOWN: 'tone-down', SAME: 'tone-flat', UST10Y: 'look-rate', SP500: 'look-review' }
     for (const [id, cls] of Object.entries(expected)) {
       expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
@@ -375,11 +375,11 @@ describe('the 시장 요약 above the table', () => {
       series({ id: 'SP500', dates: short, levels: [5], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
     ])
     const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
-    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1M') ?? '')?.[1]
+    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1개월') ?? '')?.[1]
     for (const [id, cls] of Object.entries({ NEW: 'look-none', UST10Y: 'look-rate', SP500: 'look-review' })) {
       expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
       expect(tableClass(id), `table ${id}`).toBe(cls)
-      expect(changeTag(tableRow(html, id), '1M'), `table ${id}`).toContain('title="비교할 종가가 모자랍니다"')
+      expect(changeTag(tableRow(html, id), '1개월'), `table ${id}`).toContain('title="비교할 종가가 모자랍니다"')
     }
   })
 

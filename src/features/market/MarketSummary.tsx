@@ -6,7 +6,7 @@ import { useMemo, useRef, type KeyboardEvent } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import { plain } from '../../lib/format'
 import type { MarketRow } from '../../lib/market'
-import { asOfMix, lookClass, MARKET_PERIODS, summarizeByPeriod, USDKRW_STALE_DAYS, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
+import { asOfMix, lookClass, MARKET_PERIODS, PERIOD_WORDS, summarizeByPeriod, USDKRW_STALE_DAYS, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
 import './look.css'
 import './summary.css'
 
@@ -46,7 +46,7 @@ export function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeri
     <div ref={group} className="chips" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
       {MARKET_PERIODS.map((p) => (
         <button key={p.label} type="button" role="radio" className="chip" aria-checked={p.label === period} tabIndex={p.label === period ? 0 : -1} data-testid={`market-period-${p.label}`} onClick={() => onPeriod(p.label)}>
-          {p.label}
+          {PERIOD_WORDS[p.label]}
         </button>
       ))}
     </div>
@@ -87,7 +87,7 @@ export const RATE_HELP = ['금리 자산(미국 국채 금리, 금리차)은 수
 function Block({ block, mix, period }: { block: SummaryBlock; mix: AsOfMix; period: MarketPeriod }) {
   const rate = block.kind === 'rate'
   const name = rate ? '금리' : '가격'
-  const title = `${name} · ${period} 높은 순`
+  const title = `${name} · ${PERIOD_WORDS[period]} 높은 순`
   return (
     <section className="rk__block" aria-label={title} data-testid={`market-summary-block-${block.kind}`}>
       <h3 className="rk__title">

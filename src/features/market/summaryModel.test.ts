@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries } from '../../lib/market'
-import { asOfMix, bpText, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, USDKRW_STALE_DAYS, type ChangeLook } from './summaryModel'
+import { asOfMix, bpText, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, USDKRW_STALE_DAYS, type ChangeLook, PERIOD_WORDS } from './summaryModel'
 import registry from '../../../data/registry/market.json'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
@@ -53,6 +53,7 @@ describe('changeLook', () => {
 describe('periods', () => {
   it('offers the six periods the summary row already has, and opens on 1M', () => {
     expect(MARKET_PERIODS.map((p) => p.label)).toEqual(['1D', '1W', '1M', '3M', 'YTD', '1Y'])
+    expect(MARKET_PERIODS.map((p) => PERIOD_WORDS[p.label])).toEqual(['1일', '1주', '1개월', '3개월', '올해', '1년'])
     expect(DEFAULT_PERIOD).toBe('1M')
     expect(periodKey('YTD')).toBe('ytd')
     expect(periodKey('1M')).toBe('change1m')

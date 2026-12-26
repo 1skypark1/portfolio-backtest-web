@@ -11,7 +11,7 @@ import { AsOfLine, PRICE_HELP, RATE_HELP } from '../features/market/MarketSummar
 import { periodChange, periodCloses, type ChartPeriod } from '../features/market/periodCloses'
 import { dayText as weekdayText, STOCK_GROUP, stockQuotes, type StockQuote } from '../features/market/stockModel'
 import { STOCK_HELP, usdChange } from '../features/market/StockQuotes'
-import { asOfMix, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, type MarketPeriod } from '../features/market/summaryModel'
+import { asOfMix, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, PERIOD_WORDS, periodKey, summarizeByPeriod, type MarketPeriod } from '../features/market/summaryModel'
 import { dayText } from '../lib/dates'
 import { signedPct } from '../lib/format'
 import { summarizeMarketAsset, type MarketFile, type MarketRow, type MarketSeries } from '../lib/market'
@@ -43,7 +43,7 @@ interface Line {
 }
 
 /** The phone says the periods in words. */
-const PERIOD_WORDS: Record<MarketPeriod | ChartPeriod, string> = { '1D': '1일', '1W': '1주', '1M': '1개월', '3M': '3개월', YTD: '올해', '1Y': '1년', ALL: '전체' }
+const WORDS: Record<MarketPeriod | ChartPeriod, string> = { ...PERIOD_WORDS, ALL: '전체' }
 const LIST_PERIODS = MARKET_PERIODS.map((p) => p.label)
 const SHEET_PERIODS: readonly ChartPeriod[] = ['1M', '3M', 'YTD', '1Y', 'ALL']
 
@@ -156,7 +156,7 @@ function Periods<P extends MarketPeriod | ChartPeriod>({ options, period, onPeri
     <div ref={group} className="pseg pseg--scroll" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
       {options.map((option) => (
         <button key={option} type="button" role="radio" aria-checked={option === period} tabIndex={option === period ? 0 : -1} data-testid={`${testId}-${option}`} onClick={() => onPeriod(option)}>
-          {PERIOD_WORDS[option]}
+          {WORDS[option]}
         </button>
       ))}
     </div>
@@ -283,7 +283,7 @@ function Detail({ line, series, row, listPeriod }: { line: Line; series: MarketS
         note={
           <span className="pmkt__since">
             <span className={`pmkt__delta ${lookClass(changeLook(change, row))}`}>{changeText(change, row.kind)}</span>
-            {` ${PERIOD_WORDS[period]} · ${dayText(row.asOf!, false)} 종가`}
+            {` ${WORDS[period]} · ${dayText(row.asOf!, false)} 종가`}
           </span>
         }
       />

@@ -3,7 +3,7 @@
 // its own head, so on those two the row takes no room until the screen is scrolled.
 
 import { useEffect, useState } from 'react'
-import { phoneLabelOf, phoneTabOf, type TabId } from '../router/tabs'
+import { labelOf, phoneTabOf, type TabId } from '../router/tabs'
 import './head.css'
 
 /** The scroller of a screen; only the drawn one counts, the others are in hidden panes. */
@@ -43,7 +43,7 @@ export function PhoneHead({ tab }: { tab: TabId }) {
   return (
     // The screen names itself with its own heading: this title is for the eye.
     <div className="phead" data-own={own} data-collapsed={collapsed} data-testid="phone-head" aria-hidden="true">
-      <span className="phead__title">{phoneLabelOf(owner)}</span>
+      <span className="phead__title">{labelOf(owner)}</span>
     </div>
   )
 }

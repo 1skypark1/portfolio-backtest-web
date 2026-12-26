@@ -305,7 +305,7 @@ test('keeps the six tabs from 768, with no warning line', async ({ page }) => {
   setHalted(gw)
   await page.setViewportSize({ width: 768, height: 1024 })
   await open(page, gw)
-  await expect(phoneTabs(page)).toHaveText(['홈', '시장', '리밸런스', '실험실', '전망', '기록'])
+  await expect(phoneTabs(page)).toHaveText(['홈', '시장', '리밸런스', '백테스트', '전망', '기록'])
   await expect(page.getByTestId('tab-lab')).toHaveAttribute('aria-current', 'page')
   await page.getByTestId('tab-market').click()
   await expect(page.getByTestId('market-table')).toBeVisible()

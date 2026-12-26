@@ -95,7 +95,7 @@ export function LabScreen({ data, update, appWidth, onOpenSettings }: Props) {
 
   return (
     <div className="lab" data-panel={editing} data-folded={!sideBySide && panel === 'res'} data-stale={view.isStale} data-engine-mode={view.mode} data-runs={view.runs} data-round-trip-ms={view.roundTripMs ?? undefined} data-engine-ms={view.roundTripMs === null ? undefined : view.elapsedMs} data-testid="lab">
-      <h1 className="visually-hidden">실험실</h1>
+      <h1 className="visually-hidden">백테스트</h1>
       <section className="display" data-surface="dark" aria-label="결과 화면부" data-testid="display">
         {data.origin === 'served' ? <StaleDataWarning generatedAt={data.manifest.generatedAt} /> : null}
         {update ? <NewDataNotice {...update} /> : null}

@@ -4,7 +4,7 @@ import { encodeShareHash } from '../state/config'
 import { defaultState } from '../state/defaults'
 import { configFrom } from '../state/store'
 import { hashForRoute, initialTab, openTab, routeFromHash, startRouter } from './router'
-import { ACCOUNT_TAB_IDS, DEFAULT_TAB, PHONE_DEFAULT_TAB, TAB_DEFS, TAB_IDS, defaultTab, isAccountTab, phoneLabelOf, phoneTabOf } from './tabs'
+import { ACCOUNT_TAB_IDS, DEFAULT_TAB, PHONE_DEFAULT_TAB, TAB_DEFS, TAB_IDS, defaultTab, isAccountTab, labelOf, phoneTabOf } from './tabs'
 
 const share = encodeShareHash(configFrom(defaultState())) // '#config=...'
 const body = share.slice('#config='.length)
@@ -145,7 +145,7 @@ describe('the phone (#157)', () => {
   it('has a bar of four tabs, and every screen belongs to one of them (#182)', () => {
     const bar = TAB_IDS.filter((id) => phoneTabOf(id) === id)
     expect(bar).toEqual(['home', 'market', 'lab', 'forecast'])
-    expect(bar.map(phoneLabelOf)).toEqual(['홈', '시장', '백테스트', '전망'])
+    expect(bar.map(labelOf)).toEqual(['홈', '시장', '백테스트', '전망'])
     expect(Object.fromEntries(TAB_IDS.map((id) => [id, phoneTabOf(id)]))).toEqual({ home: 'home', market: 'market', rebalance: 'home', lab: 'lab', forecast: 'forecast', log: 'home' })
   })
 

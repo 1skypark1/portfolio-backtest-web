@@ -67,7 +67,7 @@ const INCOME_KINDS: readonly { id: IncomeKind; label: string }[] = [
 ]
 
 const GROWTH_KINDS: readonly { id: GrowthKind; label: string }[] = [
-  { id: 'portfolio', label: '실험실 포트폴리오' },
+  { id: 'portfolio', label: '백테스트 포트폴리오' },
   { id: 'proxy', label: '대체 ETF 하나' },
   { id: 'fixed', label: '고정 수익률(예금 등)' },
 ]
@@ -176,7 +176,7 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport, cr
             paragraphs={[
               '돈이 모자라면 현금, 투자자산(적은 순서), 꺼낼 수 있게 된 연금(적은 순서) 차례로 씁니다.',
               '연금자산은 꺼낼 수 있는 나이가 되기 전에는 불어나지만 지출에 쓰지 못합니다.',
-              '포트폴리오는 고를 때의 비중과 리밸런싱 규칙을 복사해 둡니다. 실험실에서 나중에 고쳐도 전망은 바뀌지 않습니다.',
+              '포트폴리오는 고를 때의 비중과 리밸런싱 규칙을 복사해 둡니다. 백테스트에서 나중에 고쳐도 전망은 바뀌지 않습니다.',
             ]}
           />
         </h2>
@@ -683,7 +683,7 @@ function AssetCard({ item, endAge, taxOn, errors, lab, choices, tickerOf, onChan
         <div className="field">
           <select
             className="select"
-            aria-label="실험실 포트폴리오 복사"
+            aria-label="백테스트 포트폴리오 복사"
             aria-invalid={portfolioError !== null}
             value=""
             data-testid={`${testId}-portfolio`}
@@ -692,7 +692,7 @@ function AssetCard({ item, endAge, taxOn, errors, lab, choices, tickerOf, onChan
               if (draft && lab) onChange({ portfolio: copyPortfolio(draft, lab.commonRule) })
             }}
           >
-            <option value="">{portfolios.length > 0 ? '실험실 포트폴리오 복사' : '실험실에 포트폴리오가 없습니다'}</option>
+            <option value="">{portfolios.length > 0 ? '백테스트 포트폴리오 복사' : '백테스트에 포트폴리오가 없습니다'}</option>
             {portfolios.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

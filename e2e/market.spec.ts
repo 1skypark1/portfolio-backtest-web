@@ -198,7 +198,7 @@ test.describe('the 시장 요약', () => {
   test('writes each asset\'s number as the table does, for every period', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    for (const label of ['1D', '1W', '1M', '3M', 'YTD', '1Y']) {
+    for (const label of ['1일', '1주', '1개월', '3개월', '올해', '1년']) {
       await page.getByTestId(`market-period-${label}`).click()
       for (const id of await tableRows(page)) {
         const inSummary = (await page.getByTestId(`market-summary-value-${id}`).textContent())!.trim()
@@ -213,9 +213,9 @@ test.describe('the 시장 요약', () => {
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
     await page.getByTestId('market-period-YTD').click()
     await expect(page.getByTestId('market-period-YTD')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · YTD 높은 순')
+    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · 올해 높은 순')
     await expect(page.getByTestId('market-sort-ytd').locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
-    await expect(page.getByTestId('market-table-order')).toHaveText('YTD 높은 순')
+    await expect(page.getByTestId('market-table-order')).toHaveText('올해 높은 순')
     // The summary's price order is the table's price order.
     const priceRows = (await summaryRows(page)).filter((id) => id !== 'UST10Y')
     expect((await tableRows(page)).filter((id) => id !== 'UST10Y')).toEqual(priceRows)
@@ -223,7 +223,7 @@ test.describe('the 시장 요약', () => {
     await page.getByTestId('market-sort-change3m').click()
     await expect(page.getByTestId('market-table-order')).toHaveText('3M 높은 순')
     await expect(page.getByTestId('market-period-YTD')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · YTD 높은 순')
+    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · 올해 높은 순')
     // The arrow keys move the chip.
     await page.getByTestId('market-period-YTD').focus()
     await page.keyboard.press('ArrowRight')
@@ -261,7 +261,7 @@ test.describe('the 시장 요약', () => {
       }
     }
     // A sound price keeps the colour of its sign: S&P500 fell on 1D (−1.22%), drawn apart from the neutral ink of a 금리 자산.
-    const sp1d = page.getByTestId('market-row-SP500').locator('td[data-label="1D"] > .mkt__chg')
+    const sp1d = page.getByTestId('market-row-SP500').locator('td[data-label="1일"] > .mkt__chg')
     await expect(sp1d).toHaveText('−1.22%')
     await expect(sp1d).toHaveClass(/tone-down/)
     expect(await color(sp1d)).not.toBe(await color(page.getByTestId('market-summary-value-UST10Y')))
@@ -316,7 +316,7 @@ test.describe('the 시장 요약', () => {
     for (const [id, ink] of [['DASHP', '--ink-3'], ['DASHR', '--ink'], ['DASHV', '--ink-2']] as const) {
       const summary = page.getByTestId(`market-summary-value-${id}`)
       await expect(summary, id).toHaveText('—')
-      for (const label of ['1W', '1M', '3M', 'YTD', '1Y']) {
+      for (const label of ['1주', '1개월', '3개월', '올해', '1년']) {
         await expect(cell(id, label), `${id} ${label}`).toHaveText('—')
         expect(await color(cell(id, label)), `${id} ${label}`).toBe(await token(ink))
       }

@@ -16,14 +16,14 @@ import { MarketSummary } from './MarketSummary'
 import { Sparkline } from './Sparkline'
 import { StockQuotes } from './StockQuotes'
 import { STOCK_GROUP, stockQuotes } from './stockModel'
-import { changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, type MarketPeriod } from './summaryModel'
+import { changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, PERIOD_WORDS, periodKey, type MarketPeriod } from './summaryModel'
 import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketFile, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 /**
- * The period chips of the 시장 요약 by the letters on them (“1D”·“1W”·…). The same letters head the table's columns, so the table's "?" names the
+ * The period chips of the 시장 요약 by the words on them (“1일”·“1주”·…). The same words head the table's columns, so the table's "?" names the
  * 시장 요약 (the defined term, GLOSSARY) with them: the group's own name "기간" is not drawn.
  */
-const SUMMARY_PERIODS = MARKET_PERIODS.map((p) => `“${p.label}”`).join('·')
+const SUMMARY_PERIODS = MARKET_PERIODS.map((p) => `“${PERIOD_WORDS[p.label]}”`).join('·')
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 
@@ -165,20 +165,20 @@ interface Column {
 }
 
 const NUMBER_COLUMNS: readonly Column[] = [
-  { key: 'change1d', label: '1D' },
-  { key: 'change1w', label: '1W' },
-  { key: 'change1m', label: '1M' },
-  { key: 'change3m', label: '3M' },
-  { key: 'ytd', label: 'YTD' },
-  { key: 'change1y', label: '1Y' },
+  { key: 'change1d', label: PERIOD_WORDS['1D'] },
+  { key: 'change1w', label: PERIOD_WORDS['1W'] },
+  { key: 'change1m', label: PERIOD_WORDS['1M'] },
+  { key: 'change3m', label: PERIOD_WORDS['3M'] },
+  { key: 'ytd', label: PERIOD_WORDS.YTD },
+  { key: 'change1y', label: PERIOD_WORDS['1Y'] },
   { key: 'fromPeak', label: '전고점 대비' },
   { key: 'fromHigh52', label: '52주 고점 대비' },
   { key: 'rangePosition', label: '52주 범위' },
   { key: 'ytdMaxDrawdown', label: '올해 최대 낙폭' },
-  { key: 'volatility', label: '변동성 3M' },
+  { key: 'volatility', label: '변동성 3개월' },
 ]
 
-/** What the heading above the table says the order is: "1M 높은 순", "52주 범위 낮은 순", or the config order. */
+/** What the heading above the table says the order is: "1개월 높은 순", "52주 범위 낮은 순", or the config order. */
 function sortText(sort: TableSort): string {
   if (sort === null) return '설정 순서'
   const label = NUMBER_COLUMNS.find((c) => c.key === sort.key)?.label ?? sort.key
@@ -331,17 +331,17 @@ function MarketRowView({ row, chosenKey, selected, onOpen }: { row: MarketRow; c
           </>
         )}
       </td>
-      <td data-label="1D"{...period('change1d')}><Change row={row} value={row.change1d} /></td>
-      <td data-label="1W"{...period('change1w')}><Change row={row} value={row.change1w} /></td>
-      <td data-label="1M"{...period('change1m')}><Change row={row} value={row.change1m} /></td>
-      <td data-label="3M"{...period('change3m')}><Change row={row} value={row.change3m} /></td>
-      <td data-label="YTD"{...period('ytd')}><Change row={row} value={row.ytd} /></td>
-      <td data-label="1Y"{...period('change1y')}><Change row={row} value={row.change1y} /></td>
+      <td data-label={PERIOD_WORDS['1D']} {...period('change1d')}><Change row={row} value={row.change1d} /></td>
+      <td data-label={PERIOD_WORDS['1W']} {...period('change1w')}><Change row={row} value={row.change1w} /></td>
+      <td data-label={PERIOD_WORDS['1M']} {...period('change1m')}><Change row={row} value={row.change1m} /></td>
+      <td data-label={PERIOD_WORDS['3M']} {...period('change3m')}><Change row={row} value={row.change3m} /></td>
+      <td data-label={PERIOD_WORDS.YTD} {...period('ytd')}><Change row={row} value={row.ytd} /></td>
+      <td data-label={PERIOD_WORDS['1Y']} {...period('change1y')}><Change row={row} value={row.change1y} /></td>
       <td data-label="전고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromPeak} date={row.peakDate} />}</td>
       <td data-label="52주 고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromHigh52} date={row.high52Date} />}</td>
       <td data-label="52주 범위"><RangeBar row={row} /></td>
       <td data-label="올해 최대 낙폭">{row.kind === 'rate' ? <NotForRate /> : row.ytdMaxDrawdown === null ? <span className="mkt__none">—</span> : <span>{signedPct(row.ytdMaxDrawdown)}</span>}</td>
-      <td data-label="변동성 3M">{row.kind === 'rate' ? <NotForRate /> : row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
+      <td data-label="변동성 3개월">{row.kind === 'rate' ? <NotForRate /> : row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
       <td data-label="1년"><Sparkline values={row.spark} /></td>
     </tr>
   )

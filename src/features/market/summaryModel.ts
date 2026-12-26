@@ -16,6 +16,8 @@ export const MARKET_PERIODS = [
 ] as const satisfies readonly { label: string; key: MarketSortKey }[]
 
 export type MarketPeriod = (typeof MARKET_PERIODS)[number]['label']
+/** What a period is called on the screen; `label` above stays its id. */
+export const PERIOD_WORDS: Record<MarketPeriod, string> = { '1D': '1일', '1W': '1주', '1M': '1개월', '3M': '3개월', YTD: '올해', '1Y': '1년' }
 export const DEFAULT_PERIOD: MarketPeriod = '1M'
 
 export const periodKey = (period: MarketPeriod): MarketSortKey => MARKET_PERIODS.find((p) => p.label === period)!.key
