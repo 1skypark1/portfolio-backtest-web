@@ -8,8 +8,8 @@ import { useAccountSession } from '../features/account/session'
 import { useReread } from '../features/account/useReread'
 import { routeFromHash } from '../router/router'
 import type { TabId } from '../router/tabs'
-import { offerHaltSender, readFlight, subscribeFlight } from './flight'
 import { MENU_BUTTON, MENU_CLOSED, type MenuState } from './PhoneMenu'
+import { useHeardFlight } from './useHeardFlight'
 import { applyRead, forgetWarnings, knownWarnings, noteWarnings, readWarnings, warningsMark } from './warnings'
 
 interface Options {
@@ -22,27 +22,9 @@ interface Options {
 }
 
 export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
-  const { phase, check, value, reread, reading } = useAccountSession(tab, undefined, keep)
+  const { phase, check, value, reread, reading, gateway } = useAccountSession(tab, undefined, keep)
   const [menu, setMenu] = useState<MenuState>(MENU_CLOSED)
-  // What the gateway took or refused is held for every tab (flight.ts). The status is read again as an answer comes, but
-  // never after a refusal for want of a session: that has ended it already, and another read would take the word of it off
-  // the log-in screen.
-  const answers = (): string => {
-    const { halt, cancel, failed } = readFlight()
-    return [halt?.id, cancel?.id, failed && !failed.ended ? failed.id : undefined].map((id) => id ?? '').join()
-  }
-  const heard = useRef(answers())
-  const answered = useEffectEvent(() => {
-    const now = answers()
-    // A number that only went away (a read settled it, or it was put away) is nothing new.
-    const news = now.split(',').some((id, i) => id !== '' && id !== heard.current.split(',')[i])
-    heard.current = now
-    if (news && phase.kind !== 'anon') void reread()
-  })
-  useEffect(() => subscribeFlight(() => answered()), [])
-  // A halt sent again from the lines goes through the session that is open now.
-  const gateway = value?.gateway
-  useEffect(() => (gateway ? offerHaltSender(gateway) : undefined), [gateway])
+  useHeardFlight(reread, phase.kind === 'anon', value?.gateway)
   // The retry takes the focus where the screens it replaces had it. On a first open that fails nothing had it.
   const cameDown = useRef(false)
   const signedIn = useRef(false)
@@ -141,10 +123,13 @@ export function useMenuSession(tab: TabId, { keep, retry, onReturn }: Options) {
     value,
     menu,
     setMenu,
-    /** Why the menu has no status to show: an error to say and retry, or a first read on its way. */
+    /**
+     * Why the menu has no status to show: an error to say and retry, or a first read on its way. A halt can be sent all
+     * the same.
+     */
     unavailable:
-      phase.kind === 'error' || phase.kind === 'checking'
-        ? { error: phase.kind === 'error' ? phase.error : null, reading, onRetry: () => void reread() }
+      gateway && (phase.kind === 'error' || phase.kind === 'checking')
+        ? { error: phase.kind === 'error' ? phase.error : null, reading, onRetry: () => void reread(), gateway }
         : undefined,
   }
 }

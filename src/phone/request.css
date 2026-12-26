@@ -51,6 +51,13 @@
   cursor: pointer;
 }
 
+/* Where a line is the first thing on the page (the home, which keeps no row for its head, and from 768) it stands a
+   card's gap below the status bar. */
+.app[data-phone='true'] .shell:has(> .phead[data-own='true']) > .shell__warn .preq-list > .preq:first-child,
+.app[data-phone='false'] .shell__warn .preq-list > .preq:first-child {
+  margin-top: var(--gap, 12px);
+}
+
 /* The menu button stands over the first line where the head keeps no row of its own (the home). */
 .app[data-phone='true'] .shell:has(> .phead[data-own='true']) > .shell__warn .preq-list > .preq:first-child {
   margin-right: calc(var(--gutter) + var(--safe-r) + 52px);

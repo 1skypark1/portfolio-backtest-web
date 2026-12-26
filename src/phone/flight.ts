@@ -5,6 +5,8 @@
 // request has a number, a success of any of them counts, and a failure counts only for the newest one that nothing later
 // has made moot. What it left stays through the end of a session: none of it is account data. What it took is said until a
 // status read sent after the answer is in.
+//
+// How a cancel or a proposal ended is kept here too when the screen that asked for it was left, until it is read once.
 
 import { GatewayError, type Gateway, type ShownChange } from '../api/gateway'
 import { SLOW_MS, errorText } from '../api/gatewaySession'
@@ -26,11 +28,29 @@ export interface Flight {
   failed: { id: number; message: string; ended: boolean } | null
   asks: readonly { id: number; what: Ask; slow: boolean }[]
   signOutFailed: string | null
+  outcomes: readonly Outcome[]
+  /**
+   * A session ended and none has been seen since. What a refusal for want of a session, and an accepted halt, mean to the
+   * owner depends on it.
+   */
+  loggedOut: boolean
+}
+
+/** How a request other than the halt ended. */
+export interface Outcome {
+  id: number
+  what: 'cancel' | 'proposal'
+  ok: boolean
+  text: string
+  /** The day an accepted proposal takes effect: account data, so it is not shown without a session. */
+  when?: string
 }
 
 export const HALT_REFUSED = '정지하지 못했습니다. 로그인이 끝났습니다. 다시 로그인한 뒤 정지하세요.'
+/** The refusal once another login is open: it was an earlier one's, and this one can send it. */
+export const HALT_REFUSED_EARLIER = '앞선 로그인에서 보낸 정지는 되지 않았습니다.'
 
-const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null }
+const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false }
 let flight: Flight = NOTHING
 /** The halt requests that have not answered. `moot`: something sent later has said what there is to say. */
 const open = new Map<number, { moot: boolean }>()
@@ -89,6 +109,8 @@ export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<v
     for (const other of open.values()) other.moot = true
     if (mine === epoch) noteWarnings({ halted: true })
     set({ sending: null, failed: null, halt: { id: nextOrdinal(), unread: false } })
+    // The session that sent it is still the one: there is a login.
+    if (mine === epoch) set({ loggedOut: false })
   } catch (error) {
     if (!open.delete(id) || id !== newest) return
     if (request.moot || flight.halt) {
@@ -110,6 +132,7 @@ export function resendHalt(): void {
 
 export function offerHaltSender(gateway: Pick<Gateway, 'postHalt'>): () => void {
   sender = gateway
+  if (flight.loggedOut) set({ loggedOut: false })
   return () => {
     if (sender === gateway) sender = null
   }
@@ -119,15 +142,30 @@ export function recordCancelled(change: ShownChange): void {
   set({ cancel: { id: nextOrdinal(), unread: false, change: { targetHashPrefix: change.targetHashPrefix, effectiveAt: change.effectiveAt } } })
 }
 
-/** One of the other requests was sent; the returned function says that it answered. */
-export function beginAsk(what: Ask): () => void {
+/**
+ * One of the other requests was sent; the returned function says that it answered, and whether that answer still counts
+ * (not when the thing was done by another request, or the session it was to end is over).
+ */
+export function beginAsk(what: Ask): () => boolean {
   const id = nextOrdinal()
   set({ asks: [...flight.asks, { id, what, slow: false }], ...(what === 'logout' ? { signOutFailed: null } : {}) })
   const stop = later(() => set({ asks: flight.asks.map((a) => (a.id === id ? { ...a, slow: true } : a)) }))
   return () => {
     stop()
+    const counts = flight.asks.some((a) => a.id === id)
     set({ asks: flight.asks.filter((a) => a.id !== id) })
+    return counts
   }
+}
+
+/** Keeps how a request ended, for a screen that was left. A success puts away the earlier failures of its kind. */
+export function recordOutcome(outcome: Omit<Outcome, 'id'>): void {
+  const kept = outcome.ok ? flight.outcomes.filter((o) => o.what !== outcome.what || o.ok) : flight.outcomes
+  set({ outcomes: [...kept, { ...outcome, id: nextOrdinal() }] })
+}
+
+export function dismissOutcome(id: number): void {
+  set({ outcomes: flight.outcomes.filter((o) => o.id !== id) })
 }
 
 /** The thing was done: the requests for it that have not answered are moot, and nothing more is said of them. */
@@ -165,6 +203,7 @@ export function forgetFlight(): void {
 onStatusRead((sent, status) => {
   const { halt, cancel, failed, sending } = flight
   const next: Partial<Flight> = {}
+  if (status && flight.loggedOut) next.loggedOut = false
   if (halt && sent > halt.id) {
     if (status) next.halt = null
     else if (!halt.unread) next.halt = { ...halt, unread: true }
@@ -185,7 +224,7 @@ onStatusRead((sent, status) => {
 // stop mattering with it.
 onSessionEnd(() => {
   epoch += 1
-  const { halt, cancel, signOutFailed } = flight
-  if (cancel || signOutFailed !== null || (halt && !halt.unread)) set({ cancel: null, signOutFailed: null, halt: halt && { ...halt, unread: true } })
+  const { halt } = flight
+  set({ loggedOut: true, cancel: null, signOutFailed: null, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
   settleAsks('logout')
 })

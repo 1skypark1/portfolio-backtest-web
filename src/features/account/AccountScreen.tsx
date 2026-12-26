@@ -7,6 +7,7 @@ import './account.css'
 import type { ReactNode } from 'react'
 import type { Gateway } from '../../api/gateway'
 import { SESSION_ENDED_TEXT } from '../../api/gatewaySession'
+import { useHeardFlight } from '../../phone/useHeardFlight'
 import type { AccountTabId } from '../../router/tabs'
 import { HomeScreen } from './HomeScreen'
 import { LoginScreen } from './LoginScreen'
@@ -18,7 +19,9 @@ import { useReread } from './useReread'
 
 /** `gateway` is the adapter the screens talk to; the app passes none and gets the HTTP one. */
 export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTabId; onOpenTab(tab: AccountTabId): void; gateway?: Gateway }) {
-  const { phase, check, value } = useAccountSession(tab, gateway)
+  const { phase, check, value, reread } = useAccountSession(tab, gateway)
+  // A halt sent from the phone's screens can be answered here: the phone was turned.
+  useHeardFlight(reread, phase.kind === 'anon', value?.gateway)
   // A return to the app and a tapped notification read the status again here; each screen reads its own data again. Nothing
   // was pressed on the screen, so a failed read keeps it (and what is typed in it) and says so.
   useReread(() => {

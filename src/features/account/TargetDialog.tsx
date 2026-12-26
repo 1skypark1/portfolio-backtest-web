@@ -3,7 +3,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TargetState } from '../../api/gateway'
+import { Bracketed } from '../../components/Bracketed'
 import { HelpTip } from '../../components/HelpTip'
+import { recordOutcome } from '../../phone/flight'
 import { proposeTarget } from './accountActions'
 import { createLatest } from '../../api/gatewaySession'
 import { useSession } from './session'
@@ -73,8 +75,8 @@ interface ProposalProps {
   onProposed(): void
   /** Draws a 닫기 button beside the submit, for a frame that has none of its own. */
   onClose?(): void
-  /** The request, with its passkey step, was sent; the returned function says that it answered, on screen or not. */
-  onAsk?(): () => void
+  /** The change was sent, after its passkey step; the returned function says that it answered, on screen or not. */
+  onAsk?(): () => unknown
   /** The form differs from what it was filled with and nothing was proposed yet. */
   onDirty?(dirty: boolean): void
   /** The phone's form: the limits say what they are on their closed line, and the notices are the kit's cards. */
@@ -91,6 +93,7 @@ interface ProposalProps {
 export function TargetProposal({ open = true, onProposed, onClose, onAsk, onDirty, phone, help, children }: ProposalProps) {
   const { gateway } = useSession()
   const latest = useRef(createLatest())
+  const drawn = useRef<HTMLFormElement>(null)
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -141,18 +144,23 @@ export function TargetProposal({ open = true, onProposed, onClose, onAsk, onDirt
     if (!built.ok) return
     setBusy(true)
     setError('')
-    const answered = onAsk?.()
-    const outcome = await proposeTarget(gateway, built.target, signWithPasskey)
-    answered?.()
+    const outcome = await proposeTarget(gateway, built.target, signWithPasskey, onAsk)
+    // A form that was left (gone, or in a closed window) cannot say how it ended: the lines do.
+    const left = !drawn.current || drawn.current.getClientRects().length === 0
     if (outcome.ok) {
+      if (left) recordOutcome({ what: 'proposal', ok: true, text: '제안했습니다.', when: outcome.value.effectiveAt })
       setDone(outcome.value.effectiveAt)
       onProposed()
-    } else setError(outcome.message)
+    } else {
+      if (left) recordOutcome({ what: 'proposal', ok: false, text: `목표를 제안하지 못했습니다. ${outcome.message}` })
+      setError(outcome.message)
+    }
     setBusy(false)
   }
 
   return (
     <form
+      ref={drawn}
       className="settings__in acct-dialog__in"
       onSubmit={(event) => {
         event.preventDefault()
@@ -324,12 +332,12 @@ export function TargetProposal({ open = true, onProposed, onClose, onAsk, onDirt
         {!passkeysSupported() ? <p className="acct-notice">이 브라우저에서는 패스키를 쓸 수 없어 목표를 바꿀 수 없습니다.</p> : null}
         {error ? (
           <p className="acct-notice" role="alert" data-testid="target-error">
-            {error}
+            <Bracketed>{error}</Bracketed>
           </p>
         ) : null}
         {done ? (
           <p className="acct-ok" role="status" data-testid="target-done">
-            제안했습니다. {kstLong(done)} (한국 시간)부터 적용됩니다.
+            제안했습니다. {kstLong(done)} <span className="acct-when">(한국 시간)</span>부터 적용됩니다.
           </p>
         ) : null}
         <div className="acct-actions acct-actions--end">

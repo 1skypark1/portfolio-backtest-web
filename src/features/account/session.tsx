@@ -41,7 +41,7 @@ export function useAccountSession(
   refreshOn: string,
   adapter: Gateway = httpGateway,
   keep = false,
-): { phase: Phase; check(): void; value: SessionValue | null; reread(): Promise<void>; reading: boolean } {
+): { phase: Phase; check(): void; value: SessionValue | null; reread(): Promise<void>; reading: boolean; gateway: Gateway | undefined } {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
   const [session, setSession] = useState<GatewaySession | null>(null)
 
@@ -98,5 +98,6 @@ export function useAccountSession(
   // In any phase, and without the splash of a check: what is on screen stays until the answer.
   const reread = useCallback(() => load({ keep: true }), [load])
 
-  return { phase, check, value, reread, reading }
+  // The guarded adapter in any phase: a halt is sent through it where no status could be read (the phone's menu).
+  return { phase, check, value, reread, reading, gateway: session?.gateway }
 }

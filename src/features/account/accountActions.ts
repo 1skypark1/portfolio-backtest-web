@@ -74,10 +74,21 @@ function targetMessage(error: unknown): string {
  * Proposes the target: a fresh passkey signature for this purpose first, then the change. `sign` is the browser's passkey
  * step (injected, so a test needs no authenticator).
  */
-export async function proposeTarget(gateway: Gateway, target: Target, sign: (options: unknown) => Promise<unknown>): Promise<Outcome<{ effectiveAt: string }>> {
+export async function proposeTarget(
+  gateway: Gateway,
+  target: Target,
+  sign: (options: unknown) => Promise<unknown>,
+  /** The change itself is being sent; the returned function says that it answered. The passkey step is no wait for one. */
+  sending?: () => () => unknown,
+): Promise<Outcome<{ effectiveAt: string }>> {
   try {
     await gateway.authVerify(await sign(await gateway.authOptions()), 'target')
-    return { ok: true, value: await gateway.postTarget(target) }
+    const answered = sending?.()
+    try {
+      return { ok: true, value: await gateway.postTarget(target) }
+    } finally {
+      answered?.()
+    }
   } catch (error) {
     return failed(targetMessage(error))
   }

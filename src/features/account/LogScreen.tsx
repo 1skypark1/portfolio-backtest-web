@@ -67,7 +67,7 @@ export function LogScreen({ phone = false }: { phone?: boolean }) {
         {healthy ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
       </p>
       <p className="acct-muted">
-        마지막 대사 <span className="acct-when">{kst(status.ledger.lastReconcileAt)}</span> · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
+        마지막 대사 <span className="acct-when">{kst(status.ledger.lastReconcileAt)}</span> · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} <span className="acct-when">(한국 시간)</span>
       </p>
     </Card>
     </>
@@ -156,7 +156,12 @@ function Entries() {
                     {' '}
                     · 기준가 대비 {signedPctText(item.diffPct)}
                     {/* Without a side the sign cannot be read as favourable or not. */}
-                    {!item.side ? '' : diffTone(item.diffPct) === 'up' ? ' (불리)' : diffTone(item.diffPct) === 'down' ? ' (유리)' : ''}
+                    {item.side && diffTone(item.diffPct) !== 'flat' ? (
+                      <>
+                        {' '}
+                        <span className="acct-when">{diffTone(item.diffPct) === 'up' ? '(불리)' : '(유리)'}</span>
+                      </>
+                    ) : null}
                   </span>
                 ) : null}
                 {/* A fill outside any plan has a close difference but no reference one, so this keys on the kind. */}

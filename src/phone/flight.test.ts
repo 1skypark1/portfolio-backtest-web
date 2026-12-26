@@ -3,7 +3,7 @@ import { GatewayError, type Status } from '../api/gateway'
 import { SLOW_MS } from '../api/gatewaySession'
 import { nextOrdinal, statusRead } from '../api/reads'
 import { sessionOver } from '../api/sessionEnd'
-import { beginAsk, dismissFailed, forgetFlight, readFlight, recordCancelled, requestHalt, settleAsks, signOutMark } from './flight'
+import { beginAsk, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordCancelled, recordOutcome, requestHalt, settleAsks, signOutMark } from './flight'
 
 /** A gateway whose halts answer when, and in the order, the test says. */
 const held = () => {
@@ -245,5 +245,58 @@ describe('the other requests the menu waits for', () => {
     expect(readFlight().asks.map((a) => a.what)).toEqual(['cancel'])
     cancel()
     expect(readFlight().asks).toEqual([])
+  })
+})
+
+describe('whether there is a login', () => {
+  beforeEach(() => forgetFlight())
+
+  it('is in doubt only after a session ended, and until one is seen again', () => {
+    expect(readFlight().loggedOut).toBe(false)
+    sessionOver()
+    expect(readFlight().loggedOut).toBe(true)
+    statusRead(nextOrdinal(), null)
+    expect(readFlight().loggedOut).toBe(true)
+    statusRead(nextOrdinal(), read(false))
+    expect(readFlight().loggedOut).toBe(false)
+    sessionOver()
+    offerHaltSender(held().gateway)()
+    expect(readFlight().loggedOut).toBe(false)
+  })
+
+  it('is not restored by a halt that was accepted after its session ended', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    sessionOver()
+    gw.sent[0]!.take()
+    await done
+    expect(readFlight()).toMatchObject({ loggedOut: true, halt: { unread: false } })
+  })
+})
+
+describe('how a request that was left ended', () => {
+  beforeEach(() => forgetFlight())
+
+  it('is kept through the end of a session until it is put away', () => {
+    recordOutcome({ what: 'cancel', ok: false, text: 'a' })
+    sessionOver()
+    expect(readFlight().outcomes.map((o) => o.text)).toEqual(['a'])
+    dismissOutcome(readFlight().outcomes[0]!.id)
+    expect(readFlight().outcomes).toEqual([])
+  })
+
+  it('a success puts away the earlier failures of its kind, and no other line', () => {
+    recordOutcome({ what: 'cancel', ok: false, text: 'a' })
+    recordOutcome({ what: 'proposal', ok: false, text: 'b' })
+    recordOutcome({ what: 'cancel', ok: true, text: 'c' })
+    expect(readFlight().outcomes.map((o) => o.text)).toEqual(['b', 'c'])
+  })
+
+  it('an answer counts unless another request has done the thing', () => {
+    const first = beginAsk('cancel')
+    const second = beginAsk('cancel')
+    expect(second()).toBe(true)
+    settleAsks('cancel')
+    expect(first()).toBe(false)
   })
 })

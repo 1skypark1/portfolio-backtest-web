@@ -41,6 +41,21 @@
     margin: 0 0 var(--space-2);
   }
 
+  /* The halt question and what is known of a halt on its way share one place; the room of both is kept, so that the
+     button under them does not move. */
+  .phmenu__swap {
+    display: grid;
+  }
+
+  .phmenu__swap > p {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+
+  .phmenu__swap > [aria-hidden='true'] {
+    visibility: hidden;
+  }
+
   /* The sheet's screen: the list, or what took its place. */
   .phmenu__unavailable,
   .phmenu__screen,

@@ -3,7 +3,8 @@
 // whose content changes: a screen opened from the list takes its place, with back, the title and close at the top.
 
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
-import { sameChange, type GatewayError, type ShownChange, type Status, type TargetView } from '../api/gateway'
+import { sameChange, type Gateway, type GatewayError, type ShownChange, type Status, type TargetView } from '../api/gateway'
+import { Bracketed } from '../components/Bracketed'
 import { focusIfLost } from '../components/focus'
 import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
@@ -20,7 +21,7 @@ import { TargetProposal, proposalHelp } from '../features/account/TargetDialog'
 import { ErrorBox, SlowRetry, errorText, useFocusKept } from '../features/account/ui'
 import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
-import { beginAsk, recordCancelled, requestHalt, settleAsks, signOutMark } from './flight'
+import { beginAsk, recordCancelled, recordOutcome, requestHalt, settleAsks, signOutMark } from './flight'
 import { useFlight } from './useFlight'
 import { SettingsData } from './settingsData'
 import './menu.css'
@@ -48,8 +49,11 @@ interface Props {
   onState(next: MenuState | ((now: MenuState) => MenuState)): void
   /** Null without a session: then only the settings are offered. */
   value: SessionValue | null
-  /** Why there is no status though there may be a session: a failed read to retry (`error`), or the first one on its way. */
-  unavailable?: { error: GatewayError | null; reading: boolean; onRetry(): void }
+  /**
+   * Why there is no status though there may be a session: a failed read to retry (`error`), or the first one on its way.
+   * A halt can be sent through `gateway` all the same.
+   */
+  unavailable?: { error: GatewayError | null; reading: boolean; onRetry(): void; gateway: Gateway }
   onOpenLog(): void
 }
 
@@ -139,7 +143,9 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
         return
       }
       onState((now) => ({ ...now, sub: null }))
-      focusOn(`[data-testid="phone-menu-${sub}"] button`)
+      // The row that opened the screen; the title where there is none any more (an accepted halt has taken its place).
+      const row = `${SHEET} [data-testid="phone-menu-${sub}"] button`
+      requestAnimationFrame(() => (document.querySelector<HTMLElement>(row) ? focusOn(`[data-testid="phone-menu-${sub}"] button`) : focusTitle()))
     })
 
   const close = (): void =>
@@ -151,8 +157,8 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
     })
 
   // Halted somewhere else while the question was open: there is nothing to ask any more. The row that opened it is gone
-  // with it, so the focus goes to what took its place.
-  const halted = value?.status.halted ?? false
+  // with it, so the focus goes to what took its place. A status that was not read again cannot say that: the question stays.
+  const halted = value ? value.status.halted && value.unread === null : false
   useEffect(() => {
     if (!halted || sub !== 'halt') return
     onState((now) => (now.sub === 'halt' ? { ...now, sub: null } : now))
@@ -169,10 +175,22 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
 
   let body: ReactNode
   if (sub === 'settings') body = <SettingsBody data={settings} />
+  else if (!value && unavailable && sub === 'halt') body = <HaltQuestion gateway={unavailable.gateway} reading={unavailable.reading} onRead={unavailable.onRetry} />
   else if (!value)
     body = (
       <>
-        {unavailable ? <Unavailable {...unavailable} /> : null}
+        {unavailable ? (
+          <>
+            <Unavailable {...unavailable} />
+            {flight.halt ? (
+              <HaltAccepted unread={flight.halt.unread} reading={unavailable.reading} onRead={unavailable.onRetry} />
+            ) : (
+              <CardList label="주문">
+                <CardRow title="주문 정지" onOpen={() => enter('halt')} testId="phone-menu-halt" />
+              </CardList>
+            )}
+          </>
+        ) : null}
         <CardList label="설정">
           <CardRow title="설정" onOpen={() => enter('settings')} testId="phone-menu-settings" />
         </CardList>
@@ -186,7 +204,7 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
         ) : sub === 'ledger' ? (
           <LedgerFacts status={value.status} ok={ledgerOk(value.status)} unread={value.unread !== null} />
         ) : sub === 'halt' ? (
-          <HaltQuestion />
+          <HaltQuestion gateway={value.gateway} reading={value.reading} onRead={() => void value.refresh()} />
         ) : sub === 'contribution' ? (
           <div className="phmenu-contribution">
             <ContributionForm gateway={value.gateway} />
@@ -275,7 +293,9 @@ function Unavailable({ error, reading, onRetry }: NonNullable<Props['unavailable
             <span className="pstate__icon" aria-hidden="true">
               !
             </span>
-            <p>{errorText(error)} 상태를 읽기 전에는 주문 정지 여부를 알 수 없고, 여기에서 정지할 수 없습니다.</p>
+            <p>
+              <Bracketed>{errorText(error)}</Bracketed> 상태를 읽기 전에는 주문 정지 여부를 알 수 없습니다. 정지 요청은 아래에서 보낼 수 있습니다.
+            </p>
           </div>
           {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
           <button type="button" className="pbtn pbtn--primary" aria-disabled={reading} onClick={() => (reading ? undefined : onRetry())} data-testid="menu-retry">
@@ -297,18 +317,23 @@ interface ListProps {
   onOpenLog(): void
 }
 
+interface Reread {
+  reading: boolean
+  /** Reads the status again. */
+  onRead(): void
+}
+
 /** What a halt took and no status read has confirmed yet: said where the question and its row were. */
-function HaltAccepted({ unread }: { unread: boolean }) {
-  const { refresh, reading } = useSession()
+function HaltAccepted({ unread, reading, onRead }: Reread & { unread: boolean }) {
   return (
     <div className="phmenu__card phmenu__accepted" data-says="halt" data-testid="menu-halt-accepted">
       <p role="status">정지 요청은 받아들여졌습니다. {unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</p>
       {unread ? (
-        <button type="button" className="pbtn" aria-disabled={reading} onClick={() => (reading ? undefined : void refresh())} data-testid="accepted-retry">
+        <button type="button" className="pbtn" aria-disabled={reading} onClick={() => (reading ? undefined : onRead())} data-testid="accepted-retry">
           {reading ? '다시 읽는 중' : '다시 시도'}
         </button>
       ) : (
-        <SlowRetry onRetry={() => void refresh()} />
+        <SlowRetry onRetry={onRead} />
       )}
     </div>
   )
@@ -359,7 +384,7 @@ function MenuList({ onEnter, onOpenLog }: ListProps) {
           <p className="phmenu__halted-title">주문 정지됨</p>
           {session.unread !== null ? <p>마지막으로 읽은 값</p> : null}
           <p>
-            정지한 쪽: {haltedByText(status.haltedBy)} · <span className="acct-when">{kst(status.haltedAt)}</span> (한국 시간)
+            정지한 쪽: {haltedByText(status.haltedBy)} · <span className="acct-when">{kst(status.haltedAt)}</span> <span className="acct-when">(한국 시간)</span>
           </p>
           <ul className="phmenu__reasons">
             {status.haltCodes.map((code) => (
@@ -370,27 +395,38 @@ function MenuList({ onEnter, onOpenLog }: ListProps) {
           <p>{RESUME_ON_MAC}</p>
         </div>
       ) : flight.halt ? (
-        <HaltAccepted unread={flight.halt.unread} />
+        <HaltAccepted unread={flight.halt.unread} reading={session.reading} onRead={() => void session.refresh()} />
       ) : null}
       <CardList label="주문과 로그인">
-        {status.halted || flight.halt ? null : <CardRow title="주문 정지" onOpen={go(() => onEnter('halt'))} testId="phone-menu-halt" />}
+        {/* Gone only where it is known that there is nothing to halt; a value that was not read again does not say so, and
+            sending it once more is safe (docs/CONTRACT.md §8.10 H2). */}
+        {flight.halt || (status.halted && session.unread === null) ? null : <CardRow title="주문 정지" onOpen={go(() => onEnter('halt'))} testId="phone-menu-halt" />}
         <CardRow title="로그아웃" detail={outs.length > 0 ? '로그아웃하는 중' : undefined} chevron={false} onOpen={go(() => void signOut())} testId="phone-menu-logout" />
       </CardList>
     </>
   )
 }
 
-function HaltQuestion() {
-  const { gateway } = useSession()
+/** It needs no status: only the gateway to send through. */
+function HaltQuestion({ gateway, reading, onRead }: Reread & { gateway: Gateway }) {
   const { sending, halt } = useFlight()
   // Taken and not read back: the question is not asked again.
-  if (halt) return <HaltAccepted unread={halt.unread} />
+  if (halt) return <HaltAccepted unread={halt.unread} reading={reading} onRead={onRead} />
   const waiting = sending !== null && !sending.slow
+  const sendingText = '정지를 보내는 중입니다. 아직 답이 없습니다.'
 
   return (
     <>
       <div className="phmenu__card phmenu__ask">
-        <p>주문을 정지할까요? 새 계획을 내지 않습니다.</p>
+        {/* The question and, while a halt is on its way, what is known of it, in one room that is as tall as the taller of
+            the two: the button under the card stays where it was pressed. */}
+        <div className="phmenu__swap">
+          <p aria-hidden={sending !== null}>주문을 정지할까요? 새 계획을 내지 않습니다.</p>
+          <p aria-hidden="true">{sendingText}</p>
+          <p role="status" data-testid="halt-state" data-says={sending ? 'halt-sending' : undefined}>
+            {sending ? sendingText : ''}
+          </p>
+        </div>
         <p>이미 낸 주문은 토스에 그대로 남습니다. {RESUME_ON_MAC}</p>
       </div>
       {/* Kept focusable while it waits, so that the focus stays where the press was. */}
@@ -498,8 +534,6 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   const cancels = flight.asks.filter((ask) => ask.what === 'cancel')
   const sending = cancels.length > 0
   const waiting = cancels.some((ask) => !ask.slow)
-  // The change a cancel was taken for, for the answers that arrive after that.
-  const gone = useRef<ShownChange | null>(null)
   // A change the gateway took the cancel of is not waiting, whatever an older answer still says.
   const [cancelled, setCancelled] = useState<ShownChange | null>(null)
   const taken = [cancelled, flight.cancel?.change].filter((change) => change != null)
@@ -529,16 +563,17 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   }, [data])
 
   const cancel = async (shown: TargetView): Promise<void> => {
-    const done = beginAsk('cancel')
+    const answered = beginAsk('cancel')
     setProblem('')
     const out = await cancelChange(gateway, shown)
-    done()
     // Sent again while the first had not answered: once one is taken, what the other says is nothing.
-    if (gone.current && sameChange(gone.current, shown)) return
+    if (!answered()) return
+    // A screen that was left cannot say how it ended: the lines do.
+    const left = !box.current || box.current.getClientRects().length === 0
     if (out.ok) {
-      gone.current = shown
       settleAsks('cancel')
       recordCancelled(shown)
+      if (left) recordOutcome({ what: 'cancel', ok: true, text: '목표 변경을 취소했습니다.' })
       setCancelled(shown)
       setConfirmFor(null)
       focusOn('target-open')
@@ -546,6 +581,7 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
       await session.refresh()
       target.reload()
     } else {
+      if (left) recordOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}` })
       setProblem(out.message)
       if (out.moved) {
         setConfirmFor(null)
@@ -597,7 +633,7 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
         <div className="phmenu__card phmenu__pending" data-testid="target-pending">
           <p className="phmenu__label">대기 중</p>
           <p>
-            목표 변경이 대기 중입니다. <span className="acct-when">{kstLong(effectiveAt)}</span> (한국 시간)부터 적용됩니다.
+            목표 변경이 대기 중입니다. <span className="acct-when">{kstLong(effectiveAt)}</span> <span className="acct-when">(한국 시간)</span>부터 적용됩니다.
           </p>
           {pending ? <TargetTable view={pending} /> : null}
           {pending === null ? null : (
@@ -629,7 +665,7 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
       ) : null}
       {problem ? (
         <p className="acct-notice" role="alert" data-testid="action-error">
-          {problem}
+          <Bracketed>{problem}</Bracketed>
         </p>
       ) : null}
       {/* It gives its room to the confirm, so that nothing above moves when that is asked for. */}

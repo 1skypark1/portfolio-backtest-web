@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { focusIfLost } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
+import { useFlight } from '../../phone/useFlight'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { cancelChange, changeMoved } from './accountActions'
 import { RESUME_ON_MAC } from './haltMessage'
@@ -52,6 +53,8 @@ function planDetail(plan: Plan, now: Date): string | null {
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
   const session = useSession()
   const { status, gateway } = session
+  // A halt the gateway took and the status on the screen does not have yet.
+  const { halt } = useFlight()
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
@@ -100,6 +103,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   return (
     <HomeView
       status={status}
+      taken={status.halted ? null : halt}
       account={account.state}
       plan={plan.state}
       unsure={session.reading || plan.reading || session.unread !== null}
@@ -149,6 +153,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
 
 export interface HomeViewProps {
   status: Status
+  /** A halt taken and not read back: nothing says what there is to do until it is. */
+  taken?: { unread: boolean } | null
   account: Resource<Account>
   plan: Resource<Plan | null>
   /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
@@ -173,11 +179,15 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
-  const current = plan.status === 'ready' && !unsure ? plan.data : undefined
+export function HomeView({ status, taken = null, account, plan, unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+  const current = plan.status === 'ready' && !unsure && !taken ? plan.data : undefined
   const state = homeState(status, current)
   const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
-  const text = detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
+  const text = taken
+    ? { glyph: STATE_TEXT.unknown.glyph, title: '정지 요청은 받아들여졌습니다.', detail: taken.unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.', help: undefined }
+    : detail === null
+      ? STATE_TEXT[state]
+      : { ...STATE_TEXT[state], detail }
   // What a read takes away here hands the focus to the line that says what there is to do.
   const kept = useFocusKept('[data-testid="home-status"]')
   const targetState = target.status === 'ready' ? target.data : null
@@ -189,7 +199,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
     <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={state} data-testid="home-status" role="status" tabIndex={-1}>
+      <div className="acct-state" data-state={state} data-testid="home-status" data-says={taken ? 'halt' : undefined} role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>
@@ -199,7 +209,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
             {text.detail}
             {text.help ? <> <HelpTip title={text.title} paragraphs={text.help} /></> : null}
           </p>
-          {state === 'unknown' && reading && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
+          {state === 'unknown' && (reading || (taken !== null && !taken.unread)) && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
         </div>
       </div>
 
