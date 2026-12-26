@@ -521,7 +521,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 로그 | 프로세스 로그에 허용하는 정보는 코드, 이벤트 번호, 해시 앞 8자와 `CONFIG_INVALID` 시작 거부의 고정 이유 코드 및 허용 목록의 설정 키 이름이다. 설정값, 알 수 없는 키 이름, 로그인 이름, 금액, 수량, 종목, 토큰, 계좌 번호는 제외한다. 비밀을 담는 타입은 `Debug` 출력에서 값을 가린다 |
 | 진단 반출 | 서비스 사용자 밖으로 내보내는 진단은 `pbl status --redacted`와 `pbl shadow report --redacted`의 출력뿐이다. 코드, 개수, 시각, 해시 앞자리만 담는다 |
 | 배포 | 게이트웨이와 그것이 제공하는 앱 파일은 소유자가 태그를 받아 깨끗한 빌드로 서비스 사용자 영역에 설치한다. 개발 계정은 설치 경로에 쓸 수 없다 |
-| 지킴이 | 서비스를 켜는 길은 지킴이 하나다. root 소유의 스크립트(설치 폴더의 `pbl-keeper.sh`)를 macOS의 `cron`이 `/etc/crontab`의 한 줄로 1분마다 부른다. launchd에 작업이 없으면 `bootstrap`, 작업은 있는데 프로세스가 없으면 `kickstart`를 하고, 이어서 실패하면 간격을 1분에서 1시간까지 늘린다(두 번에 한 번은 작업을 내렸다가 다시 올린다). 다음에는 아무것도 켜거나 멈추지 않는다: 소유자가 `launchctl disable`한 서비스, 서비스 사용자의 로그인 세션이 없을 때, launchd의 답을 알 수 없을 때, 설치나 업그레이드가 파일을 바꾸는 동안(길어야 10분). 지킴이는 root만 고칠 수 있는 파일과 폴더만 쓰고, 포트를 열지 않고, 키·설정·장부·계좌 데이터를 읽지 않는다. 기록(`/var/db/pbl-keeper/`)은 누구나 읽을 수 있고 시각, 상태, 마지막 종료 코드, 한 일, 횟수, 프로세스 번호만 담는다. 터미널에서 직접 올린 작업은 그 앱을 종료할 때 함께 내려가므로(#177), 업그레이드는 지킴이가 켜지 못할 때만 직접 켜고 그 사실을 알린다 |
+| 지킴이 | 서비스를 켜는 길은 지킴이 하나다. root 소유의 스크립트(설치 폴더의 `pbl-keeper.sh`)를 macOS의 `cron`이 `/etc/crontab`의 한 줄로 1분마다 부른다. launchd에 작업이 없으면 `bootstrap`, 작업은 있는데 프로세스가 없으면 `kickstart`를 하고, 이어서 실패하면 간격을 1분에서 1시간까지 늘린다(두 번에 한 번은 작업을 내렸다가 다시 올린다). 다음에는 아무것도 켜거나 멈추지 않는다: 소유자가 `launchctl disable`한 서비스, 서비스 사용자의 로그인 세션이 없을 때, launchd의 답을 알 수 없을 때, 설치나 업그레이드가 파일을 바꾸는 동안(길어야 10분). 지킴이는 root만 고칠 수 있는 파일과 폴더만 쓰고, 포트를 열지 않고, 키·설정·장부·계좌 데이터를 읽지 않는다. 알림(8.13 N7)은 root가 아닌 사용자의 프로세스가 보낸다. 기록(`/var/db/pbl-keeper/`)은 누구나 읽을 수 있고 시각, 상태, 마지막 종료 코드, 한 일, 횟수, 프로세스 번호만 담는다. 터미널에서 직접 올린 작업은 그 앱을 종료할 때 함께 내려가므로(#177), 업그레이드는 지킴이가 켜지 못할 때만 직접 켜고 그 사실을 알린다 |
 
 ### 8.3 공통 형식과 데이터 모델
 
@@ -573,7 +573,8 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 ### 8.4 목표
 
-- **T1.** 유효한 목표는 하나다. 비중 합은 10000bp이고, 상하한은 §4의 종목별 규칙을 따른다.
+- **T1.** 유효한 목표는 하나다. 비중 합은 10000bp이고, 상하한은 §4의 종목별 규칙을 따른다. 종목은 미국 종목만 넣는다. 국내 종목(§8.3 "시세의 통화"의 규칙)이 든 새 목표는 거절하고(`POST /api/v1/target`은 400 `invalid_target`) 장부에 아무것도 남기지 않는다. 계획이 미국 장 시간, 달러 매수 가능액, 미국 수수료율, LOC를 전제로 하기 때문이다.
+  - 이 규칙이 없던 때 장부에 들어간 국내 종목 목표는 그대로 읽고, 대기 중이던 것은 T2대로 유효해진다. 그런 목표로는 계획을 만들지 않고(P2) 납입 미리보기도 내지 않는다(§8.12). 장부의 재생은 옛 기록을 만든 규칙으로 계산하므로 그때 기록한 계획 해시가 차이로 나오지 않는다.
 - **T2.** 목표를 바꾸면 `TARGET_PROPOSED`로 기록하고, 제안 시각에 대기 시간(기본 72시간)을 더한 시각이 `effectiveAt`이다. 변경은 관측 시각이 그 시각 이후이고 브로커 읽기를 마친 첫 점검이 `TARGET_EFFECTIVE`를 기록할 때 유효해지고, 그 전에는 시각이 지났어도 취소할 수 있다. 대기는 Mac에서만 끌 수 있다. 첫 목표는 대기 없이 유효하다. 대기 중인 변경은 폰에서 취소할 수 있다(`TARGET_CANCELED`). 취소 요청은 화면이 보여 준 변경을 `targetHashPrefix`와 `effectiveAt`으로 가리키고, 게이트웨이는 지금 대기 중인 변경이 그것일 때만 취소한다. 해시는 내용의 해시라서 취소했다가 같은 내용으로 다시 제안한 변경과 구별되지 않으므로 시각을 함께 본다. 비교와 기록은 한 잠금 안에서 하므로 그 사이에 새 제안이 끼어들지 못한다. 다르면 409 `pending-changed`, 대기 중인 변경이 없으면 409 `nothing-pending`이고 장부에 아무것도 남기지 않는다. 화면은 이때 다시 읽고 확인을 닫은 뒤 바뀌었다고 알린다(#168).
 - **T3.** 목표 변경 요청은 로그인 세션만으로 받지 않는다. 그 요청을 위한 새 패스키 서명(UV=1)이 있어야 한다.
 - **T4.** 계획은 지금 유효한 목표만 쓴다. 대기 중인 목표로는 계획을 만들지 않는다.
@@ -589,6 +590,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - 계획에 든 종목에 미체결 주문이 없다.
   - 마지막 대사가 OK이고 `maxReconcileAgeSec`(기본 600) 안에 했다.
   - UNKNOWN 주문이 없고 정지 상태가 아니다.
+  - 목표에 국내 종목이 없다(T1). 있으면 이 절의 다른 막음 코드는 판정하지 않고 `CONFIG_INVALID` 하나만 낸다. 다음 점검에서 풀리는 코드와 섞이면 기록 화면이 진짜 이유를 가린다. 정지 중이면 정지 코드만 낸다. 대사가 목록을 기다린다는 `RECONCILE_STALE`(§8.9 R7)은 계획 판정 전에 적으므로 함께 남을 수 있다.
 - **P3. 컷오프.** 컷오프 `cutoffAt`은 정규장 마감에서 `leadMin`(기본 60분)을 뺀 시각이다. 마감은 브로커 장 캘린더 값을 쓰고, 조기 마감일도 그 값을 따른다(가정 A11·A19). 컷오프는 계획을 만들 수 있는 시한(P2)이고, 계획의 모든 다리가 묶여야 하는 시한(P13)이다. 계획의 수명이 끝나는 시각이 아니다. 컷오프에 만료되는 것은 `PROPOSED` 계획뿐이다(P11).
 - **P4. 판정과 크기.** 언제 하고 목표를 어디로 맞추는지는 §4가 정한다. 아래는 실계좌에서 §4와 다르거나 §4가 정하지 않은 곳이다.
   - **대상 종목.** 계획은 목표의 종목만 다룬다. 목표 밖 보유는 판정 분모와 T0에서 빼고 화면에 따로 보여 준다. 계획을 막지 않고, 계획이 사거나 팔지 않는다.
@@ -858,7 +860,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `GET /api/v1/account` | 세션 | `asOf`, `stale`, `totalUsd`, `totalKrw`, `fxUsdKrw`, `cashUsd`, `cashKrw`, `positions[{symbol, qty, priceUsd, valueUsd, weightPct, targetPct, lowerPct, upperPct, band}]`, `curve[{date, totalUsd}]` |
 | `GET /api/v1/plans/current` | 세션 | `plan`: null 또는 `{planId, planHashPrefix, state, variant, funded, reason, createdAt, cutoffAt, legs[{legNo, symbol, side, qty, orderType, timeInForce, limitPriceUsd, estNotionalUsd, match}], totals{sellUsd, buyUsd, feeUsd, slippageUsd}, dollars{haveUsd, needUsd, shortUsd}, after[{symbol, weightPct}], alternatives[{variant, planId, funded}]}`. `match`는 `matched`, `different`, `none`(P11). `alternatives`는 같은 관측에서 같은 이유로 나온 다른 계획 가운데 열린(`PROPOSED`) 것만이다 |
 | `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
-| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd` |
+| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd`. 유효한 목표에 국내 종목이 있으면 409 `invalid_target`(T1). 정지 중이거나 관측이 없으면 목표와 관계없이 빈 `legs`다 |
 | `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next`. 체결 행은 `side`를 갖고, `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도 (기준−평균)/기준). `meanDiffPct`와 같은 부호다 |
 | `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `meanCloseDiffPct?`, `assumedSlipPct`. `meanCloseDiffPct`는 종가 대비 차이가 있는 체결만의 평균이고 없으면 빠진다. `/log` 체결 행도 `closeDiffPct?`를 갖는다. 부호는 `diffPct`와 같다(불리한 쪽이 양수) |
 | `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |
@@ -906,11 +908,19 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 |---|---|---|
 | `plan_ready` | 검토할 계획이 있습니다 | `/#/rebalance` |
 | `attention` | 확인할 일이 있습니다 | `/#/home` |
+| `service_down` | 서비스가 꺼져 있습니다 | `/#/home` |
+| `service_back` | 서비스가 꺼졌다가 다시 켜졌습니다 | `/#/home` |
 
 - **N3.** 금액, 수량, 종목, 코드, 시각, 개수를 넣지 않는다.
-- **N4.** 보내기 전에 `NOTIFY_SENT{k}`를 커밋한다. 같은 `k`는 6시간에 한 번까지만 보낸다.
+- **N4.** 보내기 전에 `NOTIFY_SENT{k}`를 커밋한다. 같은 `k`는 6시간에 한 번까지만 보낸다. 예외는 `service_down`과 `service_back`이다. 게이트웨이가 없을 수 있는 때의 알림이라 장부를 거치지 않고, 횟수는 지킴이가 정한다(N7).
 - **N5.** 본문은 Web Push 표준 암호화(RFC 8291)와 VAPID(RFC 8292)를 쓴다. 보내는 곳은 구독이 준 엔드포인트뿐이다.
 - **N6. 시험.** 모든 `k`의 직렬화가 위 표와 바이트 단위로 같은지 본다.
+- **N7. 지킴이의 알림.** 지킴이(8.1)가 서비스를 켜는 일을 마친 뒤에 시킨다. 보내는 것이 실패하거나 멈춰도 켜는 일은 달라지지 않는다.
+  - 폰: `pbl-gateway --notify service_down|service_back`을 서비스 사용자의 로그인 세션에서 그 사용자로 돌린다. 저장된 구독에 한 번 보내고 끝난다. `push.json`과 VAPID 키를 읽기만 한다(키가 없으면 만들지 않고 실패한다). 장부, 토큰 잠금, 증권사 키, launchd 소켓에 손대지 않고, 45초가 지나면 그만둔다. 다른 종류는 거부한다.
+  - Mac: 화면에 로그인한 사용자의 세션에 macOS 알림을 띄운다(`service_down`의 문구. 서비스 사용자의 로그인이 없으면 로그인하라는 말을 더한다). 화면 사용자가 없으면 생길 때까지 미룬다.
+  - `service_down`: 켜기를 세 번 해도 뜨지 않으면(`failing`) Mac과 폰에, 로그인 세션이 3분 넘게 없으면 Mac에만 보낸다(그때는 Keychain을 읽지 못한다).
+  - `service_back`: 30분 넘게 꺼졌다가 켜져 10분 넘게 떠 있으면 폰에 보낸다.
+  - 한 꺼짐에 종류마다 한 번이다. 서비스가 10분 넘게 떠 있거나, 소유자가 `disable`하거나, 설치·업그레이드가 지킴이를 멈추면 그 꺼짐은 끝난다. 10분을 채우기 전에 다시 꺼지면 같은 꺼짐이고 꺼진 시간을 더한다. 멈추기 전의 시간은 30분 셈에 넣지 않는다. 보냈다는 표시를 보내기 전에 저장하므로 실패한 알림은 다시 보내지 않고, 지킴이 기록에 실패 한 줄을 남긴다.
 
 ### 8.14 오류·정지 코드
 
@@ -944,7 +954,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `RATE_LIMITED`, `BROKER_UNAVAILABLE` | 미룸 | 읽기의 429, 5xx, 시간 초과 | 자동. 점검 창을 넘기면 놓친 점검으로 기록한다 | M6 |
 | `SESSION_REQUIRED`, `UV_REQUIRED`, `ORIGIN_MISMATCH`, `CREDENTIAL_REVOKED`, `ENROLL_CODE_INVALID` | 거부 | W3~W5 | | M6 |
 | `APPROVAL_EXPIRED`, `APPROVAL_REPLAYED`, `PLAN_NOT_APPROVABLE` | 거부 | A3, A6 | | M7 |
-| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함 | §8.2, L8, `slipBp`·`feeReserveUsd` 범위(P6, P8) | 원인을 없앤다 | M6 |
+| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함. 유효한 목표에 국내 종목이 있어서 난 `CONFIG_INVALID`는 막음 | §8.2, L8, `slipBp`·`feeReserveUsd` 범위(P6, P8), 국내 종목이 든 목표(T1, P2) | 원인을 없앤다. 목표 때문이면 미국 종목만 든 목표로 바꾼다 | M6 |
 
 ### 8.15 위험 대응표 (로드맵 "주문 안전장치")
 

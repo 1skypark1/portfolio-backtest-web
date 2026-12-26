@@ -1,6 +1,8 @@
-//! Web Push delivery (section 8.13). The gateway commits `NOTIFY_SENT{k}` first (N4); this module only sends.
+//! Web Push delivery (section 8.13). The gateway commits `NOTIFY_SENT{k}` first (N4); this module only sends. The one
+//! exception is [`send_once`], which the keeper's alerts use while there may be no gateway and no ledger to write.
 
-use pbl_notify::{Kind, Sender, Subscription};
+use crate::keys::KeyStore;
+use pbl_notify::{Kind, NotifyError, Sender, Subscription, VapidKey};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,6 +28,12 @@ impl RecordingPush {
 }
 
 const MAX_SUBSCRIPTIONS: usize = 8;
+
+/// The VAPID contact when `settings.json` names none; the same as the running service's.
+const DEFAULT_SUBJECT: &str = "mailto:owner@example.invalid";
+
+/// One request to one subscription.
+type Post<'a> = dyn FnMut(&Subscription) -> Result<(), NotifyError> + 'a;
 
 /// Subscriptions persist in `push.json` (the service user's folder); a sender exists once a VAPID key is installed.
 pub struct WebPush {
@@ -91,6 +99,25 @@ impl WebPush {
         self.subs.lock().unwrap().len()
     }
 
+    /// Posts to every stored subscription; returns how many took it and the ones the push service no longer knows.
+    fn deliver(&self, post: &mut Post<'_>) -> (usize, Vec<String>) {
+        let subs = self.subs.lock().unwrap().clone();
+        let mut sent = 0;
+        let mut gone = Vec::new();
+        for raw in subs {
+            let Ok(sub) = Subscription::from_json(&raw) else {
+                continue;
+            };
+            match post(&sub) {
+                Ok(()) => sent += 1,
+                // a subscription the push service no longer knows is dropped; anything else is a one-line code
+                Err(NotifyError::SubscriptionGone) => gone.push(raw),
+                Err(_) => crate::logline("PUSH_SEND_FAILED"),
+            }
+        }
+        (sent, gone)
+    }
+
     fn persist(&self, subs: &[String]) {
         let Ok(text) = serde_json::to_string(subs) else {
             return;
@@ -118,25 +145,152 @@ impl PushOut for WebPush {
         let Some(sender) = sender.as_ref() else {
             return;
         };
-        let subs = self.subs.lock().unwrap().clone();
-        let mut gone = Vec::new();
-        for raw in &subs {
-            let Ok(sub) = Subscription::from_json(raw) else {
-                continue;
-            };
-            if let Err(e) = sender.send(&sub, kind, now_unix) {
-                // a subscription the push service no longer knows is dropped; anything else is a one-line code
-                if matches!(e, pbl_notify::NotifyError::SubscriptionGone) {
-                    gone.push(raw.clone());
-                } else {
-                    crate::logline("PUSH_SEND_FAILED");
-                }
-            }
-        }
+        let (_, gone) = self.deliver(&mut |sub| sender.send(sub, kind, now_unix));
         if !gone.is_empty() {
             let mut subs = self.subs.lock().unwrap();
             subs.retain(|s| !gone.contains(s));
             self.persist(&subs);
         }
+    }
+}
+
+/// One notification to the stored subscriptions, without a running gateway (`pbl-gateway --notify`). It only reads:
+/// `push.json` is left to the gateway, a missing VAPID key is not made, and no ledger, token or broker is touched.
+/// True when at least one push service took it.
+pub fn send_once(
+    dir: &Path,
+    keys: &dyn KeyStore,
+    post: &mut dyn FnMut(&Sender, &Subscription) -> Result<(), NotifyError>,
+) -> bool {
+    let push = WebPush::open(dir);
+    // Before the Keychain is asked: with nobody to tell there is nothing to read there.
+    if push.count() == 0 {
+        return false;
+    }
+    let Ok(Some(raw)) = keys.load_vapid() else {
+        return false;
+    };
+    // Read by itself: a settings file the gateway refuses is one of the reasons it can be down.
+    let subject = std::fs::read_to_string(dir.join("settings.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|v| v.get("vapidSubject")?.as_str().map(str::to_owned));
+    let Some(key) = subject
+        .and_then(|s| VapidKey::from_private_bytes(&raw, &s).ok())
+        .or_else(|| VapidKey::from_private_bytes(&raw, DEFAULT_SUBJECT).ok())
+    else {
+        return false;
+    };
+    let sender = Sender::new(key);
+    push.deliver(&mut |sub| post(&sender, sub)).0 > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::MemoryKeyStore;
+
+    /// A key store that fails the test on any write and on the broker credentials.
+    struct ReadOnly(MemoryKeyStore);
+
+    impl KeyStore for ReadOnly {
+        fn load_toss(&self) -> Result<Option<(String, String)>, crate::keys::KeyError> {
+            panic!("the broker credentials are not for an alert")
+        }
+        fn save_toss(&self, _: &str, _: &str) -> Result<(), crate::keys::KeyError> {
+            panic!("no key is written")
+        }
+        fn load_vapid(&self) -> Result<Option<Vec<u8>>, crate::keys::KeyError> {
+            self.0.load_vapid()
+        }
+        fn save_vapid(&self, _: &[u8]) -> Result<(), crate::keys::KeyError> {
+            panic!("no key is written")
+        }
+    }
+
+    fn folder(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pbl-send-once-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// `push.json` with two subscriptions; any P-256 point serves as the browser's key.
+    fn subscribed(dir: &Path) -> Vec<u8> {
+        let private = VapidKey::generate_private_bytes().unwrap();
+        let point = VapidKey::from_private_bytes(&private, DEFAULT_SUBJECT)
+            .unwrap()
+            .public_key_b64();
+        let sub = |name: &str| {
+            format!(
+                r#"{{"endpoint":"https://web.push.apple.com/{name}","keys":{{"p256dh":"{point}","auth":"AAAAAAAAAAAAAAAAAAAAAA"}}}}"#
+            )
+        };
+        let text = serde_json::to_string(&[sub("gone"), sub("here")]).unwrap();
+        std::fs::write(dir.join("push.json"), &text).unwrap();
+        text.into_bytes()
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn keys_with_vapid() -> ReadOnly {
+        let store = MemoryKeyStore::default();
+        store
+            .save_vapid(&VapidKey::generate_private_bytes().unwrap())
+            .unwrap();
+        ReadOnly(store)
+    }
+
+    #[test]
+    fn it_sends_to_every_subscription_and_writes_nothing() {
+        let dir = folder("sends");
+        let before = subscribed(&dir);
+        // a settings file the gateway would refuse does not stop the alert
+        std::fs::write(dir.join("settings.json"), "{not json").unwrap();
+        let mut asked = Vec::new();
+        let sent = send_once(&dir, &keys_with_vapid(), &mut |_, sub| {
+            asked.push(sub.endpoint.clone());
+            if sub.endpoint.ends_with("gone") {
+                Err(NotifyError::SubscriptionGone)
+            } else {
+                Ok(())
+            }
+        });
+        assert!(sent);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(std::fs::read(dir.join("push.json")).unwrap(), before);
+        assert_eq!(names(&dir), ["push.json", "settings.json"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_key_or_a_subscription_it_sends_nothing_and_makes_neither() {
+        let dir = folder("nothing");
+        let never = |_: &Sender, _: &Subscription| -> Result<(), NotifyError> { panic!("sent") };
+        assert!(!send_once(&dir, &keys_with_vapid(), &mut { never }));
+        assert!(names(&dir).is_empty());
+        subscribed(&dir);
+        let no_key = ReadOnly(MemoryKeyStore::default());
+        assert!(!send_once(&dir, &no_key, &mut { never }));
+        assert_eq!(names(&dir), ["push.json"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_send_that_reaches_nobody_is_a_failure() {
+        let dir = folder("fails");
+        subscribed(&dir);
+        let sent = send_once(&dir, &keys_with_vapid(), &mut |_, _| {
+            Err(NotifyError::Transport)
+        });
+        assert!(!sent);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
