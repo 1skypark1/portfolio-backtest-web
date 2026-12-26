@@ -1,4 +1,4 @@
-# The merge gate for pull requests and develop (ADR 0003, #78, #80, #85). It carries every check of `npm run check`, e2e,
+# The checks of develop after a landing (ops/land.sh, ADR 0007) and of an outside pull request (ADR 0003, #78, #80, #85). It carries every check of `npm run check`, e2e,
 # cargo-deny, the public build and the secret scan, split over runners: the browser flow and the Rust tests run on macOS
 # (the install target; friction log F57: three e2e specs failed on Linux only), the rest on Linux. `npm run check:data`
 # needs the real data and stays on the owner's Mac: `data-gate.yml` only asks for its status.

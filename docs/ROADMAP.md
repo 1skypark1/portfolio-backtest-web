@@ -5,7 +5,7 @@
 ## 시작 순서
 
 1. **웹앱 세션 착지: 완료(`12f35a0`).** UI 코드를 커밋했고, 리뷰 지적 48건(치명 3, 주요 19, 경미 26)과 엔진 감사 지적을 [리뷰 기록](ui-review-2026-11.md)에 옮겼다. 레이아웃 지적은 M4, 엔진 감사 지적은 M1에서 다룬다.
-2. **새 세션 시작.** 지휘 세션은 Opus high로 연다. 아래 문구로 시작한다.
+2. **새 세션 시작.** 아래 문구로 시작한다.
 
 ```
 docs/ROADMAP.md의 M0를 진행해줘. AGENTS.md, docs/progress.md, docs/ROADMAP.md를 먼저 읽고 "시작 순서"와 "M0 실행 메모"를 따라. 소유자는 rustup 설치와 AGENTS.md 권한 변경을 승인했어(2026-11-04).
@@ -128,7 +128,7 @@ Python 파이프라인 → dataset.json → pbl-wasm(브라우저 Worker에서 �
 | M4 | 탐색, walk-forward, 내비게이션, 태블릿 레이아웃, 홈 화면 앱. **M4a(엔진과 무관한 절반: 내비게이션, 반응형, 홈 화면 앱, 레이아웃 지적)는 구현·병합했다. 탐색·walk-forward(M4b)는 구현·병합했다(2026-11-05)** | 지정 폭에서 가로 넘침 0, 신뢰도와 `actualOnly` 병기, 탐색 시간 실측 기록 | Sonnet high / Opus high |
 | M5 | 소유자 실행: 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측 | 잔고 조회 성공, 폰에서 패스키 등록·인증과 푸시 수신 확인, 미확인 항목의 답 기록 | Sonnet medium / Opus high |
 | M6 | `pbl-core`, `pbl-toss`와 가짜 서버, `pbl-gateway`(읽기 전용), 장부, 알림, 섀도, 홈·리밸런스·기록 화면 | 섀도 2주 오류 0, 폰에서 앱 전체 확인, 앱에서 계획대로 수동 실행 2건 대사 일치 | Sonnet high / Opus high + Fable high |
-| M7 | 폰 승인과 자동 주문 | 장애 주입 전부 통과, 패스키 없는 승인 거부, 소유자 실행 소액 파일럿 대사 차이 0, `/security-review` 통과 | 설계 Opus xhigh, 구현 Sonnet high / Opus high + Fable high |
+| M7 | 폰 승인과 자동 주문 | 장애 주입 전부 통과, 패스키 없는 승인 거부, 소유자 실행 소액 파일럿 대사 차이 0, `/security-review` 통과 | 독립 검토와 `data-auditor` |
 
 **병렬:** M0와 D, M1과 M5, M4(`src/`)와 M6(`crates/`의 계좌 쪽). M2·M3과 M6은 엔진 크레이트와 계좌 크레이트로 나누고, 공유 규칙은 한 세션만 고친다. `package.json`과 최상위 `Cargo.toml`도 한 세션만 고친다. M1·M2는 웹앱 세션이 멈춘 뒤 원본 체크아웃에서 한다(F3).
 

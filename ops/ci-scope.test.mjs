@@ -84,7 +84,7 @@ test('a pull request that changes only documents runs none of the path-scoped ch
 
 test('a document that a test reads runs that test and no more', () => {
   assert.deepEqual(checksFor(['docs/CONTRACT.md']), only('pytest', 'tools'))
-  for (const f of ['docs/harness/worker-brief.md', 'docs/harness/ci.md', 'README.md']) assert.deepEqual(checksFor([f]), only('tools'), f)
+  for (const f of ['docs/harness/ci.md', 'README.md']) assert.deepEqual(checksFor([f]), only('tools'), f)
 })
 
 test('data and engine paths run every check', () => {
