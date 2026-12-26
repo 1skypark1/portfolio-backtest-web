@@ -7,23 +7,21 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(root + p, 'utf8');
 const key = (text, name) => text.match(new RegExp(`^${name}\\s*=\\s*"([^"]*)"`, 'm'))?.[1];
 
-test('project config pins Sol low, no web search and a core-only shell environment', () => {
+test('project config keeps the approval, sandbox and shell environment settings, and pins no model', () => {
   const cfg = read('.codex/config.toml');
-  assert.equal(key(cfg, 'model'), 'gpt-6.2-sol');
-  assert.equal(key(cfg, 'model_reasoning_effort'), 'low');
-  assert.equal(key(cfg, 'web_search'), 'disabled');
+  assert.equal(key(cfg, 'approval_policy'), 'on-request');
+  assert.equal(key(cfg, 'sandbox_mode'), 'workspace-write');
   assert.match(cfg, /\[shell_environment_policy\][^[]*inherit\s*=\s*"core"/);
+  assert.doesNotMatch(cfg, /^(model|model_reasoning_effort|web_search)\b/m);
 });
 
-test('exactly the four roles exist, with the routed models and efforts', () => {
+test('exactly the four roles exist, and none pins a model or an effort (ADR 0006)', () => {
   const files = readdirSync(root + '.codex/agents').sort();
   assert.deepEqual(files, ['data-auditor.toml', 'implementer.toml', 'reviewer.toml', 'scout.toml']);
-  const want = { implementer: ['gpt-6.2-sol', 'low'], reviewer: ['gpt-6.2-sol', 'high'], 'data-auditor': ['gpt-6.2-sol', 'high'], scout: ['gpt-6-luna', 'medium'] };
-  for (const [name, [model, effort]] of Object.entries(want)) {
-    const t = read(`.codex/agents/${name}.toml`);
-    assert.equal(key(t, 'name'), name);
-    assert.equal(key(t, 'model'), model);
-    assert.equal(key(t, 'model_reasoning_effort'), effort);
+  for (const file of files) {
+    const t = read(`.codex/agents/${file}`);
+    assert.equal(key(t, 'name'), file.replace('.toml', ''));
+    assert.doesNotMatch(t, /^(model|model_reasoning_effort)\b/m, file);
   }
 });
 
@@ -39,7 +37,7 @@ test('every role points at this repository\'s documents and bans the owner-only 
     assert.ok(impl.includes(banned), `implementer lacks ${banned}`);
   }
   assert.match(impl, /data-auditor/, 'implementer names the data-auditor step');
-  assert.doesNotMatch(impl, /unless the brief hands/, 'a Codex worker never runs a data update');
+  assert.match(impl, /--incremental or --full only in the original checkout/);
   assert.match(read('.codex/agents/data-auditor.toml'), /Read only/);
   assert.match(read('.codex/agents/data-auditor.toml'), /order arming or passkey-approval bypass/);
   for (const doc of impl.match(/docs\/[\w./-]+\.md/g)) assert.ok(existsSync(root + doc), `${doc} is missing`);

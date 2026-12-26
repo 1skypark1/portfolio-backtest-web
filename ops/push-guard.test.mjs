@@ -213,7 +213,7 @@ test('content a merge commit brings in from another branch is not counted, but w
   r.commit('shared.txt', 'main\n', 'main change')
   r.git(r.work, 'checkout', '-q', 'develop')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/main2')
-  r.git(r.work, 'push', '-q', '--no-verify', 'origin', 'develop') // as a merged pull request leaves origin
+  r.git(r.work, 'push', '-q', '--no-verify', 'origin', 'develop') // as a landing leaves origin
   writeFileSync(r.blocklist, `${WORD}\n`)
   r.git(r.work, 'checkout', '-q', '-b', 'claude/m')
   const merge = r.run(r.work, 'git', ['merge', '-q', 'claude/side'])
@@ -305,7 +305,7 @@ test('a push to develop is refused by the branch rule, before the leak check', (
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
   const direct = r.push('origin', 'develop')
   assert.notEqual(direct.status, 0)
-  assert.match(direct.stderr, /pull request/)
+  assert.match(direct.stderr, /ops\/land\.sh/)
   assert.equal(r.calls(), '', 'nothing is scanned for a push that is refused anyway')
 })
 

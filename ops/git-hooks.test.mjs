@@ -54,15 +54,13 @@ test('shell syntax is valid and shellcheck is clean', () => {
   assert.equal(sc.status, 0, sc.stdout + sc.stderr)
 })
 
-test('the pre-push hook refuses every push to develop and lets other branches through', () => {
+// ops/land.test.mjs has the push it does take.
+test('the pre-push hook refuses a push to develop that did not go through ops/land.sh and lets other branches through', () => {
   const r = repo()
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
-  // The override of the old merge lock opens nothing now: develop changes only through a pull request.
-  for (const extra of [{}, { PBL_MERGE_LOCK_PUSH: '1' }]) {
-    const direct = r.run(r.work, 'git', ['push', 'origin', 'develop'], extra)
-    assert.notEqual(direct.status, 0)
-    assert.match(direct.stderr, /pull request/)
-  }
+  const direct = r.push('origin', 'develop')
+  assert.notEqual(direct.status, 0)
+  assert.match(direct.stderr, /ops\/land\.sh/)
   assert.notEqual(r.push('origin', 'claude/a:develop').status, 0)
   assert.equal(r.push('origin', 'claude/a').status, 0)
 })
@@ -72,7 +70,7 @@ test('the pre-push hook lets main move only forward to a tagged commit on origin
   const early = r.push('origin', 'claude/a:main')
   assert.notEqual(early.status, 0)
   assert.match(early.stderr, /already on origin\/develop/)
-  // As a pull request merge leaves origin: the commit is on develop.
+  // As a landing leaves origin: the commit is on develop.
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
   r.git(r.work, 'push', '-q', '--no-verify', 'origin', 'develop')
   const untagged = r.push('origin', 'develop:main')
@@ -100,9 +98,9 @@ test('the pre-commit hook refuses a commit on develop or main, a concluded merge
   r.git(r.work, 'add', 'c')
   const direct = r.run(r.work, 'git', ['commit', '-q', '-m', 'c'])
   assert.notEqual(direct.status, 0)
-  assert.match(direct.stderr, /pull request/)
+  assert.match(direct.stderr, /ops\/land\.sh/)
   r.git(r.work, 'checkout', '-q', '-b', 'main')
-  assert.match(r.run(r.work, 'git', ['commit', '-q', '-m', 'c']).stderr, /pull request/)
+  assert.match(r.run(r.work, 'git', ['commit', '-q', '-m', 'c']).stderr, /ops\/land\.sh/)
   r.git(r.work, 'checkout', '-q', '-b', 'claude/c')
   r.git(r.work, 'commit', '-q', '-m', 'c')
   // A conflicting merge into develop is concluded with `git commit`, which runs the hook with MERGE_HEAD present.

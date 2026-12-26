@@ -1,8 +1,8 @@
-# The merge gate for pull requests and develop (ADR 0003, #78, #80, #85). It carries every check of `npm run check`, e2e,
+# The checks of develop after a landing (ops/land.sh, ADR 0007) and of an outside pull request (ADR 0003, #78, #80, #85). It carries every check of `npm run check`, e2e,
 # cargo-deny, the public build and the secret scan, split over runners: the browser flow and the Rust tests run on macOS
 # (the install target; friction log F57: three e2e specs failed on Linux only), the rest on Linux. `npm run check:data`
 # needs the real data and stays on the owner's Mac: `data-gate.yml` only asks for its status.
-# docs/harness/ci.md lists the required check names and the repository settings this file relies on.
+# docs/harness/ci.md lists the check names and the repository settings this file relies on.
 #
 # A pull request runs the checks its changed paths need (ops/ci-scope.sh, which asks `ci_checks` of the base branch's
 # ops/paths.sh); a develop push and a manual run run all of them, without asking the script. The narrowing is per step:

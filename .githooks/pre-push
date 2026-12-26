@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Refuses every push to develop, which changes only through a pull request (friction log F18, F31, #85), and a push to
-# main that is not a fast-forward to a tagged commit already on origin/develop: main holds released code only
-# (docs/harness/process.md "브랜치"), so every commit on it passed develop's required checks. Neither branch may be deleted.
+# Takes a push to develop only as a fast-forward to a commit that ops/land.sh stamped after its checks passed (friction
+# log F18, F31), and a push to main only as a fast-forward to a tagged commit already on origin/develop: main holds
+# released code only (docs/harness/process.md "브랜치"). Neither branch may be deleted.
 # Every pushed branch and tag, new or existing, then goes through .githooks/push-leak-check.sh (gitleaks and the word
 # list outside the repository: #79, docs/adr/0003-publish-from-a-rewritten-repository.md). Enabled once per clone with
 # the original checkout's absolute path, so a worktree cut from an older commit runs this version too
@@ -18,8 +18,15 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
     exit 1
   fi
   if [ "$remote_ref" = refs/heads/develop ]; then
-    echo "pre-push: develop changes only through a pull request; push your own branch and open one (docs/harness/process.md)" >&2
-    exit 1
+    if [ ! -f "$(git rev-parse --path-format=absolute --git-common-dir)/pbl-gates/$local_sha.land" ]; then
+      echo "pre-push: develop takes only what ops/land.sh checked; run it on your own branch (docs/harness/process.md)" >&2
+      exit 1
+    fi
+    if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "pre-push: develop moves only forward; run ops/land.sh again (docs/harness/process.md)" >&2
+      exit 1
+    fi
+    continue
   fi
   if ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/develop 2>/dev/null; then
     echo "pre-push: main takes only commits that are already on origin/develop; run git fetch origin, or land the work on develop first (docs/harness/process.md)" >&2
