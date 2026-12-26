@@ -418,6 +418,7 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
       )}
       {status.halted ? (
         <div className="phome__halt" data-testid="halted-note">
+          <p>새 계획을 내지 않습니다.</p>
           <p>
             정지한 쪽: {haltedByText(status.haltedBy)} · {kst(status.haltedAt)} (한국 시간)
           </p>
