@@ -678,17 +678,21 @@ test('keeps the keyboard focus in the picker while rows are asked about, kept an
   }
   const remove = (name: string) => sheet.getByRole('button', { name: `${name} 지우기` })
   const pickRow = (name: string) => rows.filter({ hasText: name }).locator('[data-pick-main]')
+  // The focus moves to 취소 in the next frame: a second 지우기 before that would lose the focus again.
+  const removeTwice = async (name: string) => {
+    await enter(remove(name))
+    await expect(sheet.getByTestId('pick-keep')).toBeFocused()
+    await enter(remove(name))
+  }
   // Asked, then kept: from 취소 back to the row's 지우기.
   await enter(remove(middleName!))
   await expect(sheet.getByTestId('pick-keep')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(remove(middleName!)).toBeFocused()
   // Removed from the middle: the row after it. Then the last one: the one before it.
-  await enter(remove(middleName!))
-  await enter(remove(middleName!))
+  await removeTwice(middleName!)
   await expect(pickRow(last!)).toBeFocused()
-  await enter(remove(last!))
-  await enter(remove(last!))
+  await removeTwice(last!)
   await expect(pickRow(first!)).toBeFocused()
   // Closing gives the focus back to what opened the sheet.
   await page.keyboard.press('Escape')

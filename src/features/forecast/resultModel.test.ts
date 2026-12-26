@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ForecastResult, ForecastRow } from '../../engine/forecastTypes'
-import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalParts, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, type ChartPoint } from './resultModel'
+import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalParts, intervalText, logAxis, materialText, nothingToLower, objectParticle, plainError, probabilityText, spyAnnualReturn, type ChartPoint } from './resultModel'
 import { makeDataset } from '../../test-support/fixtures'
 
 const bands = (v: number) => ({ p5: v, p25: v, p50: v, p75: v, p95: v })
@@ -136,5 +136,19 @@ describe('the interval of a probability in pieces', () => {
       expect(parts[2]).toBe('99.9% 초과')
       expect(parts[1]).not.toContain('초과')
     }
+  })
+})
+
+describe('words put on screen', () => {
+  it('leaves out what a browser added in English', () => {
+    expect(plainError('계산에 실패했습니다: 데이터셋을 엔진에 올리지 못했습니다: Load failed')).toBe('계산에 실패했습니다: 데이터셋을 엔진에 올리지 못했습니다.')
+    expect(plainError('계산 엔진을 불러오지 못했습니다. 다른 브라우저로 열어 보세요. (Load failed)')).toBe('계산 엔진을 불러오지 못했습니다. 다른 브라우저로 열어 보세요.')
+    expect(plainError('Load failed')).toBe('계산하지 못했습니다. 페이지를 새로 고쳐 주세요.')
+    expect(plainError('저장하지 못했습니다(32 KiB 넘음).')).toBe('저장하지 못했습니다(32 KiB 넘음).')
+  })
+
+  it('picks the particle by the last letter', () => {
+    expect(objectParticle('투자자산 금액')).toBe('을')
+    expect(objectParticle('지금 나이')).toBe('를')
   })
 })

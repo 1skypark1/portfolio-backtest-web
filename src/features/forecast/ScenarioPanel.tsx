@@ -11,7 +11,7 @@ import { HelpTip } from '../../components/HelpTip'
 import type { ForecastRun, Probability, ScenarioRun } from '../../engine/forecastTypes'
 import { compactAmount, fullAmount, signedPct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { BAND_LABEL, buysHome, earliestText, inUnit, intervalParts, probabilityText, shortfallText, type Unit } from './resultModel'
+import { BAND_LABEL, type Unit, buysHome, earliestText, inUnit, intervalParts, plainError, probabilityText, shortfallText } from './resultModel'
 import { stayText } from './housingModel'
 import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashText, CUSTOM_CRASH_NOTE, fxEffects, lastRow, pointsText, scenarioColumns } from './scenarioModel'
 import type { ScenarioView } from './useScenarios'
@@ -74,7 +74,7 @@ export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: 
       ) : null}
       {view.error !== null ? (
         <p className="field__problem" role="alert">
-          {view.error}
+          {plainError(view.error)}
         </p>
       ) : null}
       {view.none ? (

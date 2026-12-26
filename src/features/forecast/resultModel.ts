@@ -128,6 +128,33 @@ export function spyAnnualReturn({ dates, assets }: Dataset, { firstMonth, lastMo
 export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, currentAge: number): string =>
   earliestAge === null ? `${thresholdPct}% 이상인 나이 없음` : earliestAge === currentAge ? '지금 바로 가능' : `${earliestAge}세부터`
 
+/** What a search for the ages says of one of its two runs, at every width: that it failed, that it is under way, or the age. */
+export function searchedText(
+  { last, error }: { last: { main: RetirementSearch; lowered: RetirementSearch; plan: { currentAge: number } } | null; error: string | null },
+  which: 'main' | 'lowered',
+): string {
+  if (error) return '계산하지 못했습니다'
+  return last ? earliestText(last[which], last.plan.currentAge) : '찾는 중'
+}
+
+/**
+ * A failure in words to put on screen: what a browser or the engine added without a word of Korean, such as
+ * "(Load failed)" or ": unreachable", is left out.
+ */
+export function plainError(message: string): string {
+  const added = /\s*(?:\([^()가-힣]*\)|:[^:()가-힣]*)$/
+  let text = message.trim()
+  while (added.test(text)) text = text.replace(added, '')
+  if (!/[가-힣]/.test(text)) return '계산하지 못했습니다. 페이지를 새로 고쳐 주세요.'
+  return /[.!?)]$/.test(text) ? text : `${text}.`
+}
+
+/** 을 after a final consonant, 를 after a vowel. */
+export function objectParticle(word: string): '을' | '를' {
+  const last = [...word].reverse().find((c) => c >= '가' && c <= '힣')
+  return last && (last.charCodeAt(0) - 0xac00) % 28 === 0 ? '를' : '을'
+}
+
 /**
  * Whether any month of any candidate retirement costs something. Without it there is no amount for the investments to be
  * a multiple of (CONTRACT 10.13), which is not the same as never reaching it.

@@ -3,7 +3,7 @@ import { newStay } from '../features/forecast/housingModel'
 import { DEFAULT_TAX, EMPTY_FORM, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { initialState, step, type SyncEvent, type SyncState } from '../features/forecast/planSync'
 import { documentText } from '../features/forecast/planDocument'
-import { hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
+import { answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
 
 const work = EMPTY_FORM.incomes[0]!
 const living = EMPTY_FORM.expenses[0]!
@@ -84,8 +84,8 @@ describe('noPlan', () => {
   })
 
   it('waits while the saved plan is being read', () => {
-    expect(noPlan(after())).toEqual({ text: '저장된 인생 계획을 아직 확인하지 않았습니다.', action: null })
-    expect(noPlan(after(check))).toEqual({ text: '저장된 인생 계획을 확인하는 중입니다.', action: null })
+    expect(noPlan(after())).toEqual({ text: '저장된 인생 계획을 아직 확인하지 않았습니다.', action: null, busy: true })
+    expect(noPlan(after(check))).toEqual({ text: '저장된 인생 계획을 확인하는 중입니다.', action: null, busy: true })
   })
 
   it('says there is none saved', () => {
@@ -100,6 +100,23 @@ describe('noPlan', () => {
   it('says why a saved document is not opened', () => {
     const state = after(check, { type: 'got', id: 1, snapshot: { version: 2, plan: { kind: 'note' } } })
     expect(noPlan(state)).toEqual({ text: '게이트웨이에 저장된 것은 인생 계획이 아닙니다. 덮어쓰지 않습니다.', action: null })
+  })
+})
+
+describe('answerWords', () => {
+  const found = (earliestAge: number | null) => ({ earliestAge, thresholdPct: 99.5, byAge: [] })
+  const search = (earliestAge: number | null, error: string | null = null) => ({ last: { main: found(earliestAge), lowered: found(null), plan: { currentAge: 35 } }, error })
+
+  it('is one short word in every case, with the sentence beside it for a screen reader', () => {
+    expect(answerWords(search(58), 'main')).toEqual({ short: '58세부터', full: '58세부터' })
+    expect(answerWords(search(35), 'main')).toEqual({ short: '지금 가능', full: '지금 바로 가능' })
+    expect(answerWords(search(null), 'main')).toEqual({ short: '없음', full: '99.5% 이상인 나이 없음' })
+    expect(answerWords(search(58), 'lowered')).toEqual({ short: '없음', full: '99.5% 이상인 나이 없음' })
+    expect(answerWords({ last: null, error: null }, 'main')).toEqual({ short: '찾는 중', full: '찾는 중' })
+  })
+
+  it('says of both runs that a search failed, over an earlier answer too', () => {
+    for (const which of ['main', 'lowered'] as const) expect(answerWords(search(58, 'boom'), which)).toEqual({ short: '계산 못 함', full: '계산하지 못했습니다' })
   })
 })
 
