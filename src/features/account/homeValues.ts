@@ -42,3 +42,14 @@ export const weightKnown = (p: Position, values: HomeValues): boolean => values.
 
 /** The price of a symbol is one the gateway knows. */
 export const priceKnown = (p: Position, values: HomeValues): boolean => !values.unpriced.includes(p.symbol) && Number(p.priceUsd) !== 0
+
+/**
+ * What the weights say about having nothing to do. `inside` is the only ground for a green "nothing to do": every target
+ * weight was read, is known, is not old and is inside its range. `out` counts the known ones outside theirs.
+ */
+export function weightVerdict(account: Account | null, values: HomeValues | null): { known: boolean; out: number; inside: boolean } {
+  const targets = account?.positions.filter((p) => p.band !== 'untracked') ?? []
+  const known = values?.weights === true
+  const out = known ? targets.filter((p) => p.band !== 'inside').length : 0
+  return { known, out, inside: known && account?.stale === false && targets.length > 0 && out === 0 }
+}

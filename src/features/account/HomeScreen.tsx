@@ -7,7 +7,7 @@ import { HelpTip } from '../../components/HelpTip'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { cancelChange, changeMoved } from './accountActions'
 import { RESUME_ON_MAC } from './haltMessage'
-import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from './homeValues'
+import { UNKNOWN, homeValues, priceKnown, weightKnown, weightVerdict, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
@@ -40,6 +40,13 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
   executing: { glyph: '◐', title: '실행 중', detail: '모든 다리가 묶였습니다.', help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
   idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
   unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.' },
+}
+
+/** Why the wide home has nothing to place and still does not say that all is well. */
+function neutralDetail(account: Resource<Account>['status'], weights: { known: boolean; out: number }): string {
+  if (account === 'loading') return '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'
+  if (!weights.known) return '비중을 알 수 없습니다.'
+  return weights.out > 0 ? `${weights.out}종목이 허용 범위 밖입니다.` : '지금 검토할 계획이 없습니다.'
 }
 
 /** What an open plan asks for now, where the line of its state would say more than may be done; null when that line holds. */
@@ -187,12 +194,14 @@ export function HomeView({ status, account, plan, checkCode = 'OK', unsure = fal
   const state = homeState(status, current)
   const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
   const blocked = state === 'idle' ? blockedText(account.status === 'ready' ? account.data.positions : null, checkCode) : null
-  // Green only when the last check was read and gave no reason against a plan.
-  const unchecked = state === 'idle' && checkCode === null
+  const values: HomeValues | null = account.status === 'ready' ? homeValues(account.data) : null
+  const weights = weightVerdict(account.status === 'ready' ? account.data : null, values)
+  // Green only when the last check was read and every weight is known and inside its range.
+  const neutral = state === 'idle' && !blocked && (checkCode === null || !weights.inside)
   const text = blocked
     ? { glyph: '!', title: BLOCKED_TITLE, detail: blocked }
-    : unchecked
-      ? { ...STATE_TEXT.idle, glyph: '–', title: '지금 낼 계획 없음' }
+    : neutral
+      ? { glyph: '–', title: '지금 낼 계획 없음', detail: neutralDetail(account.status, weights) }
       : detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
   // What a read takes away here hands the focus to the line that says what there is to do.
   const kept = useFocusKept('[data-testid="home-status"]')
@@ -200,13 +209,12 @@ export function HomeView({ status, account, plan, checkCode = 'OK', unsure = fal
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
   const healthy = ledgerOk(status)
-  const values: HomeValues | null = account.status === 'ready' ? homeValues(account.data) : null
 
   return (
     <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={blocked ? 'blocked' : unchecked ? 'quiet' : state} data-testid="home-status" role="status" tabIndex={-1}>
+      <div className="acct-state" data-state={blocked ? 'blocked' : neutral ? 'quiet' : state} data-testid="home-status" role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>

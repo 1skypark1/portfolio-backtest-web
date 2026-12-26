@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError, httpGateway, type Account, type Plan, type Status } from '../api/gateway'
 import type { Resource } from '../features/account/useResource'
 import { KOREAN_TARGET_TEXT, REFUSED_TEXT } from '../features/account/blocked'
+import { helpTips } from '../test-support/helpTipMock'
+import { UNFUNDED_TEXT } from '../features/account/placing'
 import { PhoneHomeView } from './PhoneHomeView'
 
 const status: Status = {
@@ -60,11 +62,15 @@ function home(over: { status?: Partial<Status>; account?: Resource<Account>; pla
       reload={{ account: () => {}, plan: () => {} }}
       unread={over.unread}
       checkCode={over.checkCode}
+      onRetry={() => {}}
       onOpenTarget={() => {}}
       onOpenMenu={() => {}}
     />,
   ).replaceAll('<!-- -->', '')
 }
+// With `helpTips.open` every "?" renders opened (src/test-support/helpTipMock.tsx).
+vi.mock('../components/HelpTip', async (importOriginal) => (await import('../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
+
 /** What is read, with the tags that keep a date or a bracket on one line taken out. */
 const words = (html: string): string => html.replace(/<[^>]+>/g, '')
 /** The state card only: the sheets, closed, are in the page too and are not what is on the screen. */
@@ -197,9 +203,9 @@ describe('the phone home', () => {
   })
 
   it('says that the service on the Mac does not answer when the status read itself is out', () => {
-    const html = home({ plan: ready(plan), unread: { status: new GatewayError(0, 'network'), account: new GatewayError(502, 'HTTP_502') } })
+    const html = home({ plan: ready(plan), unread: { status: new GatewayError(0, 'network'), account: new GatewayError(502, 'HTTP_502'), plan: new GatewayError(502, 'HTTP_502') } })
     expect(card(html)).toContain('Mac에 연결하지 못했습니다')
-    expect(card(html)).toContain('보통 1~2분 안에 저절로 다시 연결됩니다')
+    expect(card(html)).toContain('Mac의 서비스는 보통 1~2분 안에 다시 켜집니다. 그 뒤 다시 시도하세요.')
     expect(card(html)).toContain('마지막으로 읽은 계획 보기')
     expect(card(html)).not.toContain('data-testid="leg-row"')
     expect(words(html)).toContain('마지막으로 읽은 값')
@@ -214,13 +220,14 @@ describe('the phone home', () => {
     const html = home({ plan: ready(plan), unread })
     expect(card(html)).toContain(said)
     expect(html).not.toContain('Mac에 연결하지 못했습니다')
-    expect(html).not.toContain('저절로 다시 연결됩니다')
+    expect(html).not.toContain('보통 1~2분 안에')
   })
 
   it('names the first read that failed too', () => {
     const out: Resource<never> = { status: 'error', error: new GatewayError(502, 'HTTP_502') }
-    expect(home({ account: out })).toContain('계좌를 다시 읽지 못했습니다')
-    expect(home({ plan: out })).toContain('계획을 다시 읽지 못했습니다')
+    expect(home({ account: out })).toContain('계좌를 읽지 못했습니다')
+    expect(home({ plan: out })).toContain('계획을 읽지 못했습니다')
+    expect(home({ account: out }) + home({ plan: out })).not.toContain('다시 읽지 못했습니다')
     expect(home({ account: out }) + home({ plan: out })).not.toContain('Mac에 연결하지 못했습니다')
   })
 
@@ -290,5 +297,58 @@ describe('a plan that is not made (#190)', () => {
     const shown = card(home({ checkCode: null }))
     expect(words(shown)).toContain('지금 낼 계획 없음')
     expect(words(shown)).not.toContain('할 일 없음')
+  })
+})
+
+describe('last points of the audit (#184)', () => {
+  const sheet = (html: string): string => html.slice(html.indexOf('data-testid="plan-sheet"'), html.indexOf('</dialog>', html.indexOf('data-testid="plan-sheet"')))
+  const short = { ...plan, funded: false, cutoffAt: '2999-01-04T20:50:00.000Z', dollars: { haveUsd: '5.00', needUsd: '30.00', shortUsd: '25.00' } }
+
+  it('says on the sheet of a short plan with no sell that nothing is to be placed', () => {
+    expect(words(sheet(home({ plan: ready(short) })))).toContain(UNFUNDED_TEXT)
+    expect(words(sheet(home({ plan: ready(plan) })))).not.toContain(UNFUNDED_TEXT)
+  })
+
+  it('keeps the Tailscale check and says it is not a halt, behind the "?"', () => {
+    helpTips.open = true
+    try {
+      const html = home({ plan: ready(plan), unread: { status: new GatewayError(0, 'network'), account: new GatewayError(0, 'network'), plan: new GatewayError(0, 'network') } })
+      expect(words(html)).toContain('주문 정지와는 다릅니다.')
+      expect(words(html)).toContain('Tailscale 연결도 확인하세요')
+    } finally {
+      helpTips.open = false
+    }
+  })
+
+  it.each([
+    ['no connection', new GatewayError(0, 'network')],
+    ['a server error', new GatewayError(500, 'HTTP_500')],
+  ])('names the status when the others answered: %s', (_name, status) => {
+    for (const unread of [{ status }, { status, account: status }, { status, plan: status }]) {
+      const html = home({ plan: ready(plan), unread })
+      expect(card(html)).toContain('상태를 다시 읽지 못했습니다')
+      expect(html).not.toContain('Mac에 연결하지 못했습니다')
+      expect(html).not.toContain('보통 1~2분 안에')
+      expect(words(card(html))).not.toMatch(/냅니다|낼 수/)
+      expect(words(card(html))).not.toContain('Mac이 켜져')
+    }
+  })
+
+  it('has one strong button when the account or the plan is unread', () => {
+    const out = new GatewayError(502, 'HTTP_502')
+    const strong = (html: string): number => (card(html).match(/pbtn--primary/g) ?? []).length
+    for (const over of [{ plan: ready(plan), unread: { account: out } }, { plan: ready(plan), unread: { plan: out } }]) {
+      expect(strong(home(over))).toBe(1)
+      expect(card(home(over))).toMatch(/class="pbtn "[^>]*data-testid="plan-open"/)
+    }
+    expect(card(home({ plan: ready(plan), account: failed }))).toMatch(/class="pbtn "[^>]*data-testid="plan-open"/)
+    expect(card(home({ plan: ready(plan) }))).toMatch(/class="pbtn pbtn--primary"[^>]*data-testid="plan-open"/)
+  })
+
+  it('does not say the account could not be read while its first read runs', () => {
+    const html = card(home({ account: { status: 'loading' } }))
+    expect(words(html)).toContain('계좌를 읽는 중이라 비중은 아직 알 수 없습니다.')
+    expect(html).not.toContain('읽지 못')
+    expect(words(card(home({ account: failed })))).toContain('계좌를 읽지 못해 비중은 알 수 없습니다.')
   })
 })

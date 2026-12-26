@@ -10,7 +10,7 @@ import { calculateContribution, skipPlan } from './accountActions'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, type Placing } from './placing'
+import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, type Placing, UNFUNDED_TEXT } from './placing'
 import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
@@ -260,7 +260,6 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
 }
 
 /** What becomes of the buys of a plan short of dollars. */
-const UNFUNDED_TEXT = '이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.'
 
 /** Why the plan's orders are not to be placed now, where the steps to place them would be. */
 function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {

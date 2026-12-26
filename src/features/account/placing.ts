@@ -91,7 +91,10 @@ export const rowSentences = (plan: Plan): { kind: RowKind; text: string }[] =>
  * Said once beside the words that say to place a row: an order made just before the plan came out can be late in the
  * broker's list, so its row still reads as not placed (§8.5 P11).
  */
-export const CHECK_FIRST_TEXT = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 있으면 그 줄은 내지 않습니다.'
+export const CHECK_FIRST_TEXT = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 오늘 낸 같은 종목의 주문이 살아 있거나 체결됐으면 그 줄은 내지 않습니다.'
+
+/** Of a plan short of dollars that has no row to place. */
+export const UNFUNDED_TEXT = '이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.'
 
 /** What to place of a funded plan while no row has an order: the plan as it is. */
 export const WHOLE_PLAN_TEXT = '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'

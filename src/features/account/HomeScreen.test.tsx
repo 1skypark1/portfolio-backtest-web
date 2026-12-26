@@ -3,7 +3,7 @@
 
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { GatewayError, type Gateway } from '../../api/gateway'
+import { GatewayError, type Account, type Gateway } from '../../api/gateway'
 import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewayExamples'
@@ -387,6 +387,44 @@ describe('a plan that is not made (#190)', () => {
   it('is not green before the last check was read', async () => {
     const html = await renderHome(noPlan(), idle, { checkCode: null })
     expect(banner(html)).toContain('지금 낼 계획 없음')
+    expect(banner(html)).not.toContain('할 일 없음')
+  })
+})
+
+// #184: green only when every weight is known and inside, on the wide home as on the phone.
+describe('the wide home is green only for weights that are known and inside (#184)', () => {
+  const withAccount = (change: (a: Account) => Account): Gateway => {
+    const gw = createMemoryGateway(examplesNoPlan)
+    const read = gw.getAccount.bind(gw)
+    gw.getAccount = async () => change(await read())
+    return gw
+  }
+  const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
+  const bands = (band: string) => (a: Account): Account => ({ ...a, stale: false, positions: a.positions.map((p) => ({ ...p, band })) })
+
+  it('is green with every weight inside', async () => {
+    const html = await renderHome(withAccount(bands('inside')))
+    expect(html).toContain('data-state="idle"')
+    expect(banner(html)).toContain('할 일 없음')
+  })
+
+  it.each([
+    ['holdings outside their range', bands('above'), '종목이 허용 범위 밖입니다.'],
+    ['an unknown weight', (a: Account): Account => ({ ...bands('inside')(a), positions: a.positions.map((p) => ({ ...p, band: 'inside', priceUsd: '0.00', valueUsd: '0.00' })) }), '비중을 알 수 없습니다.'],
+  ])('is neutral with %s', async (_name, change, said) => {
+    const html = await renderHome(withAccount(change))
+    expect(html).toContain('data-state="quiet"')
+    expect(banner(html)).toContain('지금 낼 계획 없음')
+    expect(banner(html)).toContain(said)
+    expect(banner(html)).not.toContain('할 일 없음')
+  })
+
+  it.each([
+    ['loading', '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'],
+    ['error', '비중을 알 수 없습니다.'],
+  ] as const)('is neutral while the account is %s', async (account, said) => {
+    const html = await renderHome(createMemoryGateway(examplesNoPlan), idle, { account })
+    expect(banner(html)).toContain(said)
     expect(banner(html)).not.toContain('할 일 없음')
   })
 })

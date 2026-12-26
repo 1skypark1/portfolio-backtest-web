@@ -7,7 +7,7 @@ import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
-import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows } from '../features/account/placing'
+import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, UNFUNDED_TEXT } from '../features/account/placing'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
 import { SlowRetry } from '../features/account/ui'
 import { focusIfLost } from '../components/focus'
@@ -210,6 +210,10 @@ function PlanDetails({ open, plan, read, halted, doubt, unread, held, onRetry, n
       ) : placing === 'placed' ? (
         <p className="phome__ref" data-testid="plan-reference">
           {placedText(plan)}
+        </p>
+      ) : placing === 'unfunded' ? (
+        <p className="phome__ref" data-testid="plan-reference">
+          {UNFUNDED_TEXT}
         </p>
       ) : null}
       {plan.state === 'PROPOSED' ? null : state}

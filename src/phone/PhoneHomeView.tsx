@@ -23,7 +23,7 @@ import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
 import { OPEN_TABS_TEXT, OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './PhoneHomeError'
-import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
+import { UNKNOWN, homeValues, weightVerdict, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
 import { BLOCKED_TITLE, blockedText } from '../features/account/blocked'
 import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
 import { Sheet } from '../components/Sheet'
@@ -189,7 +189,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       ) : account.status === 'error' ? (
         <div className="pcard pcard--warn">
-          <ReadFailure error={account.error} failed="account" onRetry={reload.account} glyph />
+          <ReadFailure error={account.error} failed="account" first onRetry={reload.account} glyph />
         </div>
       ) : (
         <div className="pcard">
@@ -200,7 +200,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       )}
 
-      <StateCard checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+      <StateCard accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -421,24 +421,27 @@ interface StateProps {
   now: Date
   onOpenPlan(): void
   checkCode: string | null
+  accountLoading: boolean
+  accountFailed: boolean
 }
 
 /** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
-function StateCard({ status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode }: StateProps) {
+function StateCard({ status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode, accountLoading, accountFailed }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
   const doubt = Boolean(unread.status ?? unread.plan)
   const failure = unread.status ?? unread.plan ?? unread.account
   const failedRead = unread.status ? 'status' : unread.plan ? 'plan' : 'account'
-  // The service on the Mac is down only when the status read itself is out.
-  const down = outage(unread.status) && !status.halted
+  // With an account or a plan read again, the Mac was reached: only the status is out.
+  const answered = (account !== null && !unread.account) || (plan.status === 'ready' && !unread.plan)
+  // The service on the Mac is down only when the status read itself is out, and nothing else answered.
+  const down = outage(unread.status) && !answered && !status.halted
   // Weights that are not known cannot say that all is well.
   const unweighed = state === 'idle' && !current && account !== null && account.asOf !== null && values?.weights === false
-  const held_ = account?.positions.filter((p) => p.band !== 'untracked') ?? []
-  const out = values?.weights === true ? held_.filter((p) => p.band !== 'inside').length : 0
+  const { out, inside } = weightVerdict(account, values)
   // Green only when every weight was read, is known and is inside its range.
-  const allInside = values?.weights === true && !unread.account && held_.length > 0 && out === 0
+  const allInside = inside && !unread.account
   const neverRead = account !== null && account.asOf === null
   const blocked = state === 'idle' && !doubt ? blockedText(account?.positions ?? null, checkCode) : null
   // Green only when the last check was read too.
@@ -485,7 +488,7 @@ function StateCard({ status, account, values, plan, reload, unread, held, readin
     case 'unknown':
       if (doubt) {
         const unsure = orders ? '아래는 마지막으로 읽은 계획입니다. 다시 읽기 전에는 내지 마세요.' : '지금 할 일이 있는지 알 수 없습니다.'
-        title = down ? OUTAGE_TITLE : unread.status ? '다시 읽지 못함' : '계획을 다시 읽지 못했습니다'
+        title = down ? OUTAGE_TITLE : unread.status ? '상태를 다시 읽지 못했습니다' : '계획을 다시 읽지 못했습니다'
         detail = down ? OUTAGE_SOON : unsure
         break
       }
@@ -498,7 +501,9 @@ function StateCard({ status, account, values, plan, reload, unread, held, readin
         out > 0
           ? `${out}종목이 허용 범위 밖입니다.`
           : account === null
-            ? '계좌를 읽지 못해 비중은 알 수 없습니다.'
+            ? accountLoading
+              ? '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'
+              : '계좌를 읽지 못해 비중은 알 수 없습니다.'
             : unread.account
               ? '비중은 마지막으로 읽은 값입니다.'
               : '지금 검토할 계획이 없습니다.'
@@ -623,7 +628,7 @@ function StateCard({ status, account, values, plan, reload, unread, held, readin
               {orders.state === 'PROPOSED' ? noOrders(mayPlace || placing === 'placed') : null}
             </div>
           ) : null}
-          {current ? planButton(orders ? '주문 계획 보기' : '오늘의 계획 보기', orders ? 'pbtn--primary' : '') : null}
+          {current ? planButton(orders ? '주문 계획 보기' : '오늘의 계획 보기', orders && !failure && !accountFailed && plan.status !== 'error' ? 'pbtn--primary' : '') : null}
         </>
       )}
       {account?.stale && account.asOf !== null && tone !== 'stale' ? (
@@ -639,10 +644,10 @@ function StateCard({ status, account, values, plan, reload, unread, held, readin
       {down ? null : failure ? (
         <div className="phome__unread" data-testid="home-unread">
           <p>다시 읽지 못했습니다. 화면의 값은 마지막으로 읽은 것입니다.</p>
-          <ReadFailure error={failure} failed={failedRead} onRetry={onRetry} titled={!(failedRead === 'plan' && doubt)} />
+          <ReadFailure error={failure} failed={failedRead} answered={answered} onRetry={onRetry} titled={!(tone === 'unknown' && failedRead !== 'account')} />
         </div>
       ) : plan.status === 'error' ? (
-        <ReadFailure error={plan.error} failed="plan" onRetry={reload} />
+        <ReadFailure error={plan.error} failed="plan" first onRetry={reload} />
       ) : (reading || plan.status === 'loading') && onRetry ? (
         <SlowRetry onRetry={onRetry} />
       ) : null}

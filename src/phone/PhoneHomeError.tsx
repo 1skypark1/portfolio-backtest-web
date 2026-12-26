@@ -15,7 +15,7 @@ export const OPEN_TABS_TEXT = '시장, 백테스트, 전망은 연결 없이도 
 /** Which request failed. Only the status read being out says that the service is down. */
 export type Failed = 'status' | 'account' | 'plan'
 
-export const OUTAGE_SOON = '보통 1~2분 안에 저절로 다시 연결됩니다.'
+export const OUTAGE_SOON = 'Mac의 서비스는 보통 1~2분 안에 다시 켜집니다. 그 뒤 다시 시도하세요.'
 const OUTAGE_HELP = [
   '주문 정지와는 다릅니다.',
   'Mac의 서비스가 응답하지 않습니다. 계속 이러면 Mac이 켜져 있고 서비스 사용자가 로그인되어 있는지 보세요.',
@@ -24,12 +24,18 @@ const OUTAGE_HELP = [
 
 export const OutageHelp = () => <HelpTip title={OUTAGE_TITLE} paragraphs={OUTAGE_HELP} />
 
-const failedTitle = (failed: Failed): string => (failed === 'account' ? '계좌를 다시 읽지 못했습니다' : failed === 'plan' ? '계획을 다시 읽지 못했습니다' : '읽지 못했습니다')
+/** `first` is a read with nothing from before it: there is no "again". */
+const failedTitle = (failed: Failed, first: boolean, answered: boolean): string => {
+  const again = first ? '' : '다시 '
+  if (failed === 'account') return `계좌를 ${again}읽지 못했습니다`
+  if (failed === 'plan') return `계획을 ${again}읽지 못했습니다`
+  return answered ? '상태를 다시 읽지 못했습니다' : '읽지 못했습니다'
+}
 
 /** Why the read failed, with a way to try again. */
-export function ReadFailure({ error, failed, onRetry, titled = true, glyph = false }: { error: unknown; failed: Failed; onRetry?: () => void; titled?: boolean; glyph?: boolean }) {
-  const down = failed === 'status' && outage(error)
-  const title = titled ? <p className="phfail__title">{down ? OUTAGE_TITLE : failedTitle(failed)}</p> : null
+export function ReadFailure({ error, failed, onRetry, titled = true, glyph = false, first = false, answered = false }: { error: unknown; failed: Failed; onRetry?: () => void; titled?: boolean; glyph?: boolean; first?: boolean; /** The account or the plan answered, so the Mac was reached. */ answered?: boolean }) {
+  const down = failed === 'status' && !answered && outage(error)
+  const title = titled ? <p className="phfail__title">{down ? OUTAGE_TITLE : failedTitle(failed, first, answered)}</p> : null
   return (
     <div className="phfail" role="alert" data-testid="gateway-error">
       {glyph ? (
@@ -48,7 +54,8 @@ export function ReadFailure({ error, failed, onRetry, titled = true, glyph = fal
           {OUTAGE_SOON} <OutageHelp />
         </p>
       ) : (
-        <p>{errorText(error)}</p>
+        // the error's own words would say the Mac was not reached
+        <p>{failed === 'status' && answered ? '잠시 뒤 다시 시도하세요.' : errorText(error)}</p>
       )}
       {onRetry ? (
         <button type="button" className="pbtn pbtn--primary" onClick={onRetry} data-testid="retry">
