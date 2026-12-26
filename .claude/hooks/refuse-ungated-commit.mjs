@@ -4,7 +4,7 @@
  * `;` or a new line ignores it.
  *
  * A commit or push after a check passes when only `&&` stands between them and no pipe hides the check, or when the check's
- * failure ends the script (`set -e`, `|| exit 1`). A pipe counts as hiding it unless `pipefail` is set. Two correct forms
+ * failure ends the script (`set -e`, `|| exit 1`, `|| { ...; exit 1; }`). A pipe counts as hiding it unless `pipefail` is set. Two correct forms
  * are refused too, `if npm test; then git commit; fi` and a saved `$?`: the reason gives the form to use.
  *
  * It judges only the commands in one call, read by `shell-commands.mjs`, and not a `bash -c` script. It never refuses a
@@ -22,21 +22,24 @@ export const MESSAGE = 'This commits or pushes even when the check before it fai
 const CHECK_SCRIPT = /^(test|check|typecheck)(:|$)/;
 const base = (name) => name.slice(name.lastIndexOf('/') + 1);
 // Options that take their value as the next word and may stand before the subcommand.
-const VALUE_FLAGS = new Set(['--prefix', '-w', '--workspace', '-C', '--dir', '-p', '--package', '--manifest-path', '--config', '--color', '-Z']);
+const VALUE_FLAGS = {
+  npm: ['--prefix', '-w', '--workspace', '-C'], pnpm: ['-C', '--dir', '--filter', '-F'], npx: ['-p', '--package', '-w', '--workspace'],
+  cargo: ['--manifest-path', '--config', '--color', '-C', '-Z'],
+};
 /** The arguments from the first that is not an option (or cargo's +toolchain). */
-function fromSubcommand(args) {
+function fromSubcommand(program, args) {
   let k = 0;
-  while (k < args.length && /^[-+]/.test(args[k])) k += VALUE_FLAGS.has(args[k]) ? 2 : 1;
+  while (k < args.length && /^[-+]/.test(args[k])) k += VALUE_FLAGS[program]?.includes(args[k]) ? 2 : 1;
   return args.slice(k);
 }
 
 /** Whether the program call is a check whose failure should stop a commit. */
 export function isCheck(name, args) {
   const program = base(name);
-  const [first = '', ...rest] = fromSubcommand(args);
+  const [first = '', ...rest] = fromSubcommand(program, args);
   switch (program) {
     case 'npm': case 'pnpm': case 'yarn':
-      return first === 't' || CHECK_SCRIPT.test(/^run(-script)?$/.test(first) ? fromSubcommand(rest)[0] ?? '' : first);
+      return first === 't' || CHECK_SCRIPT.test(/^run(-script)?$/.test(first) ? fromSubcommand(program, rest)[0] ?? '' : first);
     case 'npx': return base(first) !== 'npx' && isCheck(first, rest);
     case 'vitest': case 'tsc': case 'pytest': case 'shellcheck': return true;
     case 'playwright': return first === 'test';
@@ -70,46 +73,70 @@ export function decide(input) {
   if (input?.tool_name !== 'Bash') return null;
   const command = input.tool_input?.command;
   if (typeof command !== 'string' || !/commit|push/.test(command)) return null;
-  // One scope per open parenthesis or substitution. `piped`: a check is in the pipeline being read; `listed`: one is earlier
-  // in the `&&` list being read; `ends`: a check's failure ends this scope.
-  const open = (options) => ({ options, piped: false, listed: false, ends: false, or: false });
+  // One scope per open parenthesis, brace or substitution. `piped`: a check is in the pipeline being read; `listed`: one is
+  // earlier in the `&&` list being read; `ends`: `set -e` ends this scope at a check; `group`: the group just closed ends that
+  // way; `or`: the next command runs when a check failed; `failing`: so does this whole scope; `exits`: it holds an `exit`;
+  // `quits`: a failed check leaves it by one.
+  const open = (options, more = {}) => ({ options, piped: false, listed: false, ends: false, group: false, or: false, failing: false, exits: false, quits: false, ...more });
   let scope = open({ errexit: false, pipefail: false });
   const outer = [];
   let ignored = false; // a check's failure no longer stops what follows
+  const close = () => {
+    const inner = scope;
+    scope = outer.pop();
+    scope.piped ||= inner.piped || inner.listed || inner.ends;
+    scope.group = inner.ends;
+    // `exit` leaves a subshell with its status, and from a brace group the scope around it.
+    if (inner.quits) scope[inner.closer === '}' ? 'quits' : 'piped'] = true;
+    return inner;
+  };
+  // What follows a failed check's `||`: leaving the script is the only thing that stops the commit.
+  const after = (exits) => {
+    if (exits) { scope.quits = true; scope.piped = scope.listed = false; } else ignored = true;
+    scope.or = false;
+  };
   for (const { name, args, before, prefixes } of commandSteps(command) ?? []) {
     let last = '';
-    for (const operator of before.match(/&&|\|\||\|&|[;&|()`\n]/g) ?? []) {
-      const closes = operator === ')' || (operator === '`' && scope.backtick);
-      if (closes) {
-        if (outer.length) {
-          const inner = scope;
-          scope = outer.pop();
-          scope.piped ||= inner.piped || inner.listed || inner.ends;
-        }
+    // The `;` or newline in front of a `}` only ends the group's last command.
+    const operators = (name === '}' ? before.replace(/[;\s]+$/, '') : before).match(/&&|\|\||\|&|[;&|()`\n]/g) ?? [];
+    for (const operator of operators) {
+      if (operator === '\n' && ['&&', '||', '|', '|&', '('].includes(last)) continue;
+      last = operator;
+      if (operator === ')' || (operator === '`' && scope.closer === '`')) {
+        if (scope.closer === operator) close();
       } else if (operator === '(' || operator === '`') {
         outer.push(scope);
-        scope = { ...open(scope.options), backtick: operator === '`' };
+        scope = open(scope.options, { closer: operator === '(' ? ')' : '`' });
       } else if (operator === '|' || operator === '|&') {
         if (scope.piped && !scope.options.pipefail) ignored = true;
-      } else if (operator === '&&') {
+      } else if (operator === '&&' || operator === '||') {
+        // `set -e` does nothing inside a group that `&&` or `||` follows.
+        if (scope.group) ignored = true;
+        scope.group = false;
+        if (operator === '||') scope.or = scope.piped || scope.listed;
         scope.listed ||= scope.piped;
         scope.piped = false;
-      } else if (operator === '||') {
-        scope.or = scope.piped || scope.listed;
-      } else if (operator !== '\n' || !['&&', '||', '|', '|&', '('].includes(last)) {
+      } else {
         // `set -e` ends the script at a failing pipeline, but not at one that a `&&` follows.
         if (scope.listed || (scope.piped && !(scope.options.errexit && operator !== '&'))) ignored = true;
         scope.ends ||= scope.piped;
-        scope.piped = scope.listed = false;
+        scope.piped = scope.listed = scope.group = false;
       }
-      last = operator;
     }
-    if (scope.or) {
-      // `|| exit 1` stops the script; anything else after `||` lets it go on.
-      if (name === 'exit' || name === 'return') { scope.ends = true; scope.piped = scope.listed = false; } else ignored = true;
-      scope.or = false;
+    for (const word of prefixes) {
+      if (word !== '{') continue;
+      outer.push(scope);
+      scope = open(scope.options, { closer: '}', failing: scope.or });
     }
-    if (ignored && isCommit(name, args)) return MESSAGE;
+    if (name === '}' && scope.closer === '}') {
+      const inner = close();
+      scope.options = inner.options;
+      if (inner.failing) after(inner.exits);
+    } else if (name === 'exit' || name === 'return') {
+      scope.exits = true;
+      if (scope.or) after(true);
+    } else if (scope.or) after(false);
+    if ((ignored || scope.failing) && isCommit(name, args)) return MESSAGE;
     scope.options = shellOptions(name, args, scope.options);
     if (isCheck(name, args)) {
       // `set -e` does not end the script at a condition or a negated command.

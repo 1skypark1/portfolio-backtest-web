@@ -9,18 +9,18 @@
  * cluster such as -lc) is read the same way. Not parsed: backticks inside double quotes, `$(…)` inside double quotes. A command
  * it cannot parse (an unterminated quote) matches nothing. */
 
-/** The simple commands of a shell command line, each as its list of words (quotes removed; an empty quoted word is '')
+/** The simple commands of a shell command line, each as its list of words (quotes removed; an empty quoted word is ''; redirections left out)
  * with the operators in front of it in `before` (`&&`, `;`, a newline ...), or null when the text cannot be parsed (an unterminated quote). */
 function simpleCommands(source) {
   const text = source.replace(/\\\n/g, ' ');
   const commands = [];
   const heredocs = []; // delimiters waiting for the next newline: { word, strip }
-  let words = [], word = null, i = 0, before = '';
-  const endWord = () => { if (word !== null) { words.push(word); word = null; } };
+  let words = [], word = null, i = 0, before = '', target = false; // target: the next word is where a redirection goes
+  const endWord = () => { if (word !== null) { if (!target) words.push(word); target = false; word = null; } };
   const endCommand = (operator = '') => {
     endWord();
     if (words.length) { commands.push(Object.assign(words, { before })); before = ''; }
-    words = []; before += operator;
+    words = []; before += operator; target = false;
   };
   while (i < text.length) {
     const c = text[i];
@@ -71,12 +71,17 @@ function simpleCommands(source) {
       heredocs.push({ word: delimiter, strip });
       i = j; continue;
     }
-    // `2>&1`, `&>log` and `>|log` are redirections, not the end of a command.
-    const redirects = /(^|[^\\])[<>]$/.test(text.slice(Math.max(0, i - 2), i)) || (c === '&' && text[i + 1] === '>');
-    if (';&|()`'.includes(c) && !('&|'.includes(c) && redirects)) { endCommand(c); i += 1; continue; }
+    // A redirection (`2>&1`, `&>log`, `>|log`) goes with its number and its target, wherever it stands and whatever it is glued to.
+    const redirection = /^(?:&>>?|[<>]+[&|]?)/.exec(text.slice(i, i + 4))?.[0];
+    if (redirection) {
+      if (word !== null && /^\d+$/.test(word)) word = null;
+      endWord();
+      i += redirection.length;
+      target = text[i] !== '('; // `<(cmd)` is a command, not a target
+      continue;
+    }
+    if (';&|()`'.includes(c)) { endCommand(c); i += 1; continue; }
     if (c === ' ' || c === '\t') { endWord(); i += 1; continue; }
-    // A redirection starts a word of its own (`npm test>log`), with the number or & in front of it (`2>`, `&>`).
-    if ((c === '<' || c === '>' || c === '&') && word !== null && !/^(\d+|&)?[<>]*$/.test(word)) endWord();
     word = (word ?? '') + c; i += 1;
   }
   endCommand();
