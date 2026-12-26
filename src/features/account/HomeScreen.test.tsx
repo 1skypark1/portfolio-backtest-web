@@ -193,7 +193,8 @@ describe('Home on the example answers', () => {
     const html = await renderHome(gw)
     expect(html).toContain('data-state="halted"')
     expect(html).toContain('data-testid="halted-note"')
-    expect(html).toContain('OWNER_HALT')
+    expect(html).toContain('폰이나 Mac에서 정지함')
+    expect(html).not.toContain('OWNER_HALT')
     expect(html).not.toContain('data-testid="halt-button"')
   })
 
@@ -317,7 +318,7 @@ describe('A halt says each thing once, and points only at cards that are on the 
       it('keeps the note on the screen, not behind a "?", and names no place', async () => {
         const html = await renderHome(await halted(), idle, { account })
         expect(html).toContain('data-testid="halted-note"')
-        expect(html).toContain('OWNER_HALT')
+        expect(html).toContain('폰이나 Mac에서 정지함')
         expect(placeWordsIn(text(html))).toEqual([])
       })
 
@@ -334,7 +335,7 @@ describe('A halt says each thing once, and points only at cards that are on the 
   it('writes who halted and each code the same way as before they were shared with the forecast (#139)', async () => {
     const html = (await renderHome(await halted())).replace(/<!-- -->/g, '')
     expect(note(html)).toContain('<p>정지한 쪽: 폰 · ')
-    expect(note(html)).toContain('<ul class="acct-codes"><li><code>OWNER_HALT</code> — 폰이나 Mac에서 정지함</li></ul>')
+    expect(note(html)).toContain('<ul class="acct-codes"><li>폰이나 Mac에서 정지함</li></ul>')
   })
 
   it('keeps the note\'s sentence about the last read values as it was when the account is read (#46)', async () => {

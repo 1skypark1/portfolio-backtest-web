@@ -9,6 +9,7 @@ import { createMemoryGateway, type MemoryGateway } from '../../api/memoryGateway
 import { examples } from '../../test-support/gatewayExamples'
 import { calculateContribution, proposeTarget, skipPlan } from './accountActions'
 import { createLogFeed, type LogFeedState } from './logFeed'
+import { OUTAGE_SOON, OUTAGE_TITLE } from '../../phone/PhoneHomeError'
 import { ErrorBox } from './ui'
 
 async function open(): Promise<{ memory: MemoryGateway; gateway: Gateway; phase(): Phase }> {
@@ -217,8 +218,10 @@ describe('Error codes read the same on every screen', () => {
   it.each(['network', 'bad_response', 'RATE_LIMITED', 'ORIGIN_MISMATCH', SIGNATURE_REJECTED, 'INTERNAL'])('%s', (code) => {
     const error = new GatewayError(500, code)
     const html = renderToString(<ErrorBox error={error} />)
+    // A Mac out of reach is said as the phone home says it.
+    const words = code === 'network' ? `${OUTAGE_TITLE}. ${OUTAGE_SOON}` : errorText(error)
     // The words, whatever marks them up (what is in brackets stays on one line).
-    expect(html.replace(/<[^>]+>/g, '')).toContain(errorText(error).replace(/'/g, '&#x27;'))
+    expect(html.replace(/<[^>]+>/g, '')).toContain(words.replace(/'/g, '&#x27;'))
   })
 })
 

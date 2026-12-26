@@ -5,6 +5,7 @@ import { SLOW_MS, errorText } from '../../api/gatewaySession'
 import { Bracketed } from '../../components/Bracketed'
 import { focusIfLost } from '../../components/focus'
 import { HelpTip, type HelpTipProps } from '../../components/HelpTip'
+import { OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, outage } from '../../phone/PhoneHomeError'
 import { STATUS_UNREAD_TEXT } from './haltMessage'
 import type { Resource } from './useResource'
 
@@ -46,7 +47,14 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
   return (
     <div className="acct-error" role="alert" data-testid="gateway-error">
       <p className="acct-error__text">
-        <Bracketed>{errorText(error)}</Bracketed>
+        {outage(error) ? (
+          // A Mac out of reach: the words the phone home and the other tabs say.
+          <>
+            {`${OUTAGE_TITLE}. ${OUTAGE_SOON}`} <OutageHelp />
+          </>
+        ) : (
+          <Bracketed>{errorText(error)}</Bracketed>
+        )}
       </p>
       {onRetry ? (
         <button type="button" className="btn" onClick={onRetry} data-testid="retry">

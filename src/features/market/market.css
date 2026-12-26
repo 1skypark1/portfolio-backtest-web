@@ -45,6 +45,15 @@
   font-weight: 600;
 }
 
+/* The retry under the words, with the gap and on a phone the width it has on the other tabs' cards. */
+.mkt__notice .btn {
+  margin-top: var(--space-3);
+}
+
+.app[data-phone='true'] .mkt__notice .btn {
+  width: 100%;
+}
+
 .mkt__notice code {
   overflow-wrap: anywhere;
   font-size: var(--text-xs);
