@@ -51,7 +51,7 @@ esac\n`)
   stub('launchctl', `case "$1" in
   print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113; printf 'x = {\\n\\tstate = running\\n\\tpid = 5\\n}\\n' ;;
   print-disabled) printf 'disabled services = {\\n\\t"local.pbl.gateway" => %s\\n}\\n' "$([ -e '${state}/disabled' ] && echo disabled || echo enabled)" ;;
-  bootout) rm '${state}/loaded'; if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi ;;
+  bootout) rm '${state}/loaded'; [ ! -e '${state}/bootout-slow' ] || sleep 1; if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi ;;
   bootstrap) [ ! -e '${state}/bootstrap-slow' ] || { touch '${state}/loaded' '${state}/bootstrapped'; sleep 1; }; [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
 esac`)
   stub('id', 'echo 502')
@@ -225,6 +225,7 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
     // The old service may die while the files change. The keeper may only arrive with this tag.
     copyFileSync(join(f.state, 'crontab'), join(f.state, 'crontab.kept'))
     if (arrives) f.drop('crontab')
+    f.set('bootout-slow') // time enough for a keeper that is not held
     const install = join(f.root, 'ops/install.sh')
     f.put(install, `${readFileSync(install, 'utf8').replace('\n', `\n${dies ? `rm '${f.state}/loaded'` : ':'}\nsleep 1\n`)}\ncp '${f.state}/crontab.kept' '${f.state}/crontab'\n`)
     f.git('commit', '-qam', 'slow install')
@@ -234,6 +235,9 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
     try { r = await f.run() } finally { cron.kill('SIGKILL') }
     assert.equal(r.status, 0, r.stdout + r.stderr)
     assert.doesNotMatch(ended(f, r, '✅'), /터미널에 묶/)
+    // Whatever the timing was: the keeper is held when the service is stopped.
+    if (!dies) assert.equal(f.calls().split('launchctl bootout')[0].match(/^keeper (hold|release)$/gm)?.at(-1), 'keeper hold')
+    if (arrives) assert.equal(f.calls().split('\ninstall ')[0].includes('keeper hold'), false)
     const did = f.calls().split('\n').map((c) => c.match(/^(install|launchctl (?:bootout|bootstrap|kickstart))/)?.[1]).filter(Boolean)
     assert.deepEqual(did, dies ? ['install', 'launchctl bootstrap'] : ['install', 'launchctl bootout', 'launchctl bootstrap'])
   }
