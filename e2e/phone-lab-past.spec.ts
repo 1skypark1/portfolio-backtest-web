@@ -71,18 +71,34 @@ test('leads with the final amount, the share of real ETF record and one chart, w
   expect((await canvas(page).boundingBox())!.y).toBeGreaterThan(share.y)
 })
 
-test('writes three years under the chart: the first, the middle and the last', async ({ page }) => {
+test('writes three years under the chart and amounts beside it, without a press', async ({ page }) => {
   await recordCanvasText(page)
   await open(page)
   const written = () =>
     canvas(page).evaluate((el) => (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement).map(([text]) => text))
   // The fixture's days run from 2000 to 2014.
-  await expect.poll(written).toEqual(['2000', '2007', '2014'])
+  await expect.poll(async () => (await written()).filter((text) => /^\d{4}$/.test(text))).toEqual(['2000', '2007', '2014'])
+  expect((await written()).filter((text) => /^(0|[\d,.]+[만억])$/.test(text)).length).toBeGreaterThanOrEqual(3)
+  await page.getByTestId('phone-stat-mdd').click()
+  await expect.poll(async () => (await written()).filter((text) => /^−?\d+%$/.test(text)).length).toBeGreaterThanOrEqual(3)
+  await page.getByTestId('phone-stat-cagr').click()
   const summary = (await page.getByTestId('display-charts').locator('summary').boundingBox())!
   const note = (await page.locator('.plab__dashnote').boundingBox())!
   // The disclosure and the dash note share one line.
   expect(Math.abs(summary.y + summary.height / 2 - (note.y + note.height / 2))).toBeLessThanOrEqual(2)
   expect((await canvas(page).boundingBox())!.width).toBe((await page.getByTestId('display-charts').boundingBox())!.width)
+})
+
+test('at 320 with doubled text the first and the last year stay under the chart and the middle one goes', async ({ page }) => {
+  await recordCanvasText(page)
+  await page.setViewportSize({ width: 320, height: 700 })
+  // Set before the app starts, as a reader's own text size is: a chart reads it when it is drawn.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')))
+  await open(page)
+  await canvas(page).scrollIntoViewIfNeeded()
+  const years = () =>
+    canvas(page).evaluate((el) => (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement).map(([text]) => text).filter((text) => /^\d{4}$/.test(text)))
+  await expect.poll(years).toEqual(['2000', '2014'])
 })
 
 test('the two statistics switch the chart and the large figure', async ({ page }) => {

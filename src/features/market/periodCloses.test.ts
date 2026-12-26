@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MarketSeries } from '../../lib/market'
-import { periodCloses } from './periodCloses'
+import { periodCloses, periodDays } from './periodCloses'
 
 // Weekday-ish closes around a year end, chosen by hand so that each period starts on a known close.
 const series: MarketSeries = {
@@ -25,5 +25,13 @@ describe('the closes a small graph of a period draws', () => {
     expect(periodCloses(series, '1D')).toEqual([])
     expect(periodCloses({ ...series, dates: series.dates.slice(1), levels: series.levels.slice(1) }, '1Y')).toEqual([])
     expect(periodCloses({ ...series, dates: [], levels: [] }, '1M')).toEqual([])
+  })
+})
+
+describe("the days of the phone chart's period", () => {
+  it('runs from the close the period is measured against, and holds everything for ALL or a period older than the data', () => {
+    expect(periodDays(series, '1M')).toEqual({ dates: series.dates.slice(2), levels: [3, 4, 5, 6] })
+    expect(periodDays(series, 'ALL').levels).toEqual(series.levels)
+    expect(periodDays(series, '1Y').levels).toEqual(series.levels)
   })
 })

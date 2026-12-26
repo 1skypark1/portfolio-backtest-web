@@ -46,9 +46,10 @@ clean_tree() {
   git rev-parse 'HEAD^{tree}'
 }
 
-# The CI checks a change of one path needs, space separated; nothing for a document no check reads. The names are the
-# outputs of ops/ci-scope.sh. A path no rule knows needs every check, so a new kind of file is never skipped by accident;
-# ops/docs-only-guard.test.mjs fails when code of one check names a file whose change would not run that check.
+# The CI checks a change of one path needs, space separated; nothing for a document no check reads. ops/land.sh runs
+# them all; ops/ci-scope.sh passes on all but `e2e` and `rust`, which no CI job runs. A path no rule knows needs every
+# check, so a new kind of file is never skipped by accident; ops/docs-only-guard.test.mjs fails when code of one check
+# names a file whose change would not run that check.
 ci_checks() {
   local every='typecheck vitest build e2e rust pytest tools deny'
   # Documents a test reads.

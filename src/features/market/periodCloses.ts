@@ -5,6 +5,9 @@ import { addDays, subtractMonths, upperBound } from '../../lib/dates'
 import type { MarketSeries } from '../../lib/market'
 import type { MarketPeriod } from './summaryModel'
 
+/** The periods of the phone's detail chart. */
+export type ChartPeriod = '1M' | '3M' | 'YTD' | '1Y' | 'ALL'
+
 /** Oldest first; empty when there is no line to draw: one day is two closes, or the data starts later than the period. */
 export function periodCloses({ dates, levels }: MarketSeries, period: MarketPeriod): number[] {
   const asOf = dates[dates.length - 1]
@@ -18,4 +21,10 @@ export function periodCloses({ dates, levels }: MarketSeries, period: MarketPeri
   }[period]()
   const from = upperBound(dates, start) - 1
   return from < 0 ? [] : levels.slice(from, dates.length)
+}
+
+/** The days and closes of a chart's period, from the close that period's change is measured against. All of them when the data starts later. */
+export function periodDays(series: MarketSeries, period: ChartPeriod): { dates: string[]; levels: number[] } {
+  const count = period === 'ALL' ? 0 : periodCloses(series, period).length
+  return { dates: series.dates.slice(-count), levels: series.levels.slice(-count) }
 }

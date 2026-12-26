@@ -397,63 +397,9 @@
     font-weight: 700;
   }
 
-  .phome__curve {
-    margin: 0;
-  }
-
   .phome__trend {
     min-width: 0;
     padding: 0 4px;
-  }
-
-  /* The day and the amount appear while the line is being read. */
-  .phome__reading {
-    margin: var(--space-1) 0;
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    text-align: center;
-  }
-
-  .phome__reading[data-picked='false'] {
-    visibility: hidden;
-  }
-
-  .phome__trend .curve__svg {
-    display: block;
-    width: 100%;
-    height: 120px;
-    background: none;
-  }
-
-  .phome__trend .curve__line {
-    stroke: var(--ink-2);
-    stroke-width: 2.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .phome__trend .curve__dot {
-    fill: var(--ink-2);
-  }
-
-  .phome__trend .curve__caption {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--ink-2);
-  }
-
-  /* A finger reads sideways; an up or down swipe still scrolls the page. */
-  .phome__scrub {
-    touch-action: pan-y;
-    cursor: crosshair;
-  }
-
-  .phome__cursor {
-    stroke: var(--ink-3);
-    stroke-width: 1;
   }
 
   .phome__plan,

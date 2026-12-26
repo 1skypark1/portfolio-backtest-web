@@ -485,7 +485,7 @@ test('says when a purchase cannot be paid for, and which month an older plan is 
   expect(await overflowOffenders(page)).toEqual([])
 })
 
-test('writes no amounts over the chart of a short 320px phone, only its ends and the retirement age', async ({ page }) => {
+test('writes amounts beside the chart of a short 320px phone, its ends and the retirement age', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await recordCanvasText(page)
   // Amounts that spread the log axis over several decades.
@@ -498,7 +498,11 @@ test('writes no amounts over the chart of a short 320px phone, only its ends and
     })
   await expect.poll(written).toContain('지금')
   expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '중앙값']))
-  expect((await written()).filter((text) => text.endsWith('원'))).toEqual([])
+  expect(await written()).toContain('은퇴')
+  // Short units in a column of their own, three or four of them.
+  const amounts = (await written()).filter((text) => /^(0|[\d,.]+[만억조])$/.test(text))
+  expect(amounts.length).toBeGreaterThanOrEqual(3)
+  expect(amounts.length).toBeLessThanOrEqual(4)
 })
 
 for (const [width, height] of [
@@ -631,33 +635,31 @@ test('warns on the first screen that a fixed rate has no ups and downs', async (
   await expect(page.getByTestId('phone-fixed')).toContainText('오르내림이 없어')
 })
 
-/** How many pixels of the chart are exactly this colour. */
-const inked = (page: Page, rgb: readonly number[]) =>
+/** Across how many columns of the chart, in CSS pixels, this colour is drawn: a line crosses them, a dot does not. */
+const spanned = (page: Page, rgb: readonly number[]) =>
   page
     .getByTestId('forecast')
     .locator('.pfut__chart canvas')
     .evaluateAll((canvases, [r, g, b]) => {
-      let found = 0
+      const columns = new Set<number>()
       for (const canvas of canvases as HTMLCanvasElement[]) {
         const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
-        for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.abs(data[i]! - r!) < 4 && Math.abs(data[i + 1]! - g!) < 4 && Math.abs(data[i + 2]! - b!) < 4) found++
+        for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.abs(data[i]! - r!) < 4 && Math.abs(data[i + 1]! - g!) < 4 && Math.abs(data[i + 2]! - b!) < 4) columns.add(Math.floor((i / 4) % canvas.width / devicePixelRatio))
       }
-      return found
+      return columns.size
     }, rgb)
 
-for (const [colorScheme, phone, wide] of [['light', [0xa6, 0x3c, 0x00], [0x8f, 0x62, 0x00]], ['dark', [0xff, 0xb3, 0x40], [0xf0, 0xb4, 0x3a]]] as const) {
-  test(`draws the retirement line in the phone's own colour from the first paint, and after widening and back, in ${colorScheme}`, async ({ page }) => {
+for (const [colorScheme, accent] of [['light', [0x4b, 0x4d, 0xed]], ['dark', [0x9d, 0x9b, 0xff]]] as const) {
+  test(`draws the middle line in the accent colour from the first paint, and after widening and back, in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     await gateway(page)
     await open(page)
-    await expect.poll(() => inked(page, phone)).toBeGreaterThan(20)
-    expect(await inked(page, wide)).toBe(0)
+    await expect.poll(() => spanned(page, accent)).toBeGreaterThan(150)
     await page.setViewportSize({ width: 1024, height: 844 })
     await expect(page.locator('.pfut__chart')).toHaveCount(0)
     await page.setViewportSize({ width: 390, height: 844 })
     await settled(page)
-    await expect.poll(() => inked(page, phone)).toBeGreaterThan(20)
-    expect(await inked(page, wide)).toBe(0)
+    await expect.poll(() => spanned(page, accent)).toBeGreaterThan(150)
   })
 }
 

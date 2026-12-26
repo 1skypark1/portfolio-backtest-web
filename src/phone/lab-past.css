@@ -100,7 +100,8 @@
 
 /* The chart takes what a phone can spare: less while the weights are open below it. */
 .plab__chart {
-  --plot-h: clamp(160px, 30svh, 240px);
+  /* In rem as well, so that large text does not leave the plot too short for its axis words. */
+  --plot-h: max(clamp(160px, 30svh, 240px), 10rem);
   min-width: 0;
 }
 
@@ -134,7 +135,7 @@
 }
 
 .plab[data-editing="true"] .plab__chart {
-  --plot-h: clamp(128px, 19svh, 170px);
+  --plot-h: max(clamp(128px, 19svh, 170px), 8rem);
 }
 
 .plab[data-editing="true"] .plab__dashnote {

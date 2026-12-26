@@ -68,3 +68,9 @@ export function subtractMonths(date: string, months: number): string {
   const day = Math.min(Number(date.slice(8, 10)), last)
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
+
+/** A `YYYY-MM-DD` day as `M월 D일`. */
+export function dayText(day: string, withYear: boolean): string {
+  const [year, month, date] = day.split('-')
+  return `${withYear ? `${year}년 ` : ''}${Number(month)}월 ${Number(date)}일`
+}

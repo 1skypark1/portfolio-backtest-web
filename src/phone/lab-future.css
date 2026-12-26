@@ -112,7 +112,7 @@
 }
 
 .pfut__chart {
-  --plot-h: clamp(140px, 24svh, 240px);
+  --plot-h: max(clamp(140px, 24svh, 240px), 8.75rem);
   min-width: 0;
 }
 
@@ -141,7 +141,7 @@
   }
 
   .pfut__chart {
-    --plot-h: 124px;
+    --plot-h: max(124px, 7.75rem);
   }
 }
 
