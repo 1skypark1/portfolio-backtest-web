@@ -345,10 +345,26 @@
   color: var(--accent);
 }
 
+/* The button goes under the words where large text leaves no room for them beside it. */
+.app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice'] {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice']::before {
+  flex: none;
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice'] > [role='status'] {
+  flex: 1 1 6em;
+  min-width: 0;
+}
+
 .app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice'] > .btn {
-  grid-column: auto;
+  flex: none;
   width: auto;
   min-height: 44px;
+  margin-left: auto;
   padding-inline: 12px;
 }
 

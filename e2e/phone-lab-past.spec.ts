@@ -1257,9 +1257,8 @@ for (const width of [390, 320])
     }
   })
 
-test('keeps the chart and its years above the weights with both notices of the data, at 390', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await recordCanvasText(page)
+/** Old data on the screen, and newer data found while it is up. */
+async function bothNotices(page: Page): Promise<void> {
   await page.clock.install({ time: new Date('2026-11-20T03:00:00Z') })
   let reads = 0
   await page.route('**/data/manifest.json', async (route) => {
@@ -1274,6 +1273,12 @@ test('keeps the chart and its years above the weights with both notices of the d
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
     document.dispatchEvent(new Event('visibilitychange'))
   })
+}
+
+test('keeps the chart and its years above the weights with both notices of the data, at 390', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await recordCanvasText(page)
+  await bothNotices(page)
   const stale = page.getByTestId('stale-data-warning')
   const fresh = page.getByTestId('new-data-notice')
   await expect(stale).toBeVisible()
@@ -1302,6 +1307,22 @@ test('keeps the chart and its years above the weights with both notices of the d
     })
     .toBeLessThanOrEqual(0)
 })
+
+for (const width of [320, 390])
+  test(`lets the reload go under its words in the one-line notice with large text, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')))
+    await bothNotices(page)
+    await row(page, 'weights').click()
+    await arrived(page)
+    const fresh = page.getByTestId('new-data-notice')
+    const words = (await fresh.getByRole('status').boundingBox())!
+    const button = (await fresh.getByRole('button').boundingBox())!
+    // Room for a word and not a column of letters, and the button clear of it.
+    expect(words.width).toBeGreaterThanOrEqual(150)
+    expect(button.y >= words.y + words.height - 0.5 || button.x >= words.x + words.width - 0.5).toBe(true)
+    expect(await overflowOffenders(page)).toEqual([])
+  })
 
 for (const width of [390, 320])
   test(`gives the run notice the round mark of the other notices, at ${width}`, async ({ page }) => {
