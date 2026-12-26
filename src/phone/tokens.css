@@ -35,6 +35,7 @@
   --inverse-warning: #ffb340;
   --inverse-up: #ff6b64;
   --inverse-down: #5ca8ff;
+  --inverse-good: #3ddc64;
   --hover: rgba(0, 0, 0, 0.04);
   --up: #d70015;
   --down: #0058d0;
@@ -91,6 +92,7 @@
     --inverse-warning: #b84300;
     --inverse-up: #d70015;
     --inverse-down: #0058d0;
+    --inverse-good: #1f7a35;
     --level-proxy-ink: #000000;
     --hover: rgba(255, 255, 255, 0.08);
     --up: #ff6b64;
@@ -127,6 +129,7 @@
   --inverse-warning: #b84300;
   --inverse-up: #d70015;
   --inverse-down: #0058d0;
+  --inverse-good: #1f7a35;
   --level-proxy-ink: #000000;
   --hover: rgba(255, 255, 255, 0.08);
   --up: #ff6b64;

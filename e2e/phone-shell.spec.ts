@@ -353,12 +353,12 @@ async function faintWithHelp(page: Page, where: string): Promise<void> {
   await expect(page.locator('.tip__pop')).toHaveCount(0)
 }
 
-/** A halt over a sell and a funded buy, so that the inverted card carries both price colours. */
+/** A halt over a matched sell and a funded buy, so that the inverted card carries both price colours and the matched one. */
 function halted(): FakeGateway {
   const gw = freshGateway()
   setHalted(gw)
   gw.plan.plan.funded = true
-  gw.plan.plan.legs = [{ ...gw.plan.plan.legs[0], legNo: 1, symbol: 'BBB', side: 'SELL' }, { ...gw.plan.plan.legs[0], legNo: 2 }]
+  gw.plan.plan.legs = [{ ...gw.plan.plan.legs[0], legNo: 1, symbol: 'BBB', side: 'SELL', match: 'matched' }, { ...gw.plan.plan.legs[0], legNo: 2 }]
   return gw
 }
 

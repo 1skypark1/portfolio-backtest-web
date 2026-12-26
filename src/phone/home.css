@@ -67,6 +67,7 @@
     --box-ink-2: var(--ink-2);
     --box-ink-3: var(--ink-3);
     --box-warning: var(--status-warning);
+    --box-good: var(--status-good);
     --box-up: var(--up);
     --box-down: var(--down);
     --box-rule: var(--rule);
@@ -81,9 +82,10 @@
     --ink-3: var(--ink-2);
   }
 
-  /* The warning and price colours of the other theme read on the inverted card. */
+  /* The status and price colours of the other theme read on the inverted card. */
   .phome__state[data-state='halted'] {
     --status-warning: var(--inverse-warning);
+    --status-good: var(--inverse-good);
     --up: var(--inverse-up);
     --down: var(--inverse-down);
     --rule: color-mix(in srgb, var(--inverse-ink) 20%, transparent);
@@ -94,6 +96,7 @@
     --ink-2: var(--box-ink-2);
     --ink-3: var(--box-ink-3);
     --status-warning: var(--box-warning);
+    --status-good: var(--box-good);
     --up: var(--box-up);
     --down: var(--box-down);
     --rule: var(--box-rule);
