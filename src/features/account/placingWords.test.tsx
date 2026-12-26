@@ -16,7 +16,7 @@ import { SessionContext } from './session'
 const KINDS = ['none', 'different', 'matched', 'later-word'] as const
 type Kind = (typeof KINDS)[number]
 
-const CHECK = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요.'
+const CHECK = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 있으면 그 줄은 내지 않습니다.'
 const WHOLE = '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'
 const sentences = (funded: boolean): Record<Kind, string> => ({
   none: `“아직 안 냄”인 ${funded ? '' : '매도 '}줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.`,
@@ -129,3 +129,22 @@ describe.each(Object.entries(PLACES))('%s', (_place, render) => {
     })
   })
 })
+
+// A plan short of dollars with no row to place: no sell at all, or sells with no sells-only plan open. Only the exchange and
+// what it leads to is said (every row already says it is not placed now).
+describe.each(Object.entries(PLACES))('%s: short with nothing to place', (_place, render) => {
+  const row = (side: string, legNo: number): Leg => ({ ...base.legs[0]!, legNo, symbol: `S${legNo}`, side, match: 'none' })
+  it.each([
+    ['one buy', ['BUY']],
+    ['two buys', ['BUY', 'BUY']],
+    ['a sell and a buy, no sells-only plan open', ['SELL', 'BUY']],
+  ])('%s', (_name, sides) => {
+    const plan: Plan = { ...base, funded: false, legs: sides.map((side, i) => row(side, i + 1)), alternatives: [] }
+    const shown = screenText(render(plan)).replace(/\s+/g, ' ')
+    expect(shown).not.toContain(CHECK)
+    expect(shown).not.toContain(sentences(false).none)
+    expect(shown).not.toMatch(/직접 냅니다|전에 냅니다|까지|낼 수 있습니다(?<!새로 나온 계획을 오늘 안에 낼 수 있습니다)(?<!새 계획을 오늘 안에 낼 수 있습니다)|“매도만” 계획|매도만 먼저|두 가지 길/)
+    expect(shown).toContain('환전')
+  })
+})
+

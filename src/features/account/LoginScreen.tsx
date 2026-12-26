@@ -104,7 +104,7 @@ export function LoginScreen({ onSignedIn, notice = '', open = '실험실은 로�
         <p className="acct-muted">처음이거나 기기를 바꿨다면, Mac에서 받은 1회 코드(10분 유효)를 넣어 패스키를 등록합니다.</p>
         <label className="field">
           <span className="field__label">등록 코드</span>
-          <span className="field__box acct-input">
+          <span className="field__box acct-input pfield">
             <input
               className="field__input acct-input__el"
               value={code}

@@ -3,7 +3,7 @@
 // Chromium's virtual authenticator (CDP WebAuthn); WebKit is not covered, so the phone check stays with the owner.
 
 import type { Page, Route } from '@playwright/test'
-import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test, goTab } from './fixtures'
@@ -524,7 +524,7 @@ test.describe('rebalance', () => {
   test.beforeEach(({ page }) => page.clock.setFixedTime(BEFORE_CUTOFF))
 
   test('an unfunded plan shows what is short and both ways out, and tells the owner to place it in the Toss app', async ({ page }) => {
-    const gw = freshGateway()
+    const gw = withSell()
     await start(page, gw)
     await openTab(page, 'rebalance')
     const plan = page.getByTestId('plan')
@@ -536,8 +536,8 @@ test.describe('rebalance', () => {
     await expect(page.getByTestId('plan-funding')).toContainText('달러 부족')
     await expect(page.getByTestId('plan-funding')).toContainText('환전')
     await expect(page.getByTestId('plan-funding')).toContainText('매도만')
-    const leg = page.getByTestId('leg-row')
-    await expect(leg).toHaveCount(1)
+    await expect(page.getByTestId('leg-row')).toHaveCount(2)
+    const leg = page.getByTestId('leg-row').first()
     await expect(leg).toContainText('AAA')
     await expect(leg).toContainText('매수')
     await expect(leg).toContainText('1주')

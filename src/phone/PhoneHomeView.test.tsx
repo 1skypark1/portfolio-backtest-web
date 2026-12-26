@@ -4,6 +4,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError, httpGateway, type Account, type Plan, type Status } from '../api/gateway'
 import type { Resource } from '../features/account/useResource'
+import { KOREAN_TARGET_TEXT, REFUSED_TEXT } from '../features/account/blocked'
 import { PhoneHomeView } from './PhoneHomeView'
 
 const status: Status = {
@@ -49,7 +50,7 @@ const plan: Plan = {
 const ready = <T,>(data: T): Resource<T> => ({ status: 'ready', data })
 const failed: Resource<never> = { status: 'error', error: new GatewayError(500, 'HTTP_500') }
 
-function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null>; unread?: { status?: GatewayError; account?: GatewayError; plan?: GatewayError } } = {}): string {
+function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null>; unread?: { status?: GatewayError; account?: GatewayError; plan?: GatewayError }; checkCode?: string | null } = {}): string {
   return renderToString(
     <PhoneHomeView
       status={{ ...status, ...over.status }}
@@ -58,6 +59,7 @@ function home(over: { status?: Partial<Status>; account?: Resource<Account>; pla
       gateway={httpGateway}
       reload={{ account: () => {}, plan: () => {} }}
       unread={over.unread}
+      checkCode={over.checkCode}
       onOpenTarget={() => {}}
       onOpenMenu={() => {}}
     />,
@@ -147,7 +149,8 @@ describe('the phone home', () => {
     const alone = card(home({ plan: ready(short) }))
     for (const text of ['달러 $25.00 부족', '달러 부족 · 지금 내지 않음', '환전하기', '주문 계획 보기']) expect(alone).toContain(text)
     expect(alone).not.toContain('매도만')
-    const both = card(home({ plan: ready({ ...short, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }) }))
+    const legs = [{ ...short.legs[0]!, side: 'SELL' }, { ...short.legs[0]!, legNo: 2 }]
+    const both = card(home({ plan: ready({ ...short, legs, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }) }))
     for (const text of ['환전하기', '매도만 먼저', '충당됨']) expect(both).toContain(text)
   })
 
@@ -193,11 +196,61 @@ describe('the phone home', () => {
     expect(words(empty)).toContain('보유 종목이 없습니다')
   })
 
-  it('says that the service on the Mac does not answer when there is no connection', () => {
+  it('says that the service on the Mac does not answer when the status read itself is out', () => {
     const html = home({ plan: ready(plan), unread: { status: new GatewayError(0, 'network'), account: new GatewayError(502, 'HTTP_502') } })
     expect(card(html)).toContain('거래 점검이 멈췄습니다')
-    expect(words(card(html))).toContain('Tailscale 연결도 확인하세요')
+    expect(card(html)).toContain('보통 1~2분 안에 저절로 다시 켜집니다')
+    expect(card(html)).toContain('마지막으로 읽은 계획 보기')
+    expect(card(html)).not.toContain('data-testid="leg-row"')
     expect(words(html)).toContain('마지막으로 읽은 값')
+  })
+
+  it.each([
+    ['account', { account: new GatewayError(502, 'HTTP_502') }, '계좌를 다시 읽지 못했습니다'],
+    ['account, no connection', { account: new GatewayError(0, 'network') }, '계좌를 다시 읽지 못했습니다'],
+    ['plan', { plan: new GatewayError(502, 'HTTP_502') }, '계획을 다시 읽지 못했습니다'],
+    ['plan, no connection', { plan: new GatewayError(0, 'network') }, '계획을 다시 읽지 못했습니다'],
+  ])('names the one request that failed, not the service: %s', (_name, unread, said) => {
+    const html = home({ plan: ready(plan), unread })
+    expect(card(html)).toContain(said)
+    expect(html).not.toContain('거래 점검이 멈췄습니다')
+    expect(html).not.toContain('저절로 다시 켜집니다')
+  })
+
+  it('names the first read that failed too', () => {
+    const out: Resource<never> = { status: 'error', error: new GatewayError(502, 'HTTP_502') }
+    expect(home({ account: out })).toContain('계좌를 다시 읽지 못했습니다')
+    expect(home({ plan: out })).toContain('계획을 다시 읽지 못했습니다')
+    expect(home({ account: out }) + home({ plan: out })).not.toContain('거래 점검이 멈췄습니다')
+  })
+
+  it('is green only when every weight is known and inside', () => {
+    const at = (band: string, symbol = 'AAA') => ({ ...account.positions[0]!, symbol, band })
+    expect(home()).toContain('data-state="idle"')
+    const out = card(home({ account: ready({ ...account, positions: [at('above'), at('below', 'BBB'), at('inside', 'CCC')] }) }))
+    for (const said of ['지금 낼 계획 없음', '2종목이 허용 범위 밖입니다', '계획이 나오는 때']) expect(out).toContain(said)
+    expect(out).not.toContain('할 일 없음')
+    const skipped = card(home({ plan: ready({ ...plan, state: 'SKIPPED' }), account: ready({ ...account, positions: [at('above')] }) }))
+    expect(skipped).toContain('지금 낼 계획 없음')
+    expect(card(home({ account: ready({ ...account, positions: [at('untracked')] }) }))).toContain('지금 낼 계획 없음')
+  })
+
+  it('has no green card under an account that could not be read', () => {
+    const html = card(home({ account: failed }))
+    expect(home({ account: failed })).toContain('data-state="quiet"')
+    expect(html).toContain('지금 낼 계획 없음')
+    expect(html).not.toContain('할 일 없음')
+  })
+
+  it('says when the values of the plan sheet were read, and that stale ones are old (#184)', () => {
+    const sheet = (html: string): string => html.slice(html.indexOf('data-testid="plan-sheet"'), html.indexOf('</dialog>', html.indexOf('data-testid="plan-sheet"')))
+    expect(words(sheet(home({ plan: ready(plan) })))).toContain('계좌 값은 01/03 23:30 (한국 시간)에 읽었습니다.')
+    expect(words(sheet(home({ plan: ready(plan), account: ready({ ...account, stale: true }) })))).toContain('오래된 데이터입니다. 계좌 값은 01/03 23:30')
+  })
+
+  it('calls the weights the last read ones when the values are old', () => {
+    expect(home()).toContain('현재 · 허용 범위')
+    expect(home({ account: ready({ ...account, stale: true }) })).toContain('마지막으로 읽은 비중 · 허용 범위')
   })
 
   it('points at a waiting target change, a ledger that needs a look and a holding outside the target', () => {
@@ -207,5 +260,35 @@ describe('the phone home', () => {
       account: ready({ ...account, positions: [outside] }),
     })
     for (const text of ['목표 변경 대기 중', '장부 확인 필요', '목표 밖 보유']) expect(html).toContain(text)
+  })
+})
+
+// #190: no plan is made for a target with a Korean listing, or for refused settings (§8.4 T1, §8.5 P2).
+describe('a plan that is not made (#190)', () => {
+  const korean = ready<Account>({ ...account, positions: [{ ...account.positions[0]!, symbol: '005930' }] })
+  const cases = [
+    ['a Korean listing the account shows', { account: korean, checkCode: 'CONFIG_INVALID' }, KOREAN_TARGET_TEXT],
+    ['a Korean listing before any check says so', { account: korean }, KOREAN_TARGET_TEXT],
+    ['another refusal', { checkCode: 'CONFIG_INVALID' }, REFUSED_TEXT],
+  ] as const
+  for (const [name, over, text] of cases) {
+    it(`says why and nothing about placing, for ${name}`, () => {
+      const shown = card(home(over))
+      expect(words(shown)).toContain('계획을 만들지 않습니다')
+      expect(words(shown)).toContain(text)
+      expect(home(over)).toContain('data-state="quiet"')
+      expect(words(shown)).not.toMatch(/할 일 없음|CONFIG_INVALID|냅니다|낼 수/)
+    })
+  }
+
+  it('does not name a Korean listing that is only held and not in the target', () => {
+    const held = ready<Account>({ ...account, positions: [...account.positions, { ...account.positions[0]!, symbol: '005930', band: 'untracked' }] })
+    expect(words(card(home({ account: held })))).toContain('할 일 없음')
+  })
+
+  it('is not green before the last check was read', () => {
+    const shown = card(home({ checkCode: null }))
+    expect(words(shown)).toContain('지금 낼 계획 없음')
+    expect(words(shown)).not.toContain('할 일 없음')
   })
 })

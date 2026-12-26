@@ -39,8 +39,11 @@ describe('What of a plan is still to be placed', () => {
     ['short, one of two sells placed', false, [leg('SELL', 'matched'), leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'left', true],
     ['short, a sell of another quantity and no sell without an order', false, [leg('SELL', 'matched'), leg('SELL', 'different'), leg('BUY', 'none')], 'placed', null, false],
     ['short, every sell placed', false, [leg('SELL', 'matched'), leg('BUY', 'none')], 'placed', null, false],
-  ] as const)('%s', (_name, funded, legs, placing, rows, first) => {
-    const p = plan(funded, [...legs])
+    ['short with no sell: nothing of it to place', false, [leg('BUY', 'none')], 'unfunded', null, false],
+    ['short, no sells-only plan open: its sells are not rows to place', false, [leg('SELL', 'none'), leg('BUY', 'none')], 'unfunded', null, false, false],
+    ['short, no sells-only plan open: a sell with its order stays said', false, [leg('SELL', 'matched'), leg('SELL', 'none'), leg('BUY', 'none')], 'placed', null, false, false],
+  ] as const)('%s', (_name, funded, legs, placing, rows, first, sellsOnlyOpen: boolean = true) => {
+    const p = plan(funded, [...legs], sellsOnlyOpen ? {} : { alternatives: [] })
     expect(placingOf(p, seen, NOW)).toBe(placing)
     expect(whichRows(p)).toBe(rows)
     expect(sellsFirst(p) !== undefined).toBe(first)
@@ -60,6 +63,8 @@ describe('What of a plan is still to be placed', () => {
     expect(toPlace(plan(true, [leg('SELL', 'none'), leg('BUY', 'matched')]))).toBe(true)
     expect(toPlace(plan(true, [leg('SELL', 'different'), leg('BUY', 'matched')]))).toBe(false)
     expect(toPlace(plan(false, [leg('SELL', 'matched'), leg('BUY', 'none')]))).toBe(false)
+    expect(toPlace(plan(false, [leg('BUY', 'none')]))).toBe(false)
+    expect(toPlace(plan(false, [leg('SELL', 'none'), leg('BUY', 'none')], { alternatives: [] }))).toBe(false)
   })
 
   it('names no sells-first way without a sells-only plan', () => {

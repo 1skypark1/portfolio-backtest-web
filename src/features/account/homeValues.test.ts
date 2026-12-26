@@ -1,8 +1,8 @@
-// What the phone's home may write as a number, and what it has to call unknown (docs/CONTRACT.md §8.10 'account'): an
+// What the phone's home may write as a number, and what it has to call unknown (docs/CONTRACT.md §8.12 'account'): an
 // unknown value arrives as 0.00, and a real 0 stays $0.
 
 import { describe, expect, it } from 'vitest'
-import type { Account, Position } from '../api/gateway'
+import type { Account, Position } from '../../api/gateway'
 import { homeValues } from './homeValues'
 
 const position = (over: Partial<Position> = {}): Position => ({ symbol: 'AAA', qty: 2, priceUsd: '10.00', valueUsd: '20.00', weightPct: 10, targetPct: 10, lowerPct: 5, upperPct: 15, band: 'inside', ...over })
@@ -16,6 +16,8 @@ describe('what the home may write as a number', () => {
   it('keeps a real zero: nothing held and no cash', () => {
     const empty = account({ totalUsd: '0.00', totalKrw: '0.00', cashUsd: '0.00', positions: [position({ qty: 0, valueUsd: '0.00' })] })
     expect(homeValues(empty)).toMatchObject({ usd: true, krw: true, weights: true })
+    // A rate that is not known is not written as 0.00, however empty the account is.
+    expect(homeValues({ ...empty, fxUsdKrw: '0.00' })).toMatchObject({ usd: true, krw: true, fx: false })
   })
 
   it('calls everything unknown before the first read', () => {

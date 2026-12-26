@@ -8,6 +8,7 @@ import { LogScreen } from '../features/account/LogScreen'
 import { useSession } from '../features/account/session'
 import { SlowRetry } from '../features/account/ui'
 import type { AccountTabId } from '../router/tabs'
+import { checkCodeOf } from '../features/account/blocked'
 import { PhoneHomeView } from './PhoneHomeView'
 import { OPEN_TABS_TEXT, PlainScreen, ReadFailure } from './PhoneHomeError'
 import { MENU_CLOSED, PhoneMenu } from './PhoneMenu'
@@ -106,7 +107,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
         error: (error, retry) => (
           <PlainScreen title={log ? '기록' : '홈'}>
             <div className="pcard pcard--warn">
-              <ReadFailure error={error} onRetry={retry} glyph />
+              <ReadFailure error={error} failed="status" onRetry={retry} glyph />
             </div>
             <p className="phome__open">{OPEN_TABS_TEXT}</p>
           </PlainScreen>
@@ -132,11 +133,14 @@ function Home({ round, onOpenTarget, onOpenMenu }: { round: string; onOpenTarget
     round,
     (data) => noteWarnings({ short: data?.state === 'PROPOSED' && !data.funded }),
   )
+  // Why there is no plan is in the last check's log row (#190).
+  const check = useKept((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), round)
   return (
     <PhoneHomeView
       status={status}
       account={account.state}
       plan={plan.state}
+      checkCode={check.state.status === 'ready' && !check.unread ? checkCodeOf(check.state.data) : null}
       gateway={gateway}
       reload={{ account: account.reload, plan: plan.reload }}
       unread={{ status: unread, account: account.unread, plan: plan.unread }}
@@ -146,6 +150,7 @@ function Home({ round, onOpenTarget, onOpenMenu }: { round: string; onOpenTarget
         void refresh()
         account.reload()
         plan.reload()
+        check.reload()
       }}
       onOpenTarget={onOpenTarget}
       onOpenMenu={onOpenMenu}

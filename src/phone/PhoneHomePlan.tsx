@@ -102,6 +102,8 @@ function WaysOut({ plan, held }: { plan: Plan; held: boolean }) {
 interface SheetProps {
   open: boolean
   plan: Plan | null
+  /** When the account's values were read, and whether they are old; null while there are none. */
+  read: { asOf: string; stale: boolean } | null
   halted: boolean
   /** The status or the plan could not be read again. */
   doubt: boolean
@@ -147,7 +149,7 @@ function SkipError({ message }: { message: string }) {
   )
 }
 
-function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
+function PlanDetails({ open, plan, read, halted, doubt, unread, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -214,13 +216,18 @@ function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, sk
       <p className="acct-muted">
         <span className="phome__nw">{kst(plan.createdAt)}에</span> 만들었습니다. 컷오프는 <span className="phome__nw">{kst(plan.cutoffAt)}입니다</span> <span className="phome__nw">(한국 시간).</span>
       </p>
+      {read ? (
+        <p className={read.stale ? 'phome__old' : 'acct-muted'} data-testid="plan-read-at">
+          {read.stale ? '오래된 데이터입니다. ' : ''}계좌 값은 <span className="phome__nw">{kst(read.asOf)}</span> <span className="phome__nw">(한국 시간)에</span> 읽었습니다.
+        </p>
+      ) : null}
       {onCard ? null : (
         <div className="pcard">
           <LegRows plan={plan} />
         </div>
       )}
       {!onCard || sharedTif(plan) === null ? null : <p className="acct-muted">주문 방식: {TIF_LABEL[sharedTif(plan)!] ?? sharedTif(plan)}</p>}
-      {plan.funded || !(mayPlace || placing === 'placed') ? null : <WaysOut plan={plan} held={held} />}
+      {plan.funded || !(mayPlace || placing === 'placed' || placing === 'unfunded') ? null : <WaysOut plan={plan} held={held} />}
 
       <dl className="acct-facts">
         <Fact term="매도 합계" value={usd(plan.totals.sellUsd)} />

@@ -9,7 +9,8 @@ import { helpTips } from '../../test-support/helpTipMock'
 import { count, placeWordsIn, screenText } from '../../test-support/screenText'
 import { RESUME_ON_MAC } from './haltMessage'
 import { placingOf } from './placing'
-import { HaltedNote, PlanMain, PlanSide, RebalanceScreen } from './RebalanceScreen'
+import { REFUSED_TEXT } from './blocked'
+import { HaltedNote, NoPlanCard, PlanMain, PlanSide, RebalanceScreen } from './RebalanceScreen'
 import { Columns } from './ui'
 import { SessionContext, type SessionValue } from './session'
 
@@ -35,6 +36,8 @@ const inState =
     p.state = state
     p.funded = funded
     if (!withSellsOnly) p.alternatives = []
+    // A sells-only plan is made of the sells of the short one; without one there is no sell.
+    else if (!funded) p.legs = [leg(1, 'AAA', 'BUY', 3), leg(2, 'CCC', 'SELL', 4)]
     if (state === 'EXECUTING') for (const l of p.legs) l.match = 'matched'
   }
 
@@ -118,7 +121,7 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
       // after the exchange, the next check computes the plan again
       expect(count(html, '다음 점검에서'), name).toBe(1)
       // the buys come as a new plan once the sale money can be used
-      expect(count(html, '매도 대금을 쓸 수 있게 된 뒤'), name).toBe(1)
+      expect(count(html, '매도 대금을 쓸 수 있게 된 뒤'), name).toBe(binds)
       // sells placed in the Toss app bind to the sells-only plan, when there is one
       expect(count(html, '그 계획에 묶'), name).toBe(binds)
     }
@@ -148,7 +151,9 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
   it('not funded with no sells: each buy row, the exchange, no sells-only plan, and what not to place', async () => {
     const html = await renderPlan(SHORT_PLANS['not funded, with no sells'])
     expect(count(html, '달러 부족 · 지금 내지 않음')).toBe(2)
-    for (const shown of ['환전하기.', '매도만 하는 계획은 지금 없습니다', '이 계획의 매수 주문은 아직 내지 않습니다', '할 수 있는 일은 “달러” 카드에 있습니다']) expect(html).toContain(shown)
+    for (const shown of ['환전하기.', '이 계획의 매수 주문은 아직 내지 않습니다', '할 수 있는 일은 “달러” 카드에 있습니다', 'data-why="unfunded"']) expect(html).toContain(shown)
+    // Nothing of it is to be placed: no steps, no deadline to place by, and nothing about selling.
+    for (const gone of ['data-testid="manual-guide"', '까지 낼 수', '전에 냅니다', '직접 냅니다', '매도만']) expect(html).not.toContain(gone)
     expect(html).not.toContain('data-testid="manual-sells-only"')
     expect(html).not.toContain('“토스 앱에서 직접 내기”에 있습니다')
   })
@@ -392,5 +397,18 @@ describe('The halt note names the plan by what is on the screen, never by where 
     // With a plan, the card the note names is the one drawn.
     const plan = await renderPlan(inState('PROPOSED'))
     expect(plan).toContain('data-testid="plan"')
+  })
+})
+
+describe('no plan, and why (#190)', () => {
+  it('says that the settings or the target were refused, without the code', () => {
+    const shown = screenText(renderToString(<NoPlanCard checkCode="CONFIG_INVALID" />))
+    expect(shown).toContain('계획을 만들지 않습니다')
+    expect(shown).toContain(REFUSED_TEXT)
+    expect(shown).not.toContain('CONFIG_INVALID')
+  })
+
+  it('keeps the usual words for any other check', () => {
+    expect(screenText(renderToString(<NoPlanCard checkCode="OK" />))).toContain('지금 검토할 계획이 없습니다')
   })
 })

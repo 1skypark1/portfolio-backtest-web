@@ -11,6 +11,7 @@ import { helpTips } from '../../test-support/helpTipMock'
 import { count, placeWordsIn, screenText as text } from '../../test-support/screenText'
 import { RESUME_ON_MAC } from './haltMessage'
 import { AccountView } from './AccountScreen'
+import { KOREAN_TARGET_TEXT, REFUSED_TEXT } from './blocked'
 import { HomeView, type HomeViewProps } from './HomeScreen'
 import { SessionContext, type SessionValue } from './session'
 
@@ -35,7 +36,7 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(
   gw: Gateway,
   ui: HomeViewProps['ui'] = idle,
-  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; now?: Date } = {},
+  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, now = BEFORE, checkCode }: { checkCode?: string | null; planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
@@ -50,6 +51,7 @@ async function renderHome(
           account={accountState === 'ready' ? { status: 'ready', data: account } : accountState === 'loading' ? { status: 'loading' } : { status: 'error', error: new GatewayError(502, 'HTTP_502') }}
           plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
           unsure={unsure}
+          checkCode={checkCode}
           now={now}
           target={{ status: 'ready', data: target }}
           reload={reload}
@@ -127,7 +129,7 @@ describe('Home on the example answers', () => {
     const haltedHtml = await renderHome(halted)
     expect(haltedHtml).toContain(RESUME_ON_MAC)
     expect(haltedHtml).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
-    expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 두 가지 길을 확인하세요.')
+    expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 환전하는 길을 확인하세요.')
   })
 
   it('opens the note on a holding outside the target from a "?" beside its label, not as a line under it (#42)', async () => {
@@ -335,5 +337,56 @@ describe('A halt says each thing once, and points only at cards that are on the 
   it('keeps the note\'s sentence about the last read values as it was when the account is read (#46)', async () => {
     const html = await renderHome(await halted())
     expect(text(note(html))).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
+  })
+})
+
+describe('Home with values the gateway does not know (§8.12)', () => {
+  const lost = async (): Promise<Gateway> => {
+    const gw = createMemoryGateway(examples)
+    const account = await gw.getAccount()
+    const first = account.positions[0]!
+    return {
+      ...gw,
+      getAccount: async () => ({ ...account, totalUsd: '0.00', totalKrw: '0.00', positions: [{ ...first, qty: 3, priceUsd: '0.00', valueUsd: '0.00', weightPct: 0, band: 'below' }] }),
+    }
+  }
+
+  it('says unknown, never $0.00, and no weight or 이탈 computed from it', async () => {
+    const shown = text(await renderHome(await lost()))
+    expect(shown).toContain('알 수 없음')
+    expect(shown).toContain('시세나 환율을 몰라')
+    for (const gone of ['$0.00', '₩0', '이탈']) expect(shown).not.toContain(gone)
+    expect(shown).not.toContain('현재 0.00%')
+  })
+})
+
+
+// #190: no plan is made for a target with a Korean listing, or for refused settings (§8.4 T1, §8.5 P2).
+describe('a plan that is not made (#190)', () => {
+  const noPlan = (): Gateway => createMemoryGateway(examplesNoPlan)
+  const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
+
+  it('says the settings or the target were refused', async () => {
+    const html = await renderHome(noPlan(), idle, { checkCode: 'CONFIG_INVALID' })
+    expect(html).toContain('data-state="blocked"')
+    expect(banner(html)).toContain(REFUSED_TEXT)
+    expect(banner(html)).not.toMatch(/할 일 없음|CONFIG_INVALID/)
+  })
+
+  it('names a Korean listing the account shows in the target', async () => {
+    const gw = noPlan()
+    const read = gw.getAccount.bind(gw)
+    gw.getAccount = async () => {
+      const a = await read()
+      return { ...a, positions: a.positions.map((p, i) => (i === 0 ? { ...p, symbol: '005930' } : p)) }
+    }
+    const html = await renderHome(gw, idle, { checkCode: 'CONFIG_INVALID' })
+    expect(banner(html)).toContain(KOREAN_TARGET_TEXT)
+  })
+
+  it('is not green before the last check was read', async () => {
+    const html = await renderHome(noPlan(), idle, { checkCode: null })
+    expect(banner(html)).toContain('지금 낼 계획 없음')
+    expect(banner(html)).not.toContain('할 일 없음')
   })
 })

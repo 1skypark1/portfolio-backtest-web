@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { GatewayError } from '../api/gateway'
 import { errorText } from '../api/gatewaySession'
+import { HelpTip } from '../components/HelpTip'
 
 /** No answer at all, or the answer of a proxy with nothing behind it: the service on the Mac is not up. */
 export const outage = (error: unknown): boolean => error instanceof GatewayError && (error.code === 'network' || error.status === 502)
@@ -11,9 +12,23 @@ export const outage = (error: unknown): boolean => error instanceof GatewayError
 export const OUTAGE_TITLE = '거래 점검이 멈췄습니다'
 export const OPEN_TABS_TEXT = '시장, 백테스트, 전망은 연결 없이도 볼 수 있습니다.'
 
+/** Which request failed. Only the status read being out says that the service is down. */
+export type Failed = 'status' | 'account' | 'plan'
+
+export const OUTAGE_SOON = '보통 1~2분 안에 저절로 다시 켜집니다.'
+const OUTAGE_HELP = [
+  'Mac의 서비스가 응답하지 않습니다. 계속 이러면 Mac이 켜져 있고 서비스 사용자가 로그인되어 있는지 보세요.',
+  '폰이 tailnet에 붙지 않아도 이렇게 보이니 Tailscale 연결도 확인하세요.',
+]
+
+export const OutageHelp = () => <HelpTip title={OUTAGE_TITLE} paragraphs={OUTAGE_HELP} />
+
+const failedTitle = (failed: Failed): string => (failed === 'account' ? '계좌를 다시 읽지 못했습니다' : failed === 'plan' ? '계획을 다시 읽지 못했습니다' : '읽지 못했습니다')
+
 /** Why the read failed, with a way to try again. */
-export function ReadFailure({ error, onRetry, titled = true, glyph = false }: { error: unknown; onRetry?: () => void; titled?: boolean; glyph?: boolean }) {
-  const title = titled ? <p className="phfail__title">{outage(error) ? OUTAGE_TITLE : '읽지 못했습니다'}</p> : null
+export function ReadFailure({ error, failed, onRetry, titled = true, glyph = false }: { error: unknown; failed: Failed; onRetry?: () => void; titled?: boolean; glyph?: boolean }) {
+  const down = failed === 'status' && outage(error)
+  const title = titled ? <p className="phfail__title">{down ? OUTAGE_TITLE : failedTitle(failed)}</p> : null
   return (
     <div className="phfail" role="alert" data-testid="gateway-error">
       {glyph ? (
@@ -27,11 +42,13 @@ export function ReadFailure({ error, onRetry, titled = true, glyph = false }: { 
       ) : (
         title
       )}
-      <p>
-        {outage(error)
-          ? 'Mac의 서비스가 응답하지 않습니다. 보통 1~2분 안에 저절로 다시 켜집니다. 계속 이러면 Mac이 켜져 있고 서비스 사용자가 로그인되어 있는지 보세요. 폰이 tailnet에 붙지 않아도 이렇게 보이니 Tailscale 연결도 확인하세요.'
-          : errorText(error)}
-      </p>
+      {down ? (
+        <p>
+          {OUTAGE_SOON} <OutageHelp />
+        </p>
+      ) : (
+        <p>{errorText(error)}</p>
+      )}
       {onRetry ? (
         <button type="button" className="pbtn pbtn--primary" onClick={onRetry} data-testid="retry">
           다시 시도

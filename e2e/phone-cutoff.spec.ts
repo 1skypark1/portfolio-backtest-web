@@ -2,7 +2,7 @@
 // plan (docs/CONTRACT.md §8.10). Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { expect, test } from './fixtures'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
@@ -15,7 +15,7 @@ const card = (page: Page) => page.getByTestId('home-status')
 const sheet = (page: Page) => page.getByTestId('plan-sheet')
 
 function plan(funded: boolean, cutoffAt?: string): FakeGateway {
-  const gw = freshGateway()
+  const gw = withSell()
   gw.plan.plan.funded = funded
   if (cutoffAt !== undefined) gw.plan.plan.cutoffAt = cutoffAt
   return gw

@@ -2,7 +2,7 @@
 // Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { faintText } from './contrast'
@@ -125,7 +125,7 @@ test('the sheet behind the total has the won amount, the rate, the cash and the 
 })
 
 test('short of dollars: every buy says so, and the sells-first way only when there is such a plan', async ({ page }) => {
-  const gw = freshGateway()
+  const gw = withSell()
   await open(page, gw)
   await expect(page.getByTestId('home-status')).toContainText('달러 부족')
   await expect(page.getByTestId('leg-unfunded')).toContainText('지금 내지 않음')
@@ -279,7 +279,9 @@ test('while reading it does not say nothing to do, and a failed read can be trie
   await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
   await expect(page.getByTestId('gateway-error')).toBeVisible()
   release()
-  await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+  // With no account read, nothing says that all is well.
+  await expect(page.getByTestId('home-status')).toContainText('지금 낼 계획 없음')
+  await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
   gw.force.clear()
   await page.getByTestId('retry').click()
   await expect(page.getByTestId('home-total')).toBeVisible()
@@ -496,7 +498,7 @@ test('a failed reread of an open plan stops saying to place it or to skip it, an
 })
 
 test('while the plan is read again, the sheet holds back the ways out as the card does', async ({ page }) => {
-  const gw = freshGateway()
+  const gw = withSell()
   await open(page, gw)
   await page.getByTestId('plan-open').click()
   const ways = page.getByTestId('plan-ways')
@@ -718,7 +720,7 @@ const PLACE = '토스 앱에서 직접 냅니다'
 for (const path of ['/api/v1/status', '/api/v1/plans/current']) {
   for (const funded of [true, false]) {
     test(`while ${path} of a ${funded ? 'funded' : 'short'} plan is read again, even for ever, nothing says to place it`, async ({ page }) => {
-      const gw = freshGateway()
+      const gw = withSell()
       gw.plan.plan.funded = funded
       await open(page, gw)
       const card = page.getByTestId('home-status')
@@ -838,7 +840,7 @@ test('a skip refused in an open sheet whose plan is gone is still said there', a
 })
 
 test('a read that never answers does not hold the words back once a newer one has', async ({ page }) => {
-  const gw = freshGateway()
+  const gw = withSell()
   await open(page, gw)
   const place = page.getByTestId('home-status').getByText(PLACE)
   await expect(place).toBeVisible()

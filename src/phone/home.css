@@ -136,6 +136,7 @@
     background: var(--danger-fill);
   }
 
+  .phome__state[data-state='quiet'] .phome__glyph,
   .phome__state[data-state='unknown'] .phome__glyph,
   .phome__state[data-state='executing'] .phome__glyph {
     background: var(--quiet-fill);
@@ -582,4 +583,21 @@
 /* The steps in the sheet's card have no numbers: they take the card's left edge. */
 :where(.app[data-phone='true']) .phome__plan .acct-steps {
   padding-left: 0;
+}
+
+/* The code field of 「이 기기 등록」 is the kit's filled field; its border shows only where it is typed in. */
+.app[data-phone='true'] .acct-login .pfield {
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: var(--fill);
+  box-shadow: none;
+  font-size: var(--t-body);
+}
+
+.app[data-phone='true'] .acct-login .pfield:focus-within {
+  border-color: var(--accent);
+}
+
+.app[data-phone='true'] .acct-login .pfield > input {
+  flex: 1;
 }

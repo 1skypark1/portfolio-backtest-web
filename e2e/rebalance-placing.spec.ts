@@ -2,7 +2,7 @@
 // tapped over an open screen reads the status and the plan again (#170), as coming back to the app does (#191). Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { expect, test } from './fixtures'
 
@@ -111,7 +111,7 @@ test.describe('a notification tapped over the open screen (#170)', () => {
   for (const path of [STATUS, PLAN]) {
     for (const isFunded of [true, false]) {
       test(`while ${path} of a ${isFunded ? 'funded' : 'short'} plan is read again nothing says to place it`, async ({ page }) => {
-        const gw = funded()
+        const gw = isFunded ? funded() : withSell(funded())
         gw.plan.plan.funded = isFunded
         await open(page, gw)
         await expect(guide(page)).toBeVisible()
@@ -289,7 +289,7 @@ test.describe('coming back to the app (#191)', () => {
 
   test('a focused "?" among the steps has the focus again once they are back', async ({ page }) => {
     await page.clock.setFixedTime(CUTOFF - 3_600_000)
-    const gw = freshGateway()
+    const gw = withSell()
     await open(page, gw)
     const mark = guide(page).getByRole('button', { name: '컷오프 설명' })
     await mark.focus()

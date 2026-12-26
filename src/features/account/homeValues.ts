@@ -1,8 +1,8 @@
-// What of the account the phone's home may write as a number (docs/CONTRACT.md §8.10 'account'). The gateway sends 0.00
+// What of the account the home, on every width, may write as a number (docs/CONTRACT.md §8.12 'account'). The gateway sends 0.00
 // for a value it does not know: a held symbol without a quote or a rate has no price, and one of them zeroes both totals.
 // Before the first read `asOf` is null and everything is zero. A real 0 (nothing held, no cash) stays a 0.
 
-import type { Account, Position } from '../api/gateway'
+import type { Account, Position } from '../../api/gateway'
 
 const zero = (text: string): boolean => /^-?0+(\.0+)?$/.test(text)
 const money = (text: string): boolean => /^-?\d+(\.\d+)?$/.test(text)
@@ -32,5 +32,13 @@ export function homeValues(account: Account): HomeValues {
   const krw = usd && money(account.totalKrw) && (empty || (fx && !zero(account.totalKrw)))
   const why = unpriced.length > 0 ? `${unpriced.join(', ')}의 시세나 환율을 몰라 평가액을 낼 수 없습니다.` : !usd ? '게이트웨이가 평가액을 내지 못했습니다.' : !krw ? '환율을 몰라 원화를 낼 수 없습니다.' : ''
   const weights = !account.positions.some((p: Position) => p.band !== 'untracked' && unpriced.includes(p.symbol))
-  return { usd, krw, fx: fx || empty, cash: cashMoney, weights, unpriced, why }
+  return { usd, krw, fx, cash: cashMoney, weights, unpriced, why }
 }
+
+export const UNKNOWN = '알 수 없음'
+
+/** A weight is wrong when a target symbol has no price; a symbol that is not held is 0 whatever the others are. */
+export const weightKnown = (p: Position, values: HomeValues): boolean => values.weights || p.qty === 0
+
+/** The price of a symbol is one the gateway knows. */
+export const priceKnown = (p: Position, values: HomeValues): boolean => !values.unpriced.includes(p.symbol) && Number(p.priceUsd) !== 0

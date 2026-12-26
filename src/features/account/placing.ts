@@ -14,8 +14,15 @@ export const cutoffPassed = (plan: Plan, now: Date): boolean => !(now.getTime() 
  */
 const notPlaced = (leg: Leg): boolean => leg.match === 'none'
 
-/** The rows that may be placed at all: the buys of a plan short of dollars never are. */
-const placeable = (plan: Plan): Leg[] => (plan.funded ? plan.legs : plan.legs.filter((leg) => leg.side === 'SELL'))
+/** The plan that binds the sells of a plan short of dollars, while the gateway still has it open (§8.12 `alternatives`). */
+const openSellsOnly = (plan: Plan): Plan['alternatives'][number] | undefined => plan.alternatives.find((a) => a.variant === 'sellsOnly')
+
+/**
+ * The rows that may be placed at all, or have been. The buys of a plan short of dollars never are. Its sells are rows to
+ * place only while an open sells-only plan can bind them; one that has its order stays a row whatever has become of that plan.
+ */
+const placeable = (plan: Plan): Leg[] =>
+  plan.funded ? plan.legs : plan.legs.filter((leg) => leg.side === 'SELL' && (openSellsOnly(plan) !== undefined || !notPlaced(leg)))
 
 /** Some row has an order: matched, or of another quantity. */
 export const partlyPlaced = (plan: Plan): boolean => !plan.legs.every(notPlaced)
@@ -24,24 +31,24 @@ export const partlyPlaced = (plan: Plan): boolean => !plan.legs.every(notPlaced)
 export const toPlace = (plan: Plan): boolean => placeable(plan).some(notPlaced)
 
 /**
- * The rows that words about placing are for: all of them, those `left` without an order, or null when each has its order.
- * A plan short of dollars with no sells keeps its words (`all`).
+ * The rows that words about placing are for: all of them, those `left` without an order, or null when each has its order or
+ * there is none to place (a plan short of dollars with no sell to place).
  */
 export function whichRows(plan: Plan): 'all' | 'left' | null {
   const legs = placeable(plan)
+  if (legs.length === 0) return null
   if (legs.every(notPlaced)) return 'all'
   return legs.some(notPlaced) ? 'left' : null
 }
 
-/**
- * The sells-only plan beside a plan short of dollars, while a sell may still be to be placed. The rows of the short plan
- * show what was bound to it (§8.5 P11). The gateway does not say when that plan was skipped: its sells then read as not placed.
- */
-export const sellsFirst = (plan: Plan): Plan['alternatives'][number] | undefined =>
-  plan.funded || whichRows(plan) === null ? undefined : plan.alternatives.find((a) => a.variant === 'sellsOnly')
+/** The open sells-only plan beside a plan short of dollars, while a sell of it is still to be placed. */
+export const sellsFirst = (plan: Plan): Plan['alternatives'][number] | undefined => (plan.funded || whichRows(plan) === null ? undefined : openSellsOnly(plan))
 
-/** `may`, or why nothing of the plan is to be placed now. `held`: it might be, but what is shown is being read again. */
-export type Placing = 'may' | 'held' | 'placed' | 'closed' | 'halted' | 'unread' | 'passed'
+/**
+ * `may`, or why nothing of the plan is to be placed now. `held`: it might be, but what is shown is being read again.
+ * `unfunded`: it is short of dollars and no row of it is one to place.
+ */
+export type Placing = 'may' | 'held' | 'placed' | 'unfunded' | 'closed' | 'halted' | 'unread' | 'passed'
 
 export function placingOf(plan: Plan, { halted, doubt, held }: { halted: boolean; doubt: boolean; held: boolean }, now: Date): Placing {
   if (plan.state !== 'PROPOSED') return 'closed'
@@ -49,6 +56,7 @@ export function placingOf(plan: Plan, { halted, doubt, held }: { halted: boolean
   if (doubt) return 'unread'
   if (cutoffPassed(plan, now)) return 'passed'
   if (held) return 'held'
+  if (!plan.funded && placeable(plan).length === 0) return 'unfunded'
   return whichRows(plan) === null ? 'placed' : 'may'
 }
 
@@ -83,7 +91,7 @@ export const rowSentences = (plan: Plan): { kind: RowKind; text: string }[] =>
  * Said once beside the words that say to place a row: an order made just before the plan came out can be late in the
  * broker's list, so its row still reads as not placed (§8.5 P11).
  */
-export const CHECK_FIRST_TEXT = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요.'
+export const CHECK_FIRST_TEXT = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 있으면 그 줄은 내지 않습니다.'
 
 /** What to place of a funded plan while no row has an order: the plan as it is. */
 export const WHOLE_PLAN_TEXT = '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'

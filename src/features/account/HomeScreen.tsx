@@ -7,6 +7,8 @@ import { HelpTip } from '../../components/HelpTip'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { cancelChange, changeMoved } from './accountActions'
 import { RESUME_ON_MAC } from './haltMessage'
+import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from './homeValues'
+import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
@@ -44,6 +46,7 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
 function planDetail(plan: Plan, now: Date): string | null {
   const placing = placingOf(plan, { halted: false, doubt: false, held: false }, now)
   if (placing === 'passed') return '계획의 컷오프가 지났습니다. 지금 내지 마세요.'
+  if (placing === 'unfunded') return '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 환전하는 길을 확인하세요.'
   const check = placing === 'may' && toPlace(plan) ? ` ${CHECK_FIRST_TEXT}` : ''
   if (whichRows(plan) === 'all') return check ? `${STATE_TEXT[plan.funded ? 'plan' : 'short'].detail}${check}` : null
   const what = plan.funded ? '검토할 계획이 있습니다.' : '계획은 있지만 매수에 쓸 달러가 모자랍니다.'
@@ -55,12 +58,15 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const { status, gateway } = session
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
+  // Why there is no plan is in the last check's log row (#190).
+  const check = useResource((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), [status.ledger.headSeq])
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
   const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
   const readAgain = (): void => {
     account.reload()
     plan.reload()
     target.reload()
+    check.reload()
   }
   // `AccountScreen` reads the status again at the same times.
   useReread(readAgain)
@@ -103,6 +109,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       status={status}
       account={account.state}
       plan={plan.state}
+      checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null}
       unsure={session.reading || plan.reading || session.unread !== null}
       reading={session.reading || plan.reading}
       onRetry={() => {
@@ -153,6 +160,8 @@ export interface HomeViewProps {
   plan: Resource<Plan | null>
   /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
   unsure?: boolean
+  /** The code of the last check; null while it is not read. */
+  checkCode?: string | null
   /** One of the two is being read; `onRetry` asks again for everything. */
   reading?: boolean
   onRetry?(): void
@@ -173,23 +182,31 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, account, plan, checkCode = 'OK', unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   const current = plan.status === 'ready' && !unsure ? plan.data : undefined
   const state = homeState(status, current)
   const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
-  const text = detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
+  const blocked = state === 'idle' ? blockedText(account.status === 'ready' ? account.data.positions : null, checkCode) : null
+  // Green only when the last check was read and gave no reason against a plan.
+  const unchecked = state === 'idle' && checkCode === null
+  const text = blocked
+    ? { glyph: '!', title: BLOCKED_TITLE, detail: blocked }
+    : unchecked
+      ? { ...STATE_TEXT.idle, glyph: '–', title: '지금 낼 계획 없음' }
+      : detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
   // What a read takes away here hands the focus to the line that says what there is to do.
   const kept = useFocusKept('[data-testid="home-status"]')
   const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
   const healthy = ledgerOk(status)
+  const values: HomeValues | null = account.status === 'ready' ? homeValues(account.data) : null
 
   return (
     <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={state} data-testid="home-status" role="status" tabIndex={-1}>
+      <div className="acct-state" data-state={blocked ? 'blocked' : unchecked ? 'quiet' : state} data-testid="home-status" role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>
@@ -217,18 +234,19 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
 
       <Columns
         main={
-          account.status === 'ready' ? (
+          account.status === 'ready' && values ? (
             <>
               <Card testId="home-total">
                 <p className="acct-label">평가액</p>
-                <p className="acct-big">{usd(account.data.totalUsd)}</p>
+                <p className="acct-big">{values.usd ? usd(account.data.totalUsd) : UNKNOWN}</p>
                 <p className="acct-value">
-                  {krw(account.data.totalKrw)} <span className="acct-muted">· 환율 {account.data.fxUsdKrw}</span>
+                  {values.krw ? krw(account.data.totalKrw) : `원화 ${UNKNOWN}`} <span className="acct-muted">· 환율 {values.fx ? account.data.fxUsdKrw : UNKNOWN}</span>
                 </p>
                 <p className="acct-value" data-testid="home-cash">
-                  현금(달러) {usd(account.data.cashUsd)} <span className="acct-muted">· {krw(account.data.cashKrw)}</span>
+                  현금(달러) {values.cash ? <>{usd(account.data.cashUsd)} <span className="acct-muted">· {krw(account.data.cashKrw)}</span></> : UNKNOWN}
                 </p>
-                {status.halted || account.data.stale ? (
+                {values.why ? <p className="acct-muted" data-testid="home-unknown">{values.why}</p> : null}
+                {account.data.asOf === null ? null : status.halted || account.data.stale ? (
                   <p className="acct-stale">마지막으로 읽은 값 · {kst(account.data.asOf)} (한국 시간)</p>
                 ) : (
                   <p className="acct-muted">{kst(account.data.asOf)} 기준 (한국 시간)</p>
@@ -247,35 +265,40 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
         }
         side={
           <>
-            {account.status === 'ready' ? (
+            {account.status === 'ready' && values ? (
               <Card title="비중과 밴드">
                 {account.data.positions.length === 0 ? <p className="acct-muted">보유 종목이 없습니다.</p> : null}
                 <ul className="acct-list">
-                  {account.data.positions.map((p) => (
-                    <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={p.band}>
+                  {account.data.positions.map((p) => {
+                    // A band computed from a weight that is not known says nothing.
+                    const known = p.band === 'untracked' || weightKnown(p, values)
+                    const priced = priceKnown(p, values)
+                    return (
+                    <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={known ? p.band : 'unknown'}>
                       <div className="acct-position__head">
                         <span className="acct-position__symbol">{p.symbol}</span>
                         <span className="title-tip">
-                          <span className="acct-position__band" data-band={p.band}>
-                            {bandLabel(p.band)}
+                          <span className="acct-position__band" data-band={known ? p.band : 'unknown'}>
+                            {known ? bandLabel(p.band) : UNKNOWN}
                           </span>
                           {p.band === 'untracked' ? <HelpTip title={`${p.symbol} ${bandLabel(p.band)}`} align="end" paragraphs={['목표에 없는 보유입니다. 계획은 이 종목을 사거나 팔지 않습니다.']} /> : null}
                         </span>
                       </div>
                       <p className="acct-value">
-                        {p.qty}주 · {usd(p.valueUsd)} <span className="acct-muted">· 현재가 {usd(p.priceUsd)}</span>
+                        {p.qty}주 · {priced || p.qty === 0 ? usd(p.valueUsd) : UNKNOWN} <span className="acct-muted">· 현재가 {priced ? usd(p.priceUsd) : UNKNOWN}</span>
                       </p>
                       {p.band === 'untracked' ? null : (
                         <>
-                          <RangeBar position={p} />
+                          {known ? <RangeBar position={p} /> : null}
                           <p className="acct-muted acct-position__nums">
-                            현재 {pctText(p.weightPct)} ·{' '}
+                            현재 {known ? pctText(p.weightPct) : UNKNOWN} ·{' '}
                             {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)'} · 목표 {pctText(p.targetPct)}
                           </p>
                         </>
                       )}
                     </li>
-                  ))}
+                    )
+                  })}
                 </ul>
               </Card>
             ) : null}
