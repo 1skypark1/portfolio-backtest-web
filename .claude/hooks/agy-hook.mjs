@@ -2,7 +2,7 @@
 /** PreToolUse hook for Antigravity CLI (`agy`) seats on this repository, registered in .agents/hooks.json
  * (docs/harness/process.md "Gemini 좌석"). agy reads neither .claude/settings.json nor its hooks, so this applies both:
  *   - the `permissions.deny` list of .claude/settings.json, read from that file so there is one list
- *   - the Bash hook refuse-pattern-kill.mjs
+ *   - the Bash hooks refuse-pattern-kill.mjs and refuse-ungated-commit.mjs
  *
  * agy sends `{ hookEventName, cwd, toolCall: { name, args } }` on stdin and reads `{ decision: 'deny', reason }` on stdout.
  * Since agy 1.5.25 a hook that fails (nonzero exit, timeout, bad JSON) lets the call run. So whatever this file cannot
@@ -17,6 +17,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decide as patternKill } from './refuse-pattern-kill.mjs';
+import { decide as ungatedCommit } from './refuse-ungated-commit.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TEXT_ARGS = new Set(['Content', 'Target', 'Replacement', 'toolSummary', 'Query', 'Pattern', 'Regex']);
@@ -93,7 +94,8 @@ export function refusal(event, { rules, root = ROOT, home = homedir() }) {
     }
     // A lone ~ is the home folder only as an argument of a command that takes folders; in awk and [[ ]] it is an operator.
     if (/(^|[\s;|&(])(ls|cd|find|grep|rg|du|tree|tar|cp|rsync)\s([^;|&]*\s)?~(?=[\s;|&)]|$)/.test(plain)) return judgePath('~');
-    return patternKill({ tool_name: 'Bash', tool_input: { command } });
+    const bash = { tool_name: 'Bash', tool_input: { command } };
+    return patternKill(bash) ?? ungatedCommit(bash);
   };
 
   const inside = judgePath(cwd);

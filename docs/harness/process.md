@@ -107,7 +107,7 @@
 
 금지 항목은 어느 플랫폼에서나 같다(AGENTS.md "권한"). 막아 주는 장치만 다르고, 어느 것도 실수를 막을 뿐 경계가 아니다.
 
-- **Claude:** [`.claude/settings.json`](../../.claude/settings.json)의 deny 목록과 `pkill` 훅.
+- **Claude:** [`.claude/settings.json`](../../.claude/settings.json)의 deny 목록과 훅 둘: `pkill`·`killall`, 그리고 검사가 실패해도 이어지는 `git commit`·`git push`(F69)를 거부한다.
 
 ### Codex 워커
 
@@ -116,7 +116,7 @@
 
 ### Gemini 좌석
 
-- agy는 `.claude/settings.json`과 그 훅을 읽지 않는다. [`.claude/hooks/agy-hook.mjs`](../../.claude/hooks/agy-hook.mjs)가 도구 호출마다 같은 deny 목록과 `pkill` 훅을 적용한다. 등록은 [`.agents/hooks.json`](../../.agents/hooks.json)이고, 이 파일이 없는 폴더에서는 실행기(`~/.claude/scripts/agy-seat.sh`)가 시작하지 않는다.
+- agy는 `.claude/settings.json`과 그 훅을 읽지 않는다. [`.claude/hooks/agy-hook.mjs`](../../.claude/hooks/agy-hook.mjs)가 도구 호출마다 같은 deny 목록과 훅 둘을 적용한다. 등록은 [`.agents/hooks.json`](../../.agents/hooks.json)이고, 이 파일이 없는 폴더에서는 실행기(`~/.claude/scripts/agy-seat.sh`)가 시작하지 않는다.
 - agy는 1.5.25부터 훅이 오류로 끝나면 호출을 **허용**한다. 그래서 훅은 판단할 수 없는 호출을 종료 코드 0의 deny로 거부하고, `node`가 뜨지 않으면 등록된 명령이 직접 거부한다. 시간 초과(60초)는 막지 못한다.
 - 셸 변수, 글롭, 심볼릭 링크, 명령 안의 `cd`로 만든 경로, `BypassSandbox` 인자는 보지 못한다.
 - 한도가 0%면 실행기가 같은 폴더에서 Codex로 바꿔 돌린다. 그때는 이 훅이 걸리지 않고 `.codex/`의 설정과 지시문만 남는다.

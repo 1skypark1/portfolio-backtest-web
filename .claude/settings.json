@@ -73,6 +73,12 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/refuse-pattern-kill.mjs\"",
             "timeout": 10,
             "statusMessage": "Checking for a pkill or killall"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/refuse-ungated-commit.mjs\"",
+            "timeout": 10,
+            "statusMessage": "Checking that a failed check stops the commit"
           }
         ]
       }

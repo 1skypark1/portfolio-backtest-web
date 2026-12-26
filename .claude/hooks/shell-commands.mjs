@@ -9,15 +9,19 @@
  * cluster such as -lc) is read the same way. Not parsed: backticks inside double quotes, `$(…)` inside double quotes. A command
  * it cannot parse (an unterminated quote) matches nothing. */
 
-/** The simple commands of a shell command line, each as its list of words (quotes removed; an empty quoted word is ''),
- * or null when the text cannot be parsed (an unterminated quote). */
+/** The simple commands of a shell command line, each as its list of words (quotes removed; an empty quoted word is '')
+ * with the operators in front of it in `before` (`&&`, `;`, a newline ...), or null when the text cannot be parsed (an unterminated quote). */
 function simpleCommands(source) {
   const text = source.replace(/\\\n/g, ' ');
   const commands = [];
   const heredocs = []; // delimiters waiting for the next newline: { word, strip }
-  let words = [], word = null, i = 0;
+  let words = [], word = null, i = 0, before = '';
   const endWord = () => { if (word !== null) { words.push(word); word = null; } };
-  const endCommand = () => { endWord(); if (words.length) commands.push(words); words = []; };
+  const endCommand = (operator = '') => {
+    endWord();
+    if (words.length) { commands.push(Object.assign(words, { before })); before = ''; }
+    words = []; before += operator;
+  };
   while (i < text.length) {
     const c = text[i];
     if (c === "'") {
@@ -38,7 +42,7 @@ function simpleCommands(source) {
     if (c === '\\') { if (i + 1 < text.length) word = (word ?? '') + text[i + 1]; i += 2; continue; }
     if (c === '#' && word === null) { const end = text.indexOf('\n', i); i = end < 0 ? text.length : end; continue; }
     if (c === '\n') {
-      endCommand(); i += 1;
+      endCommand(c); i += 1;
       for (const { word: delimiter, strip } of heredocs) {
         for (;;) {
           if (i >= text.length) break;
@@ -67,7 +71,9 @@ function simpleCommands(source) {
       heredocs.push({ word: delimiter, strip });
       i = j; continue;
     }
-    if (';&|()`'.includes(c)) { endCommand(); i += 1; continue; }
+    // `2>&1`, `&>log` and `>|log` are redirections, not the end of a command.
+    const redirects = /(^|[^\\])[<>]$/.test(text.slice(Math.max(0, i - 2), i)) || (c === '&' && text[i + 1] === '>');
+    if (';&|()`'.includes(c) && !('&|'.includes(c) && redirects)) { endCommand(c); i += 1; continue; }
     if (c === ' ' || c === '\t') { endWord(); i += 1; continue; }
     word = (word ?? '') + c; i += 1;
   }
@@ -121,4 +127,13 @@ function callsProgram(words, matches, shellStrings) {
 export function commandCalls(command, matches, { shellStrings = false } = {}) {
   const commands = simpleCommands(command);
   return Boolean(commands?.some((words) => callsProgram(words, matches, shellStrings)));
+}
+
+/** The simple commands of a shell command line in order: the program as written, its arguments, and the operators between it
+ * and the command before (`&&`, `;`, `|`, a newline, parentheses). Null for a command line that cannot be parsed. */
+export function commandSteps(command) {
+  return simpleCommands(command)?.map((words) => {
+    const k = commandStart(words);
+    return { name: words[k] ?? '', args: words.slice(k + 1), before: words.before };
+  }) ?? null;
 }
