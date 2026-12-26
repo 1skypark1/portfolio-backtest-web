@@ -177,3 +177,23 @@
     font-size: var(--text-md);
   }
 }
+
+/* From 768 the close button stands beside the title, so that a long explanation is read in one view. */
+.app:not([data-phone='true']) {
+  .tip__pop {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .tip__title {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch);
+    padding-right: 72px;
+  }
+
+  .tip__close {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-4);
+  }
+}

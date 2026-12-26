@@ -243,3 +243,8 @@
   font-size: var(--text-sm);
 }
 
+
+/* A dozen columns of amounts: at the caption size all of them fit a 1440px screen. */
+.app:not([data-phone='true']) .forecast .data-table[data-testid='forecast-table'] {
+  font-size: var(--t-cap);
+}
