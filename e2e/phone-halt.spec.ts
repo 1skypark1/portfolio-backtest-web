@@ -1147,7 +1147,9 @@ async function knownStandsFirst(page: Page): Promise<void> {
   await expect(known).toBeInViewport()
   const failure = page.getByTestId('gateway-error').or(page.locator('.acct-error')).first()
   await expect(failure).toBeVisible()
-  expect((await known.boundingBox())!.y).toBeLessThan((await failure.boundingBox())!.y)
+  const box = (await known.boundingBox())!
+  // The two are two boxes, not one (#189).
+  expect((await failure.boundingBox())!.y - (box.y + box.height)).toBeGreaterThanOrEqual(8)
 }
 
 for (const [width, height] of [
@@ -1189,6 +1191,12 @@ test('from 768 a halt that was read stands first when a tab of the account canno
   const connect = await loseReads(page)
   await page.evaluate(() => void (window.location.hash = '#/rebalance'))
   await knownStandsFirst(page)
+  // The screen is named after its tab, with room under the name, and the halt wears the stop colour (#189).
+  const title = page.getByTestId('account').getByRole('heading', { level: 1 })
+  await expect(title).toHaveText('리밸런스')
+  const named = (await title.boundingBox())!
+  expect((await page.getByTestId('known-halt').boundingBox())!.y - (named.y + named.height)).toBeGreaterThanOrEqual(8)
+  expect(await page.getByTestId('known-halt').evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(201, 0, 20)')
   await connect()
   gw.session = false
   await page.getByTestId('account').getByRole('button', { name: '다시 시도' }).click()

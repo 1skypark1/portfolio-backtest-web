@@ -11,7 +11,7 @@ import { useFlight } from '../../phone/useFlight'
 import { useHeardFlight } from '../../phone/useHeardFlight'
 import { KnownHaltBox } from '../../phone/KnownHalt'
 import { forgetWarnings, noteWarnings } from '../../phone/warnings'
-import type { AccountTabId } from '../../router/tabs'
+import { labelOf, type AccountTabId } from '../../router/tabs'
 import { HomeScreen } from './HomeScreen'
 import { LoginScreen } from './LoginScreen'
 import { LogScreen } from './LogScreen'
@@ -82,7 +82,7 @@ export function AccountView({ tab, onOpenTab, phase, check, value, header, conte
             screens.error(phase.error, check)
           ) : (
             <>
-              <h1 className="acct-h1">계좌</h1>
+              <h1 className="acct-h1">{labelOf(tab)}</h1>
               <KnownHaltBox />
               <ErrorBox error={phase.error} onRetry={check} />
             </>

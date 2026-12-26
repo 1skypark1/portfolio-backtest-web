@@ -17,6 +17,12 @@
   min-width: 0;
 }
 
+/* With no status to show, the title, a halt that was read and the failure stand one under the other (#189). */
+.acct__in > .acct-h1,
+.acct__in > .acct-state {
+  margin-bottom: var(--space-3);
+}
+
 .acct-stack {
   display: grid;
   gap: var(--space-3);
