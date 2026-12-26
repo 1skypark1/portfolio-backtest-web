@@ -716,6 +716,7 @@ fn anchor_write_failure_is_reported_and_the_event_survives() {
     fs::remove_file(t.path().join(ANCHOR_TMP)).ok();
     fs::create_dir(t.path().join(ANCHOR_TMP)).unwrap();
     let e = l.append(T0 + 1, "CHECK", 1, b"{}").unwrap_err();
+    assert!(matches!(e, LedgerError::AnchorFailed(_)), "got {e}");
     assert_eq!(e.code(), "LEDGER_WRITE_FAILED");
     drop(l);
     fs::remove_dir(t.path().join(ANCHOR_TMP)).unwrap();

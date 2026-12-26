@@ -25,3 +25,5 @@ webauthn-rs.workspace = true
 pbl-toss-fake = { path = "../pbl-toss-fake" }
 # a software authenticator for the real WebAuthn tests (tests/webauthn.rs)
 p256.workspace = true
+# makes a chosen SQLite commit fail (tests/refused_resume.rs)
+rusqlite.workspace = true

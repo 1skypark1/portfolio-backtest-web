@@ -342,6 +342,12 @@ sudo /usr/local/lib/pbl/pbl-keeper.sh uninstall
 
 **정지 상태(HALT) 해제:** 서비스가 떠 있고 `status`가 정지 코드를 보일 때다. 원인을 본 뒤 `pblx resume --codes <CODE>`(코드별 조치는 CONTRACT §8.14). 조사 없이 resume하지 않는다. `OWNER_HALT`는 소유자가 건 정지이고 섀도 오류가 아니다. `refused: OWNER_HALT halted-meanwhile`은 재개가 도는 동안 폰이나 Mac에서 정지를 다시 눌렀다는 뜻이다. 정지는 그대로 있다. 풀려면 `status`를 다시 보고 `resume`을 다시 한다.
 
+**재개를 기록하지 못했을 때(#118):** 둘 다 저장 공간과 폴더 권한을 먼저 본다. 15초 넘게 기다렸다가(그 사이 메모리의 정지가 장부에 써진다) `status`를 다시 보고 그 코드로 `resume`을 다시 한다. 바로 하면 `codes-mismatch`나 `not-halted`로 거부될 수 있다. 기다린 뒤에도 그 거부가 되풀이되면 서비스를 재시작하고 `status`부터 다시 한다(`status`에 `LEDGER_CHAIN_BROKEN`이 보이지 않아도 같다).
+
+- `refused: - halts-file-write-failed`: 풀려는 정지를 `ledger.halts`에 적지 못해 재개를 시작하지 않았다. 장부에 `RESUME`이 없고 정지는 그대로다.
+- `refused: LEDGER_WRITE_FAILED ledger-write-failed`: `RESUME`의 쓰기가 오류로 답했다. 정지는 그대로이고 재시작해도 남는다. `status`에 `LEDGER_WRITE_FAILED`가 더해지고, 주문을 ack하고 풀던 코드(`UNKNOWN_ORDER`, `RECONCILE_MISMATCH`)는 `LEDGER_WRITE_FAILED`로 바뀔 수 있다. `LEDGER_WRITE_FAILED` 하나만 남았으면 앵커 쓰기만 실패해 앞의 정지는 풀린 것일 수도 있다. 이 거부 바로 뒤 `status`에 `LEDGER_CHAIN_BROKEN`이 나오면 `--recover`를 하기 전에 서비스를 재시작한다. 장부가 멀쩡하면 `LEDGER_WRITE_FAILED`로 바뀌어 열린다.
+- `resume`이 `ok`로 끝난 순간 서비스가 죽었으면 재시작한 뒤 같은 정지가 한 번 더 걸려 있을 수 있다. 똑같이 푼다.
+
 **재시작한 뒤에도 정지가 남아 있을 때(#116):** 장부가 받지 못한 정지는 저장 폴더의 `ledger.halts`에 남고, 다시 시작하면 그 코드로 정지한 채 열린다(로그 `HALTS_RESTORED`). 로그에 `LEDGER_CHAIN_BROKEN`이나 `LEDGER_ANCHOR_MISMATCH`가 있어도 서비스가 떴으면 장부 검증은 통과한 것이라, `status`에는 `LEDGER_WRITE_FAILED`로 나온다. `--recover`를 하지 않고 `status`의 코드로 푼다. `status`에도 그 코드가 그대로 나오면 장부에 이미 기록된 정지이니 CONTRACT §8.14를 따른다. 푸는 방법은 위의 `resume` 하나다. 파일은 정지가 장부에 써지면 저절로 없어지므로 손대지 않는다. 파일이 깨졌으면(로그 `HALTS_FILE_DAMAGED`) `LEDGER_WRITE_FAILED`로 정지한다. 폰 앱에서 마지막 점검과 보유를 본 뒤 똑같이 `pblx resume --codes LEDGER_WRITE_FAILED`를 한다. 깨진 파일은 `ledger.halts.broken-<n>`으로 이름만 바뀌어 남고 다음 시작을 막지 않는다. 로그에 `HALTS_FILE_WRITE_FAILED`나 `HALTS_FILE_REMOVE_FAILED`가 나오면 저장 공간과 폴더 권한을 본다.
 
 ## 6-1. 업그레이드
