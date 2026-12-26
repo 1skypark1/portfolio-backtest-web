@@ -13,6 +13,7 @@ import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
 import { ErrorBox, SlowRetry } from './ui'
 import { showSheet, useSheetDialog } from '../../components/useSheetDialog'
+import { StateHead } from '../../phone/StateHead'
 import { passkeysSupported, signWithPasskey } from './webauthn'
 
 const PERIODS: readonly { id: FormRule['period']; label: string }[] = [
@@ -363,12 +364,9 @@ function Warning({ phone, testId, children }: { phone: boolean | undefined; test
       </p>
     )
   return (
-    <div className="pcard pcard--warn pstate pstate--warn" data-testid={testId}>
-      <span className="pstate__icon" aria-hidden="true">
-        !
-      </span>
+    <StateHead tone="warn" className="pcard pcard--warn" data-testid={testId}>
       <p>{children}</p>
-    </div>
+    </StateHead>
   )
 }
 

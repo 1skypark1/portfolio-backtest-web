@@ -1,27 +1,19 @@
-/* The phone's warning line, over every tab but home: a card in the warning wash, or the danger wash for a halt. */
-
+/* The phone's warning line, over every tab but home: the kit's state card in the warning wash, or the danger wash for a
+   halt. The whole card is the button. */
 
 .pwarn {
   grid-area: warn;
   box-sizing: border-box;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin: 0 calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
-  padding: 8px 16px;
+  display: block;
+  margin: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l));
   border: 0;
-  border-radius: var(--r-ctl, 12px);
-  background: var(--status-warning-wash);
-  color: var(--status-warning);
-  font-size: var(--text-sm);
+  font-size: var(--t-sub);
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 
 .pwarn[data-halted='true'] {
-  background: var(--danger-wash);
   color: var(--danger);
 }
 
@@ -29,9 +21,11 @@
   outline-offset: 2px;
 }
 
+.pwarn > .pstate {
+  text-align: left;
+}
+
 .pwarn__text {
-  flex: 0 1 auto;
-  min-width: 0;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }

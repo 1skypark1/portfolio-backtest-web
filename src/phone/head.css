@@ -39,6 +39,7 @@
   min-height: 44px;
   margin-right: 8px;
   padding: 0 4px 0 0;
+  text-align: left;
   border: 0;
   background: none;
   color: var(--accent);

@@ -23,6 +23,8 @@ import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
 import { beginAsk, recordCancelled, recordOutcome, requestHalt, settleAsks, signOutMark } from './flight'
 import { useFlight } from './useFlight'
+import { StateHead } from './StateHead'
+import { FailureWords } from './PhoneHomeError'
 import { SettingsData } from './settingsData'
 import './menu.css'
 
@@ -319,14 +321,11 @@ function Unavailable({ error, reading, onRetry }: NonNullable<Props['unavailable
     <div className="phmenu__unavailable" {...focus}>
       {error ? (
         <div className="pcard pcard--warn phmenu__state" role="alert" data-testid="menu-unread">
-          <div className="pstate pstate--warn">
-            <span className="pstate__icon" aria-hidden="true">
-              !
-            </span>
+          <StateHead tone="warn">
             <p>
-              <Bracketed>{errorText(error)}</Bracketed> {HALT_UNKNOWN_UNREAD}
+              <FailureWords error={error} /> {HALT_UNKNOWN_UNREAD}
             </p>
-          </div>
+          </StateHead>
           {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
           <button type="button" className="pbtn pbtn--primary" aria-disabled={reading} onClick={() => (reading ? undefined : onRetry())} data-testid="menu-retry">
             {reading ? '다시 읽는 중' : '다시 시도'}

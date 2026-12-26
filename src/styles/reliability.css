@@ -133,7 +133,7 @@
 }
 
 .rel-summary__lead strong {
-  font-weight: 620;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -188,7 +188,7 @@
   overflow: hidden;
   border-right: 2px solid var(--panel);
   font-size: var(--text-xs);
-  font-weight: 560;
+  font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -214,7 +214,7 @@
 }
 
 .level-legend__name {
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .level-legend__share {
@@ -356,7 +356,7 @@
 }
 
 .timeline__ticker {
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .timeline__weight {
@@ -382,7 +382,7 @@
   overflow: hidden;
   border-right: 2px solid var(--panel);
   font-size: var(--text-xs);
-  font-weight: 560;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -455,7 +455,7 @@
   gap: var(--space-2);
   margin: 0;
   font-size: var(--text-md);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .callout p {
@@ -527,7 +527,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .data-table tr[data-active="true"] th,
@@ -543,7 +543,7 @@
 .rel-details > summary {
   cursor: pointer;
   font-size: var(--text-sm);
-  font-weight: 560;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
@@ -568,7 +568,7 @@
 }
 
 .assumptions dt {
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .assumptions dd {
@@ -615,7 +615,7 @@
 .export-item__name {
   margin: 0;
   font-size: var(--text-md);
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .export-status {

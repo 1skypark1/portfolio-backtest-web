@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SLOW_MS } from '../api/gatewaySession'
 import { OUTAGE_SOON, OUTAGE_TITLE, OutageHelp } from '../phone/PhoneHomeError'
+import { StateHead } from '../phone/StateHead'
 import { focusIfLost } from './focus'
 
 /** Asking again for what was not received. */
@@ -62,8 +63,11 @@ export function UnreachedRest({ again: { reading, read } }: { again: Again }) {
 export function UnreachedScreen({ again }: { again: Again }) {
   return (
     <section className="missing" data-testid="unreached">
-      <div className="plate missing__plate" role="alert">
-        <h1 className="missing__title">{OUTAGE_TITLE}</h1>
+      <div className="plate missing__plate missing__plate--unreached" role="alert">
+        {/* The head of the home's failure card; the mark is drawn on a phone only (kit.css). */}
+        <StateHead tone="warn">
+          <h1 className="missing__title">{OUTAGE_TITLE}</h1>
+        </StateHead>
         <UnreachedRest again={again} />
       </div>
     </section>

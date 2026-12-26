@@ -20,7 +20,7 @@ const KEPT: readonly { file: string; snippet: string; reason: string }[] = [
   },
   {
     file: '/src/features/market/MarketSummary.tsx',
-    snippet: '왼쪽 끝이 저점',
+    snippet: '왼쪽 끝이 최저',
     reason: 'which end of the 52-week scale is the low and which is the high; the scale\'s own direction, not a place on the screen',
   },
 ]

@@ -1,7 +1,7 @@
 // The phone's market screen (#160, #185): a period, short lists and a sheet per asset. A phone is an app container narrower than 768.
 // Synthetic market fixtures only.
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
@@ -103,9 +103,9 @@ test('a row opens a sheet with the price, the graph and the 52주 최고·최저
     await page.keyboard.press('Enter')
     await expect(sheet(page)).toBeVisible()
     await expect(page.getByTestId('market-trend')).toBeVisible({ timeout: 20_000 })
-    await expect(sheet(page).locator('.prow').filter({ hasText: '52주 최고' })).toContainText(/[\d,.]+ · (\d{4}년 )?\d+월 \d+일/)
+    await expect(sheet(page).locator('.prow').filter({ has: page.getByText('52주 최고', { exact: true }) })).toContainText(/[\d,.]+ · (\d{4}년 )?\d+월 \d+일/)
     await expect(sheet(page).locator('.prow').filter({ hasText: '52주 최저' })).toContainText(/[\d,.]+ · (\d{4}년 )?\d+월 \d+일/)
-    await expect(sheet(page)).toContainText('52주 고점 대비')
+    await expect(sheet(page)).toContainText('52주 최고 대비')
     await leave()
     await expect(sheet(page)).toBeHidden()
     await expect(button).toBeFocused()
@@ -218,7 +218,7 @@ test('a date in the year of the 기준일 is written without its year', async ({
   await serve(page, [{ ...base, id: 'DIP', name: '작년 저점', levels }])
   await open(page)
   await rowButton(page, 'DIP').click()
-  const fact = (label: string) => sheet(page).locator('.prow').filter({ hasText: label })
+  const fact = (label: string) => sheet(page).locator('.prow').filter({ has: page.getByText(label, { exact: true }) })
   await expect(fact('52주 최저')).toContainText('50.00 · 3월 2일')
   await expect(fact('52주 최고')).toContainText('900.00 · 6월 1일')
   await expect(fact('전고점 대비')).toContainText('(6월 1일)')
@@ -275,7 +275,7 @@ test('the dividend note stands in the sheet of every stock and ETF, and of nothi
   }
 })
 
-test('a period row too wide for its line opens with the lit button in sight', async ({ page }) => {
+test('a period row too wide for its line takes a second one, so no choice is cut', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 })
   await serve(page)
   await open(page)
@@ -285,7 +285,9 @@ test('a period row too wide for its line opens with the lit button in sight', as
   await expect(period(page, '1Y')).toBeChecked()
   const inside = () => period(page, '1Y').evaluate((button) => {
     const [a, b] = [button.getBoundingClientRect(), button.parentElement!.getBoundingClientRect()]
-    return button.parentElement!.scrollWidth > button.parentElement!.clientWidth && a.left >= b.left - 1 && a.right <= b.right + 1
+    const row = button.parentElement!
+    const tops = new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top)))
+    return tops.size > 1 && row.scrollWidth <= row.clientWidth && a.left >= b.left - 1 && a.right <= b.right + 1
   })
   await expect.poll(inside).toBe(true)
 })
@@ -338,6 +340,17 @@ function awkward(): object[] {
   ]
 }
 
+/** How many of the choices stand on each line, from the top. */
+const perLine = (choices: Locator): Promise<number[]> =>
+  choices.evaluateAll((els) => {
+    const lines = new Map<number, number>()
+    for (const el of els) {
+      const top = Math.round(el.getBoundingClientRect().top)
+      lines.set(top, (lines.get(top) ?? 0) + 1)
+    }
+    return [...lines].sort((a, b) => a[0] - b[0]).map(([, count]) => count)
+  })
+
 for (const width of [320, 390, 430]) {
   for (const size of ['100%', '200%']) {
     test(`at ${width} with ${size} text no word of a row or of the sheet sits on another or is cut`, async ({ page }) => {
@@ -348,16 +361,18 @@ for (const width of [320, 390, 430]) {
       await page.getByTestId('market-period-1Y').click()
       await expect(row(page, 'AAPL')).toContainText('거래일 지남')
       expect(await overlapOffenders(page, '[data-testid="market"] .prow')).toEqual([])
-      // One line per period: a choice never breaks, the row of them scrolls instead.
+      // A choice never breaks: the row of them takes two lines instead, three and three.
       const lines = await page.getByRole('radio').evaluateAll((els) => els.map((el) => {
         const range = document.createRange()
         range.selectNodeContents(el)
         return range.getClientRects().length
       }))
       expect(lines).toEqual([1, 1, 1, 1, 1, 1])
+      expect(await perLine(page.getByTestId('market').getByRole('radio'))).toEqual(size === '200%' ? [3, 3] : [6])
       expect(await overflowOffenders(page)).toEqual([])
       await rowButton(page, 'LONG').click()
       await expect(page.getByTestId('market-trend')).toBeVisible({ timeout: 20_000 })
+      expect(await perLine(page.getByTestId('phone-market-sheet').getByRole('radio'))).toEqual(size === '200%' ? [3, 2] : [5])
       // The whole sheet, head and all, in a window tall enough that none of it is scrolled away.
       await page.setViewportSize({ width, height: 3600 })
       expect(await overlapOffenders(page, '[data-testid="phone-market-sheet"] .settings__in')).toEqual([])

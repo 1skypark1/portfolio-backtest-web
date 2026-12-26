@@ -191,10 +191,6 @@
     flex-basis: 100%;
   }
 
-  .sheet-dialog .acct-btn {
-    min-height: 44px;
-  }
-
   .phmenu__card p {
     word-break: keep-all;
     overflow-wrap: anywhere;

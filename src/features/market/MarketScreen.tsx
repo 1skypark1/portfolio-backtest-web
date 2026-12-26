@@ -9,6 +9,7 @@ import './market.css'
 import type { MarketLoad } from '../../data/loadMarket'
 import { UnreachedRest, type Again } from '../../components/Unreached'
 import { OUTAGE_TITLE } from '../../phone/PhoneHomeError'
+import { StateHead } from '../../phone/StateHead'
 import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { HelpTip } from '../../components/HelpTip'
 import { StatusIcon } from '../../components/controls'
@@ -53,7 +54,12 @@ export function MarketFrame({ state, again, today = utcToday(), className, phone
         {stale === null ? null : (
           <p className="mkt__stale" role="status" data-testid="market-stale">
             {phone ? <StatusIcon kind="warning" /> : null}
-            {`가장 최근 기준일 ${stale.asOf}, ${stale.behind}거래일 지남(기준 ${stale.limit}거래일)`}
+            {/* The bracket stays with the word before it; one piece, so that the icon's row does not split the words. */}
+            <span>
+              {`가장 최근 기준일 ${stale.asOf}, `}
+              <span className="mkt__nowrap">{`${stale.behind}거래일 지남(기준`}</span>
+              {` ${stale.limit}거래일)`}
+            </span>
           </p>
         )}
         {state === null ? (
@@ -74,8 +80,10 @@ export function MarketFrame({ state, again, today = utcToday(), className, phone
             </p>
           </section>
         ) : state.status === 'unreached' ? (
-          <section className="mkt__notice mkt__notice--bad" role="alert" data-testid="market-unreached">
-            <p className="mkt__notice-title">{OUTAGE_TITLE}</p>
+          <section className="mkt__notice mkt__notice--bad mkt__notice--unreached" role="alert" data-testid="market-unreached">
+            <StateHead tone="warn">
+              <p className="mkt__notice-title">{OUTAGE_TITLE}</p>
+            </StateHead>
             <UnreachedRest again={again} />
           </section>
         ) : state.status === 'unreadable' ? (
@@ -179,7 +187,7 @@ const NUMBER_COLUMNS: readonly Column[] = [
   { key: 'ytd', label: PERIOD_WORDS.YTD },
   { key: 'change1y', label: PERIOD_WORDS['1Y'] },
   { key: 'fromPeak', label: '전고점 대비' },
-  { key: 'fromHigh52', label: '52주 고점 대비' },
+  { key: 'fromHigh52', label: '52주 최고 대비' },
   { key: 'rangePosition', label: '52주 범위' },
   { key: 'ytdMaxDrawdown', label: '올해 최대 낙폭' },
   { key: 'volatility', label: '변동성 3개월' },
@@ -345,7 +353,7 @@ function MarketRowView({ row, chosenKey, selected, onOpen }: { row: MarketRow; c
       <td data-label={PERIOD_WORDS.YTD} {...period('ytd')}><Change row={row} value={row.ytd} /></td>
       <td data-label={PERIOD_WORDS['1Y']} {...period('change1y')}><Change row={row} value={row.change1y} /></td>
       <td data-label="전고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromPeak} date={row.peakDate} />}</td>
-      <td data-label="52주 고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromHigh52} date={row.high52Date} />}</td>
+      <td data-label="52주 최고 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromHigh52} date={row.high52Date} />}</td>
       <td data-label="52주 범위"><RangeBar row={row} /></td>
       <td data-label="올해 최대 낙폭">{row.kind === 'rate' ? <NotForRate /> : row.ytdMaxDrawdown === null ? <span className="mkt__none">—</span> : <span>{signedPct(row.ytdMaxDrawdown)}</span>}</td>
       <td data-label="변동성 3개월">{row.kind === 'rate' ? <NotForRate /> : row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>

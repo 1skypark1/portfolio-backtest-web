@@ -38,16 +38,19 @@ select {
   outline: none;
 }
 
+/* Not `bolder`, which is 900 inside a line that is already bold: the app has three weights. The only rule that gives
+   the two elements a weight (src/phone/fontSizes.test.ts). */
+b,
+strong {
+  font-weight: 600;
+}
+
 code {
-  font-size: 0.92em;
+  font-size: var(--t-cap);
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--well);
   overflow-wrap: anywhere;
-}
-
-.app:not([data-phone='true']) code {
-  font-size: var(--t-cap);
 }
 
 .visually-hidden {
@@ -125,7 +128,7 @@ code {
   gap: var(--space-2);
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.012em;
 }
 
@@ -137,13 +140,13 @@ code {
 .section-title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.012em;
 }
 
 .section-title__count {
   margin-left: var(--space-1);
-  font-weight: 450;
+  font-weight: 400;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -151,7 +154,7 @@ code {
 .subsection-title {
   margin: var(--space-2) 0 0;
   font-size: var(--text-md);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .note {
@@ -256,7 +259,7 @@ code {
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-control);
   font-size: var(--text-sm);
-  font-weight: 520;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -381,7 +384,7 @@ code {
 .segmented__item input:checked + span {
   background: var(--ink);
   color: var(--inverse-ink);
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .segmented__item input:focus-visible + span {
@@ -651,7 +654,7 @@ code {
 }
 
 .asset-key__ticker {
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .asset-key__weight {
@@ -759,7 +762,7 @@ code {
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
-  font-weight: 620;
+  font-weight: 600;
   text-overflow: ellipsis;
 }
 
@@ -836,7 +839,7 @@ code {
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
-  font-weight: 580;
+  font-weight: 600;
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -973,7 +976,7 @@ code {
   background-color: transparent;
   border-color: transparent;
   font-size: var(--text-sm);
-  font-weight: 520;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
@@ -1047,7 +1050,7 @@ code {
 .timing-all__name {
   margin: 0 0 2px;
   font-size: var(--text-sm);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .period-readout {
@@ -1101,7 +1104,7 @@ code {
 
 .conversion__rows dd {
   margin: 0;
-  font-weight: 560;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1208,7 +1211,7 @@ code {
 
 .data-table thead th {
   vertical-align: bottom;
-  font-weight: 560;
+  font-weight: 600;
   color: var(--ink-2);
   white-space: normal;
   min-width: 96px;
@@ -1216,7 +1219,7 @@ code {
 
 .data-table tbody th {
   text-align: left;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
@@ -1244,7 +1247,7 @@ code {
 
 .data-table__col--on .col-select {
   color: var(--ink);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .col-select {
@@ -1316,7 +1319,7 @@ code {
 .chart-frame__title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.012em;
 }
 
@@ -1479,6 +1482,11 @@ code {
   padding: var(--space-5);
 }
 
+/* StateHead's mark is the phone's. */
+.app:not([data-phone='true']) .missing .pstate__icon {
+  display: none;
+}
+
 .missing__plate p {
   margin: 0;
 }
@@ -1486,7 +1494,7 @@ code {
 .missing__title {
   margin: 0;
   font-size: var(--text-2xl);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
@@ -1613,7 +1621,7 @@ code {
 .bounds summary {
   width: fit-content;
   cursor: pointer;
-  font-weight: 520;
+  font-weight: 600;
 }
 
 .bounds__body {
@@ -1657,7 +1665,7 @@ code {
 }
 
 .bounds__asset {
-  font-weight: 580;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -1677,7 +1685,7 @@ code {
   background: var(--status-warning-wash);
   color: var(--status-warning);
   font-size: var(--text-sm);
-  font-weight: 620;
+  font-weight: 600;
   vertical-align: middle;
 }
 
@@ -1690,7 +1698,7 @@ code {
   padding-bottom: 2px;
   text-align: center;
   font-size: var(--text-xs);
-  font-weight: 560;
+  font-weight: 600;
   color: var(--ink-3);
   white-space: normal;
 }
@@ -1703,7 +1711,7 @@ code {
 .tax__table tfoot td {
   border-top: 1px solid var(--rule-strong);
   border-bottom: 0;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .tax__table tfoot th {

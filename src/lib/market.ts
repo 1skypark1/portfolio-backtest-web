@@ -65,7 +65,7 @@ export interface MarketRow {
   peakDate: string | null
   /** 고점 대비 against 전고점: a fraction, 0 or below. */
   fromPeak: number | null
-  /** 52주 고점 over the 364 days up to 기준일, null when the data is shorter than that. */
+  /** 52주 최고 over the 364 days up to 기준일, null when the data is shorter than that. */
   high52: number | null
   high52Date: string | null
   low52: number | null

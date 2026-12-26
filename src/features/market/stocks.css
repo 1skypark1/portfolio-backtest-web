@@ -140,7 +140,7 @@
   grid-area: price;
   margin-top: var(--space-2);
   font-size: var(--text-2xl);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
@@ -184,7 +184,7 @@
 
 .quote--missing .quote__flags {
   color: var(--ink-3);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 @container app (min-width: 1200px) {

@@ -23,16 +23,48 @@ const scriptSizes = (code: string): string[] => [
 // `size` is the chart's own name for `phoneFontSize()` (13), `fontSize` the parameter that carries one.
 const scriptAllowed = (value: string): boolean => /^(textPx\('(hero|title|head|body|sub|cap)'\)|phoneFontSize\(\)|size|'var\(--text-[\w-]+\)'|\$\{(textPx\('cap'\)|fontSize)\}px|number|phone \? phoneFontSize\(\) : undefined)$/.test(value)
 
-// A phone's reason codes keep the 0.92 of their line that they had before the seven: below 768 nothing changed (#189).
-// From 768 `code` is one of the seven (src/styles/app.css).
-const KEPT: Record<string, readonly string[]> = { 'styles/app.css': ['0.92em'] }
-
 const sheets = files(/\.css$/)
 const scripts = files(/(?<!\.test)\.tsx?$/).filter((file) => !file.startsWith('test-support'))
 
+// And three weights (#198): in a stylesheet, in what a chart or a component writes, and no `bolder` of the browser's own
+// (styles/app.css gives `b` and `strong` their 600).
+const WEIGHTS = /^(400|600|700|normal|bold|inherit)$/
+const weightsIn = (css: string): string[] => [...css.matchAll(/(?<![-\w])font-weight\s*:\s*([^;}"'`]+)/g)].map((m) => m[1]!.trim())
+/** The weights given to `b` or `strong` as such, by no class or ancestor: the last of these in the cascade wins. */
+const boldRules = (): string[] => sheets.flatMap((file) =>
+  [...read(file).matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => selector!.split(',').some((part) => /^(b|strong)$/.test(part.trim())))
+    .flatMap(([, , body]) => weightsIn(body!).map((weight) => `${file}: ${weight}`)),
+)
+/** A weight written in the `font` shorthand. */
+const shorthandWeights = (css: string): string[] => [...css.matchAll(/(?<![-\w])font\s*:\s*([^;}]+)/g)].flatMap((m) => m[1]!.trim().split(/\s+/).filter((word) => /^([1-9]00|[1-9]\d0|bolder|lighter)$/.test(word)))
+const scriptWeights = (code: string): string[] => [
+  ...[...code.matchAll(/\bfontWeight\s*[:=]\s*\{?\s*((?:'[^']*'|"[^"]*"|[^,;\n)}])+)/g)].map((m) => m[1]!.trim().replace(/^['"]|['"]$/g, '')),
+  ...weightsIn(code),
+]
+
+describe('the text weights of the app (#198)', () => {
+  it.each(sheets)('%s uses only 400, 600 and 700', (file) => {
+    expect([...weightsIn(read(file)), ...shorthandWeights(read(file))].filter((value) => !WEIGHTS.test(value))).toEqual([])
+  })
+
+  it('uses only the three in what scripts draw', () => {
+    expect(scripts.flatMap((file) => scriptWeights(read(file)).filter((value) => !WEIGHTS.test(value)).map((value) => `${file}: ${value}`))).toEqual([])
+  })
+
+  it('catches a weight written in a stylesheet or a script', () => {
+    expect([...weightsIn('a { font-weight: 620 }'), ...shorthandWeights('a { font: 650 1rem sans-serif }'), ...scriptWeights("x = { fontWeight: 'bolder' }; y = <b style={{ fontWeight: 500 }} />")].filter((value) => !WEIGHTS.test(value))).toEqual(['620', '650', 'bolder', '500'])
+  })
+
+  // One rule in every stylesheet, so that the weight it gives is the weight that wins whatever order they load in.
+  it('gives b and strong their weight in one place', () => {
+    expect(boldRules()).toEqual(['styles/app.css: 600'])
+  })
+})
+
 describe('the text sizes of the app (#182, #189)', () => {
   it.each(sheets.filter((file) => !file.endsWith('tokens.css')))('%s uses only the seven', (file) => {
-    expect(sizesIn(read(file)).filter((value) => !allowed(value))).toEqual(KEPT[file] ?? [])
+    expect(sizesIn(read(file)).filter((value) => !allowed(value))).toEqual([])
   })
 
   it('uses only the seven in what scripts draw', () => {

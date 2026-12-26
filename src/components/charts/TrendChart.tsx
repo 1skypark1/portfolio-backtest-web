@@ -1,4 +1,4 @@
-// One line over days on a phone (home's account value, a market asset's closes): grid values in a column of their own on
+// One line over days (the account value on the home at every width, a market asset's closes on a phone): grid values in a column of their own on
 // the right, a few days below and a dot on the last value. A finger or the arrow keys read a day. Positions are layout only.
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'

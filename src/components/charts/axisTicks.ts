@@ -1,4 +1,4 @@
-// What the phone charts write on their two axes (docs/design/phone.md §그래프): three or four grid values in short units
+// What the phone charts and the wide home's trend write on their two axes (docs/design/phone.md §그래프): three or four grid values in short units
 // for the column on the right, and a few dates for the line below. Pure, so the cases are tested without a canvas.
 
 import { dayText } from '../../lib/dates'

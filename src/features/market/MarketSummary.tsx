@@ -99,7 +99,7 @@ function Block({ block, mix, period }: { block: SummaryBlock; mix: AsOfMix; peri
             ...(rate ? RATE_HELP : PRICE_HELP),
             block.scaleText === null
               ? '막대 길이는 이 기간에서 가장 크게 움직인 자산에 맞춥니다.'
-              : `막대 길이는 이 기간에서 가장 크게 움직인 자산(±${block.scaleText})에 맞춘 길이입니다. 52주 위치 선은 왼쪽 끝이 저점, 오른쪽 끝이 고점입니다.`,
+              : `막대 길이는 이 기간에서 가장 크게 움직인 자산(±${block.scaleText})에 맞춘 길이입니다. 52주 위치 선은 왼쪽 끝이 최저, 오른쪽 끝이 최고입니다.`,
           ]}
         />
       </h3>
@@ -164,7 +164,7 @@ function EntryRow({ entry, latest }: { entry: SummaryEntry; latest: string | nul
 /** 52주 위치: a hairline with a mark, never coloured. Blank (a dashed line, no mark) when the series is too short; it is not estimated. */
 function PositionMark({ position, low, high }: { position: number | null; low: number | null; high: number | null }) {
   if (position === null || low === null || high === null) {
-    return <span className="rk__pos rk__pos--none" role="img" aria-label="52주 위치 없음" data-position="none" title="52주 위치가 없습니다(52주 시계열이 모자라거나 52주 고점과 저점이 같습니다)" />
+    return <span className="rk__pos rk__pos--none" role="img" aria-label="52주 위치 없음" data-position="none" title="52주 위치가 없습니다(52주 시계열이 모자라거나 52주 최고와 최저가 같습니다)" />
   }
   const percent = Math.round(position * 100)
   return (

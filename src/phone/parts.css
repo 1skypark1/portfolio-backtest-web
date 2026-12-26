@@ -80,19 +80,6 @@ button.plist__row:focus-visible {
   font-weight: 600;
 }
 
-/* A row that opens something ends in a chevron. */
-button.plist__row:not(.plist__row--plain)::after {
-  content: '';
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-right: 2px;
-  border-top: 2px solid var(--ink-2);
-  border-right: 2px solid var(--ink-2);
-  transform: rotate(45deg);
-  opacity: 0.7;
-}
-
 .plist__value {
   margin-left: auto;
 }

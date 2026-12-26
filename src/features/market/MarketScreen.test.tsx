@@ -131,7 +131,7 @@ describe('MarketView states', () => {
 
   it('shows — where a window is longer than the data', () => {
     const html = renderToString(<MarketView again={again} state={ready([series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] })])} today={FRESH} />)
-    expect(html.match(/mkt__none/g)?.length).toBe(4) // 52주 고점 대비, 52주 범위, 변동성, 스파크라인
+    expect(html.match(/mkt__none/g)?.length).toBe(4) // 52주 최고 대비, 52주 범위, 변동성, 스파크라인
     expect(tableRow(html, 'NEW').match(/data-look="none"/g)?.length).toBe(6) // 1D, 1W, 1M, 3M, YTD, 1Y: a period change's dash is drawn by the one colour rule
   })
 

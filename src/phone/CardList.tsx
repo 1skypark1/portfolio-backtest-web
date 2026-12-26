@@ -7,6 +7,8 @@
 //   </CardList>
 
 import type { ReactNode } from 'react'
+import { Chevron } from './StateHead'
+import './kit.css'
 import './parts.css'
 
 export function CardList({ label, children }: { label: string; children: ReactNode }) {
@@ -30,8 +32,9 @@ export function CardRow({ title, detail, value, onOpen, testId, chevron = true }
   return (
     <li className="plist__item" data-testid={testId}>
       {onOpen ? (
-        <button type="button" className={chevron ? 'plist__row' : 'plist__row plist__row--plain'} onClick={onOpen}>
+        <button type="button" className="plist__row" onClick={onOpen}>
           {content}
+          {chevron ? <Chevron /> : null}
         </button>
       ) : (
         <div className="plist__row">{content}</div>

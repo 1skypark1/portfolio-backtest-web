@@ -24,6 +24,7 @@ import { CardList, CardRow } from './CardList'
 import { type NoPlan, answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, stayWords, steppedAge, taxWords, unusedFlows } from './PhoneLabFuture.model'
 import { setForecastHeld } from './openTabs'
 import { Sheet } from '../components/Sheet'
+import { StateHead } from './StateHead'
 import './lab-future.css'
 
 export function PhoneLabFuture({ phone, onLogin, ...props }: ComponentProps<typeof ForecastScreen> & { phone: boolean }) {
@@ -112,18 +113,9 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
 function StateCard({ tone, busy, testId, children, action }: { tone: 'plain' | 'warn' | 'stop'; busy?: boolean; testId?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className={tone === 'plain' ? 'pcard pfut__state' : `pcard pcard--${tone} pfut__state`} data-testid={testId}>
-      <div className={tone === 'plain' ? 'pstate' : `pstate pstate--${tone}`}>
-        <span className="pstate__icon" aria-hidden="true">
-          {busy ? (
-            <span className="pfut__spinner" />
-          ) : (
-            <svg viewBox="0 0 24 24">
-              <path d="M12 5v9M12 18.5v.01" />
-            </svg>
-          )}
-        </span>
-        <div>{children}</div>
-      </div>
+      <StateHead tone={tone} busy={busy ? <span className="pfut__spinner" /> : undefined}>
+        {children}
+      </StateHead>
       {action}
     </div>
   )

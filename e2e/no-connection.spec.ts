@@ -104,6 +104,14 @@ test.describe('on a phone', () => {
     await expect(page.locator('.phome__open')).toHaveCount(0)
   })
 
+  test('내 메뉴 says of a Mac out of reach what the home says', async ({ page }) => {
+    const gw = freshGateway()
+    gw.force.set('GET /api/v1/status', { status: 502 })
+    await open(page, gw, '#/market')
+    await page.getByTestId('phone-menu-open').click()
+    await expect(page.getByTestId('menu-unread')).toContainText('Mac에 연결하지 못했습니다. Mac의 서비스는 보통 1~2분 안에 다시 켜집니다.')
+  })
+
   test('without a login the home names the market and the backtest alone', async ({ page }) => {
     const gw = freshGateway()
     gw.session = false

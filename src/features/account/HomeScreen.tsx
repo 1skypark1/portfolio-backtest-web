@@ -1,9 +1,8 @@
 // Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { focusIfLost } from '../../components/focus'
-import { TrendChart } from '../../components/charts/TrendChart'
 import { HelpTip } from '../../components/HelpTip'
 import { requestHalt } from '../../phone/flight'
 import { useFlight } from '../../phone/useFlight'
@@ -19,6 +18,7 @@ import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { CHECK_FIRST_TEXT, CUTOFF_PASSED_TEXT, SHORT_PLAN_TEXT, placingOf, rowText, toPlace, whichRows } from './placing'
 import { TargetDialog } from './TargetDialog'
+import { ValueTrend } from './ValueTrend'
 import { Card, Columns, ErrorBox, Loaded, SlowRetry, errorText, useFocusKept } from './ui'
 import { useResource, type Resource } from './useResource'
 import { useNow } from './useNow'
@@ -301,7 +301,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
               </Card>
 
               <Card title="평가액 추이">
-                <ValueTrend curve={account.data.curve} />
+                <ValueTrend curve={account.data.curve} note="입출금 포함" />
               </Card>
             </>
           ) : (
@@ -492,24 +492,6 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
 }
 
 /** The account value over time, with its values and days beside the line. Deposits and withdrawals are in it. */
-function ValueTrend({ curve }: { curve: Account['curve'] }) {
-  // The chart thins its line again only when the curve changes, not at each minute's tick.
-  const dates = useMemo(() => curve.map((p) => p.date), [curve])
-  const values = useMemo(() => curve.map((p) => Number(p.totalUsd)), [curve])
-  if (curve.length === 0) return <p className="acct-muted">곡선 데이터가 아직 없습니다.</p>
-  return (
-    <TrendChart
-      testId="curve"
-      label="평가액 추이에서 날짜 고르기"
-      unit="USD"
-      dates={dates}
-      values={values}
-      value={(i) => usd(curve[i]!.totalUsd)}
-      note="입출금 포함"
-    />
-  )
-}
-
 /** The contents of a target in a few lines: weights, limits and the rule in words. */
 export function TargetSummary({ view }: { view: TargetView }) {
   return (
