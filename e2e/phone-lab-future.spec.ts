@@ -486,7 +486,7 @@ test('says when a purchase cannot be paid for, and which month an older plan is 
   expect(await overflowOffenders(page)).toEqual([])
 })
 
-test('writes no amounts over the chart of a short 320px phone, only its ends and the retirement age', async ({ page }) => {
+test('writes amounts beside the chart of a short 320px phone, its ends and the retirement age', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await recordCanvasText(page)
   // Amounts that spread the log axis over several decades.
@@ -499,7 +499,11 @@ test('writes no amounts over the chart of a short 320px phone, only its ends and
     })
   await expect.poll(written).toContain('지금')
   expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '중앙값']))
-  expect((await written()).filter((text) => text.endsWith('원'))).toEqual([])
+  expect(await written()).toContain('은퇴')
+  // Short units in a column of their own, three or four of them.
+  const amounts = (await written()).filter((text) => /^(0|[\d,.]+[만억조])$/.test(text))
+  expect(amounts.length).toBeGreaterThanOrEqual(3)
+  expect(amounts.length).toBeLessThanOrEqual(4)
 })
 
 for (const [width, height] of [
@@ -646,19 +650,17 @@ const inked = (page: Page, rgb: readonly number[]) =>
       return found
     }, rgb)
 
-for (const [colorScheme, phone, wide] of [['light', [0xb8, 0x43, 0x00], [0x8f, 0x62, 0x00]], ['dark', [0xff, 0xb3, 0x40], [0xf0, 0xb4, 0x3a]]] as const) {
-  test(`draws the retirement line in the phone's own colour from the first paint, and after widening and back, in ${colorScheme}`, async ({ page }) => {
+for (const [colorScheme, accent] of [['light', [0x4b, 0x4d, 0xed]], ['dark', [0x9d, 0x9b, 0xff]]] as const) {
+  test(`draws the middle line in the accent colour from the first paint, and after widening and back, in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     await gateway(page)
     await open(page)
-    await expect.poll(() => inked(page, phone)).toBeGreaterThan(20)
-    expect(await inked(page, wide)).toBe(0)
+    await expect.poll(() => inked(page, accent)).toBeGreaterThan(20)
     await page.setViewportSize({ width: 1024, height: 844 })
     await expect(page.locator('.pfut__chart')).toHaveCount(0)
     await page.setViewportSize({ width: 390, height: 844 })
     await settled(page)
-    await expect.poll(() => inked(page, phone)).toBeGreaterThan(20)
-    expect(await inked(page, wide)).toBe(0)
+    await expect.poll(() => inked(page, accent)).toBeGreaterThan(20)
   })
 }
 

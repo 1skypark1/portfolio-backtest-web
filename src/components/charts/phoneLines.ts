@@ -1,7 +1,9 @@
-// The phone's look for the two lab charts (docs/design/phone-draft.html): one line, no amounts on the side and no grey
-// zones. A span that is not a real product return is drawn dashed instead, so it still reads apart.
+// The phone's look for the ECharts charts (docs/design/phone-v2.html): grid values in a column of their own on the right,
+// dates below, a dot on the last value and no grey zones. A span that is not a real product return is drawn dashed
+// instead, so it still reads apart.
 
 import type { ChartTheme } from '../../lib/theme'
+import type { ValueScale } from './axisTicks'
 import { utcToDate } from './chartBase'
 import { shownTimes, zoneAt, type DataZone, type ZoomRange } from './dataZones'
 
@@ -30,8 +32,57 @@ export function splitByRecord(points: readonly [number, number][], dates: readon
   return { real: line(true), replaced: line(false) }
 }
 
-/** The plot reaches the edges; only dates are written under it. */
-export const PHONE_GRID = { left: 4, right: 4, top: 8, bottom: 24, containLabel: false } as const
+/** The phone's axis letters are its 13px size, and grow with the reader's text as the rest of the page does. */
+export function phoneFontSize(): number {
+  const root = typeof document === 'undefined' ? NaN : parseFloat(getComputedStyle(document.documentElement).fontSize)
+  return 0.8125 * (root > 0 ? root : 16)
+}
+
+/** The width of the longest word; a guess from the letters where there is no canvas to measure with. */
+function widest(words: readonly string[], size: number, font: string): number {
+  const context = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
+  if (context) context.font = `${size}px ${font}`
+  return Math.max(0, ...words.map((word) => (context ? context.measureText(word).width : word.length * size * 0.7)))
+}
+
+const COLUMN_GAP = 8
+
+/**
+ * The grid and the value axis of a phone chart. The column on the right is as wide as its longest word, so a line never
+ * runs under one. A log axis is given its values; a linear one is stepped from its lowest.
+ */
+export function phoneValueAxis(theme: ChartTheme, scale: ValueScale, log: boolean, top = 10) {
+  const size = phoneFontSize()
+  const column = Math.ceil(widest(scale.labels, size, theme.font)) + COLUMN_GAP
+  // ECharts steps to each value by adding, so one is found by nearness and not by equality.
+  const wordAt = (v: number): string => scale.labels[scale.ticks.findIndex((tick) => Math.abs(tick - v) <= (scale.max - scale.min) * 1e-6)] ?? ''
+  return {
+    grid: { left: 6, right: column + 2, top: Math.max(top, size * 0.75), bottom: Math.round(size + 14), containLabel: false },
+    yAxis: {
+      type: log ? ('log' as const) : ('value' as const),
+      min: scale.min,
+      max: scale.max,
+      ...(log ? { logBase: 10 } : { interval: scale.ticks[1]! - scale.ticks[0]! }),
+      position: 'right' as const,
+      axisLine: { show: false },
+      axisTick: { show: false, ...(log ? { customValues: scale.ticks } : {}) },
+      splitLine: { show: true, lineStyle: { color: theme.gridLine, width: 1, type: 'solid' as const } },
+      axisLabel: {
+        color: theme.axisText,
+        fontSize: size,
+        margin: column,
+        align: 'right' as const,
+        formatter: wordAt,
+        ...(log ? { customValues: scale.ticks } : {}),
+      },
+    },
+  }
+}
+
+/** The dot on the last value of a line. */
+export function lastDot(theme: ChartTheme, color: string, point: (number | string)[]) {
+  return { type: 'scatter' as const, silent: true, animation: false, z: 6, symbolSize: 9, tooltip: { show: false }, itemStyle: { color, borderColor: theme.surface, borderWidth: 2 }, data: [point] }
+}
 
 /**
  * The days a phone chart may not thin away: the first day of each span and the day before it. The dashes are all that says
@@ -53,12 +104,10 @@ export function phoneTimeAxis(theme: ChartTheme, dates: readonly string[], range
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
-    axisLabel: { color: theme.axisText, fontSize: 13, customValues: marks, formatter: label, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
+    axisLabel: { color: theme.axisText, fontSize: phoneFontSize(), customValues: marks, formatter: label, hideOverlap: true, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
   }
 }
 
-export const phoneValueAxis = { axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show: false }, splitLine: { show: false } } as const
-
 export function phoneLine(color: string, dashed: boolean) {
-  return { type: 'line' as const, showSymbol: false, connectNulls: false, lineStyle: { width: dashed ? 1.8 : 2.6, color, cap: 'round' as const, join: 'round' as const, type: dashed ? ([4, 3] as number[]) : ('solid' as const) }, itemStyle: { color } }
+  return { type: 'line' as const, showSymbol: false, connectNulls: false, lineStyle: { width: dashed ? 1.8 : 2.2, color, cap: 'round' as const, join: 'round' as const, type: dashed ? ([4, 3] as number[]) : ('solid' as const), opacity: dashed ? 0.75 : 1 }, itemStyle: { color } }
 }

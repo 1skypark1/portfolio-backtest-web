@@ -287,8 +287,13 @@ test('the trend reads a date and an amount under the finger and from the keys, a
   await scrub.scrollIntoViewIfNeeded()
   const box = (await scrub.boundingBox())!
   await page.mouse.click(box.x + 1, box.y + box.height / 2)
-  // The two ends of the trend are short Korean dates; a reading keeps the whole date.
-  await expect(page.getByTestId('curve').locator('figcaption span')).toHaveText(['1월 3일', '입출금 포함', '1월 5일'])
+  // Three short Korean dates stand under the trend and three or more amounts beside it, without a press; a reading keeps
+  // the whole date.
+  await expect(page.getByTestId('curve').locator('figcaption span')).toHaveText(['1월 3일', '1월 4일', '1월 5일'])
+  const amounts = page.getByTestId('curve').locator('.trend__values span')
+  expect(await amounts.count()).toBeGreaterThanOrEqual(3)
+  for (const amount of await amounts.allTextContents()) expect(amount).toMatch(/^\$\d+(\.\d+)?K?$/)
+  await expect(page.getByTestId('curve')).toContainText('입출금 포함')
   await expect(page.getByTestId('curve-reading')).toHaveText('2000-01-03 · $100.00')
   await scrub.focus()
   await page.keyboard.press('ArrowRight')

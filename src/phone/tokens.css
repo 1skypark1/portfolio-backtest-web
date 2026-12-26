@@ -9,16 +9,20 @@
    defined at every width; only the phone's own rules and marks use it. */
 :root {
   --phone-warning: #b84300;
+  /* The reader's own line on a phone chart. */
+  --accent: #4b4ded;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])) {
     --phone-warning: #ffb340;
+    --accent: #9d9bff;
   }
 }
 
 :root[data-theme='dark'] {
   --phone-warning: #ffb340;
+  --accent: #9d9bff;
 }
 
 :root:has(.app[data-phone='true']) {

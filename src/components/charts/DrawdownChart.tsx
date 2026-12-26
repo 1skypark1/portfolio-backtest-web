@@ -7,7 +7,8 @@ import type { EChartsOption, SeriesOption } from 'echarts'
 import { pct } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
-import { PHONE_GRID, phoneLine, phoneTimeAxis, phoneValueAxis, spanEdges, splitByRecord } from './phoneLines'
+import { valueScale } from './axisTicks'
+import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, spanEdges, splitByRecord } from './phoneLines'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
@@ -45,10 +46,16 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     const times = indices.map((i) => dateToUtc(first.dates[i]!))
     const marks = zoneMarks(zones, n, theme, { labels: !narrow, labelPosition: 'insideBottom' })
     const range = zoom.read()
+    let column: ReturnType<typeof phoneValueAxis> | null = null
+    if (phone) {
+      // From 0% down to the deepest value shown, and at least a point so that a line at 0% has a scale.
+      const low = visibleResults.reduce((found, r) => r.drawdown.subarray(view.from, view.to + 1).reduce((a, b) => Math.min(a, b), found), -0.01)
+      column = phoneValueAxis(theme, valueScale({ lo: low, hi: 0, last: first.drawdown[view.to]!, unit: 'pct' }), false)
+    }
 
     return {
       ...base,
-      grid: phone ? { ...PHONE_GRID, top: 20 } : { left: 8, right: 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
+      grid: column ? column.grid : { left: 8, right: 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
       legend: compact ? { show: false } : seriesLegend(names, theme),
       tooltip: {
         ...(base.tooltip as object),
@@ -66,7 +73,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
               const zone = zoneAt(zonesByName.get(p.seriesName) ?? [], date)
               return { color: p.color, name: p.seriesName, value: `${pct(p.value[1])}${zone ? ` · ${ZONE_LABEL[zone.level]}` : ''}` }
             })
-          return tooltipRows(date, rows, theme)
+          return tooltipRows(date, rows, theme, phone ? phoneFontSize() : undefined)
         },
       },
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled) : {
@@ -74,14 +81,13 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
       },
-      yAxis: {
+      yAxis: column ? column.yAxis : {
         type: 'value',
         max: 0,
         // Fit to what the zoom shows, so a shallow year is not squeezed against the top of a deep range.
         min: drawdownFloor(visibleResults.map((r) => r.drawdown.subarray(view.from, view.to + 1))),
         ...valueAxisStyle(theme),
         axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => pct(v, 0) },
-        ...(phone ? phoneValueAxis : {}),
       },
       dataZoom: zoomControls(theme)
         .filter((z) => !compact || z.type === 'inside')
@@ -94,9 +100,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
           data: [],
           silent: true,
           tooltip: { show: false },
-          ...(phone
-            ? { markLine: { silent: true, symbol: 'none', animation: false, data: [{ yAxis: 0 }], lineStyle: { color: theme.axisText, type: [2, 5] }, label: { formatter: '0%', position: 'insideEndTop', color: theme.axisText, fontSize: 13 } } }
-            : marks),
+          ...(phone ? {} : marks),
         },
         ...visibleResults.flatMap((r, k): SeriesOption[] => {
           const color = colorOf(r.portfolioId)
@@ -105,8 +109,9 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
             const points = indices.map((i, j) => [times[j]!, r.drawdown[i]!] as [number, number])
             const { real, replaced } = splitByRecord(points, indices.map((i) => r.dates[i]!), zones)
             return [
-              { ...phoneLine(theme.diverging.negative, false), id: r.portfolioId, name: names[k]!, data: real },
-              { ...phoneLine(theme.diverging.negative, true), id: `${r.portfolioId}-replaced`, name: names[k]!, data: replaced },
+              { ...phoneLine(theme.accent, false), id: r.portfolioId, name: names[k]!, data: real },
+              { ...phoneLine(theme.accent, true), id: `${r.portfolioId}-replaced`, name: names[k]!, data: replaced },
+              { ...lastDot(theme, theme.accent, points[points.length - 1]!), id: `${r.portfolioId}-last` },
             ]
           }
           return [{

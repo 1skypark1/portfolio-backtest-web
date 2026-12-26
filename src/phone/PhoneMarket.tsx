@@ -181,7 +181,7 @@ function Detail({ line, series, row, period }: { line: Line; series: MarketSerie
       ) : null}
       {line.flags.length > 0 || line.note ? <p className="pmkt__marks"><Marks line={line} /></p> : null}
       {row.check.state === 'needsReview' ? <p className="pmkt__flags">{reviewReason(row)}</p> : null}
-      <MarketChart phone series={series} />
+      <MarketChart phone period="ALL" series={series} />
       <CardList label="52주">
         <CardRow title="52주 위치" detail={row.low52 === null || row.high52 === null ? undefined : `최저 ${plain(row.low52, 2)}${unit} · 최고 ${plain(row.high52, 2)}${unit}`} value={<RangeBar row={row} />} />
         {rate ? null : <CardRow title="52주 고점 대비" value={fromHigh(row.fromHigh52, row.high52Date)} />}

@@ -171,22 +171,9 @@
     font-size: var(--text-sm);
   }
 
-  /* The sheet is already a surface: the chart's own plate goes flat, and its controls are finger-sized. */
   .pmkt__detail {
     gap: var(--space-3);
     margin-bottom: var(--space-3);
-  }
-
-  .pmkt__detail .chart-frame {
-    padding: 0;
-    border: 0;
-    box-shadow: none;
-    background: none;
-  }
-
-  .pmkt__detail .chart-frame button:not(.tip__btn) {
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .pmkt__detail .mkt__range {

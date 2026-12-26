@@ -51,6 +51,8 @@ export interface ChartTheme {
   neutral: string
   /** The phone's warning colour, for its mark on a chart. */
   phoneWarning: string
+  /** The reader's own line on a phone chart. */
+  accent: string
 }
 
 function readChartTheme(mode: ResolvedTheme, surface?: Element): ChartTheme {
@@ -71,6 +73,7 @@ function readChartTheme(mode: ResolvedTheme, surface?: Element): ChartTheme {
     diverging: { negative: token('--diverging-negative'), mid: token('--diverging-mid'), positive: token('--diverging-positive') },
     neutral: token('--asset-other'),
     phoneWarning: token('--phone-warning'),
+    accent: token('--accent'),
   }
 }
 

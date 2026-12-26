@@ -1,0 +1,124 @@
+.trend {
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+
+.trend__head p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* The day and the value appear while the line is being read. */
+.trend__reading {
+  font-weight: 600;
+}
+
+.trend__reading[data-picked='false'] {
+  visibility: hidden;
+}
+
+.trend__note {
+  margin-left: auto;
+  color: var(--ink-2);
+}
+
+.trend__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  padding-top: 0.75rem;
+  font-size: var(--text-xs);
+  color: var(--axis-text);
+}
+
+.trend__plot {
+  position: relative;
+  height: max(10rem, 160px);
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+.trend__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trend__rule {
+  stroke: var(--grid-line);
+  stroke-width: 1;
+}
+
+.trend__line {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trend__cursor {
+  stroke: var(--axis-text);
+  stroke-width: 1;
+}
+
+.trend__dot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--accent);
+  box-sizing: content-box;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.trend__values {
+  position: relative;
+  text-align: right;
+}
+
+.trend__values span {
+  position: absolute;
+  right: 0;
+  white-space: nowrap;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.trend__values i {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+  font-style: normal;
+}
+
+.trend__days {
+  container-type: inline-size;
+  min-width: 0;
+  grid-column: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 0.625rem;
+  white-space: nowrap;
+}
+
+/* Too narrow for three, as with large text: the middle one goes. */
+@container (max-width: 18em) {
+  .trend__days span:nth-child(2):not(:last-child) {
+    display: none;
+  }
+}
