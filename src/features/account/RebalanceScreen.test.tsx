@@ -203,6 +203,51 @@ describe('Says to place the orders only while they may be placed (#169)', () => 
   }
 })
 
+describe('Says to place only the rows that have no order yet (#191)', () => {
+  const bound = (l: RawLeg, match: string): RawLeg => ({ ...l, match })
+  const text = async (change: PlanChange): Promise<string> => screenText(await renderPlan(change, { helpOpen: true })).replace(/\n/g, '')
+
+  for (const match of ['matched', 'different']) {
+    it(`a funded plan with a ${match} row: only the rows not placed yet, never the plan as it is`, async () => {
+      const shown = await text((p) => {
+        p.funded = true
+        p.legs = [bound(leg(1, 'AAA', 'SELL', 1), match), leg(2, 'BBB', 'BUY', 2)]
+      })
+      expect(shown).toContain('“아직 안 냄”인 줄만')
+      expect(shown).toContain('다시 내지 않습니다')
+      expect(shown).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
+      expect(shown).not.toContain('매도만 먼저')
+    })
+  }
+
+  it('a funded plan with no row left says not to place it again, and shows no steps', async () => {
+    const html = await renderPlan((p) => {
+      p.funded = true
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'BUY', 2), 'different')]
+    })
+    expect(html).toContain('data-why="placed"')
+    for (const absent of ['data-testid="manual-guide"', '토스 앱에서 냅니다', '낼 수 있습니다']) expect(html).not.toContain(absent)
+  })
+
+  it('short of dollars with one of two sells placed: the sells-first way is for the sells not placed yet', async () => {
+    const shown = await text((p) => {
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), leg(2, 'BBB', 'SELL', 2), leg(3, 'CCC', 'BUY', 3)]
+    })
+    expect(shown).toContain('매도만 먼저')
+    expect(shown).toContain('“아직 안 냄”인 매도 줄만')
+  })
+
+  it('short of dollars with every sell placed: no sells-first way and no steps, but the exchange', async () => {
+    const html = await renderPlan((p) => {
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'SELL', 2), 'different'), leg(3, 'CCC', 'BUY', 3)]
+    })
+    for (const absent of ['매도만 먼저', '“매도만” 계획', '매도만 하는 계획', 'data-testid="manual-guide"', '까지 낼 수 있습니다']) expect(html).not.toContain(absent)
+    expect(html).toContain('환전하기.')
+    expect(html).toContain('data-why="placed"')
+    expect(repeated(sentences(html))).toEqual([])
+  })
+})
+
 describe('The plan card', () => {
   it('shows an executing plan as executing, waiting for its fills past the cutoff, with nothing to skip', async () => {
     const html = await renderPlan(inState('EXECUTING'))

@@ -2,18 +2,17 @@
 // calculator. This build places, approves and arms nothing (M6 is read only): the only actions are skipping a plan
 // and the calculator, which reads.
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
-import { focusIfLost } from '../../components/focus'
 import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { placingOf, type Placing } from './placing'
-import { Card, Columns, Loaded } from './ui'
-import { useNotified } from './useNotified'
+import { partlyPlaced, placedText, placingOf, sellsFirst, whichRows, type Placing } from './placing'
+import { Card, Columns, Loaded, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
+import { useReread } from './useReread'
 import { useResource } from './useResource'
 import { useSession } from './session'
 
@@ -21,21 +20,34 @@ export function RebalanceScreen() {
   const session = useSession()
   const { status, gateway } = session
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
-  // `AccountScreen` reads the status again on the same word.
-  useNotified(plan.reload)
+  // `AccountScreen` reads the status again at the same times.
+  useReread(plan.reload)
   const now = useNow()
   const shown = plan.state.status === 'ready' ? plan.state.data : null
   const held = session.reading || plan.reading
   const placing = shown ? placingOf(shown, { halted: status.halted, doubt: session.unread !== null, held }, now) : null
 
+  // What a read takes away here hands the focus to the title, unless a part of the screen knows better (`ManualGuide`).
+  const kept = useFocusKept('[data-testid="rebalance-title"]')
+
   return (
-    <div className="acct-stack" data-testid="rebalance">
-      <h1 className="acct-h1">리밸런스</h1>
+    <div className="acct-stack" data-testid="rebalance" {...kept}>
+      <h1 className="acct-h1" tabIndex={-1} data-testid="rebalance-title">
+        리밸런스
+      </h1>
       {status.halted ? <HaltedNote planShown={shown !== null} /> : null}
       {held && plan.state.status === 'ready' ? (
-        <p className="acct-muted" role="status" data-testid="rebalance-reading">
-          상태와 계획을 다시 읽는 중입니다.
-        </p>
+        <div data-testid="rebalance-reading">
+          <p className="acct-muted" role="status">
+            상태와 계획을 다시 읽는 중입니다.
+          </p>
+          <SlowRetry
+            onRetry={() => {
+              void session.refresh()
+              plan.reload()
+            }}
+          />
+        </div>
       ) : null}
       {/* One Columns for every state, with the form always second in the side column: moving it when the plan arrives would
           build it again, and drop the focus and the keys of someone typing in it. */}
@@ -96,7 +108,7 @@ export const AFTER_WEIGHTS_HELP = '계획을 만든 시세에서, 목표 종목 
 export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
   const open = plan.state === 'PROPOSED'
   const executing = plan.state === 'EXECUTING'
-  const sellsOnly = plan.alternatives.find((a) => a.variant === 'sellsOnly')
+  const sellsOnly = sellsFirst(plan)
 
   return (
     <>
@@ -194,17 +206,19 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
         {!plan.funded && open ? (
           <div className="acct-funding" data-testid="plan-funding">
             <p className="acct-funding__title">달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다</p>
-            {placing === 'may' ? (
+            {placing === 'may' || placing === 'placed' ? (
               <ol className="acct-steps">
                 <li>
                   <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다.
                 </li>
-                <li>
-                  <strong>매도만 먼저.</strong>{' '}
-                  {sellsOnly
-                    ? `매도만 하는 계획이 따로 있습니다(${sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 내는 법은 “토스 앱에서 직접 내기”에 있습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.`
-                    : '매도만 하는 계획은 지금 없습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.'}
-                </li>
+                {placing === 'placed' ? null : (
+                  <li>
+                    <strong>매도만 먼저.</strong>{' '}
+                    {sellsOnly
+                      ? `매도만 하는 계획이 따로 있습니다(${sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 내는 법은 “토스 앱에서 직접 내기”에 있습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.`
+                      : '매도만 하는 계획은 지금 없습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.'}
+                  </li>
+                )}
               </ol>
             ) : null}
           </div>
@@ -232,6 +246,8 @@ function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
   switch (placing) {
     case 'held':
       return '다시 읽기 전에는 내지 마세요.'
+    case 'placed':
+      return placedText(plan)
     case 'halted':
       return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
     case 'unread':
@@ -245,52 +261,62 @@ function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
   }
 }
 
-/** The steps to place a plan by hand, or why not to. A matched, ended or halted plan's orders could be placed twice or against the halt (#169). */
-function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
-  const sellsOnly = plan.alternatives.find((a) => a.variant === 'sellsOnly')
-  // A read, a halt or the cutoff can take the steps away while a "?" in them has the focus: the reason they went takes it.
-  const focused = useRef<Element | null>(null)
-  useLayoutEffect(() => {
-    if (!focused.current || focused.current.isConnected) return
-    focused.current = null
-    focusIfLost('[data-testid="manual-not-now"]')
-  })
+/** What to place, on every width: the plan as it is, or only its rows that have no order yet (#191). */
+export const placeStepText = (plan: Plan): string =>
+  whichRows(plan) === 'left'
+    ? '“아직 안 냄”인 줄만 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다. 묶인 줄과 수량이 다른 줄은 다시 내지 않습니다.'
+    : '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'
 
-  if (placing !== 'may') {
+/** Which sells the sells-first way is for, when some have an order already. */
+export const SELLS_LEFT_TEXT = '“아직 안 냄”인 매도 줄만 냅니다.'
+
+/** The steps to place a plan by hand, or why not to. Orders already placed, or of an ended or halted plan, could be placed twice or against the halt (#169, #191). */
+function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
+  // A read, a halt or the cutoff can take the steps away while a "?" in them has the focus: the reason they went takes it,
+  // and gives it back when they are there again.
+  const kept = useFocusKept('[data-testid="manual-not-now"], [data-testid="manual-guide"] button')
+  if (placing === 'may') {
     return (
-      <Card title="지금은 내지 않음">
-        <p className="acct-value" tabIndex={-1} data-testid="manual-not-now" data-why={placing}>
-          {notNowText(plan, placing)}
-        </p>
-      </Card>
+      <div style={{ display: 'contents' }} {...kept}>
+        <ManualSteps plan={plan} />
+      </div>
     )
   }
   return (
-    <div style={{ display: 'contents' }} onFocus={(event) => (focused.current = event.target)} onBlur={() => (focused.current = null)}>
-      <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
-        <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
-        <ol className="acct-steps">
-          {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
-              short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
-              dollars card; these steps say what to place and what not to. */}
-          {plan.funded ? (
-            <li>이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
-          ) : (
-            <li data-testid="manual-unfunded">
-              이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
-            </li>
-          )}
-          {!plan.funded && sellsOnly ? (
-            <li data-testid="manual-sells-only">
-              매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
-            </li>
-          ) : null}
-          <li>
-            컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
+    <Card title="지금은 내지 않음">
+      <p className="acct-value" tabIndex={-1} data-testid="manual-not-now" data-why={placing} {...kept}>
+        {notNowText(plan, placing)}
+      </p>
+    </Card>
+  )
+}
+
+function ManualSteps({ plan }: { plan: Plan }) {
+  const sellsOnly = sellsFirst(plan)
+  return (
+    <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
+      <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+      <ol className="acct-steps">
+        {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
+            short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
+            dollars card; these steps say what to place and what not to. */}
+        {plan.funded ? (
+          <li>{placeStepText(plan)}</li>
+        ) : (
+          <li data-testid="manual-unfunded">
+            이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
           </li>
-        </ol>
-      </Card>
-    </div>
+        )}
+        {sellsOnly ? (
+          <li data-testid="manual-sells-only">
+            매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. {partlyPlaced(plan) ? `${SELLS_LEFT_TEXT} ` : ''}매도는 그 계획에 묶이고(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
+          </li>
+        ) : null}
+        <li>
+          컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
+        </li>
+      </ol>
+    </Card>
   )
 }
 

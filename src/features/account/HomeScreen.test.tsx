@@ -158,6 +158,21 @@ describe('Home on the example answers', () => {
     expect(unsure).not.toContain('토스 앱에서 직접 냅니다')
   })
 
+  it('names only the rows not placed yet, and none when there are none (#191)', async () => {
+    const home = async (funded: boolean, legs: [string, string][]): Promise<string> => {
+      const plan = structuredClone(rawExamples.plan)
+      plan.plan.funded = funded
+      plan.plan.legs = legs.map(([side, match], i) => ({ ...rawExamples.plan.plan.legs[0]!, legNo: i + 1, side, match }))
+      return renderHome(createMemoryGateway({ ...examples, plan }))
+    }
+    expect(await home(true, [['SELL', 'matched'], ['BUY', 'none']])).toContain('“아직 안 냄”인 줄만')
+    const none = await home(true, [['SELL', 'matched'], ['BUY', 'different']])
+    expect(none).toContain('다시 내지 마세요')
+    expect(none).not.toContain('직접 냅니다')
+    expect(await home(false, [['SELL', 'none'], ['BUY', 'none']])).toContain('두 가지 길')
+    expect(await home(false, [['SELL', 'matched'], ['BUY', 'none']])).not.toContain('두 가지 길')
+  })
+
   it('says there is nothing to do when the gateway has no plan', async () => {
     const html = await renderHome(createMemoryGateway(examplesNoPlan))
     expect(html).toContain('data-state="idle"')

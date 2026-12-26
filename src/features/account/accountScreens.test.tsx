@@ -49,7 +49,21 @@ describe('Rebalance actions', () => {
     const { gateway, memory } = await open()
     memory.failNext('postSkip', new GatewayError(500, 'INTERNAL'))
     const outcome = await skipPlan(gateway, 'p1')
-    expect(outcome).toMatchObject({ ok: false, message: errorText(new GatewayError(500, 'INTERNAL')), refresh: false })
+    expect(outcome).toMatchObject({ ok: false, message: errorText(new GatewayError(500, 'INTERNAL')) })
+  })
+
+  it('reads the plan again when it cannot know whether the skip was made, and not when it was refused (#191)', async () => {
+    const { gateway, memory } = await open()
+    for (const [status, code, refresh] of [
+      [0, 'network', true],
+      [200, 'bad_response', true],
+      [502, 'HTTP_502', true],
+      [429, 'RATE_LIMITED', false],
+      [403, 'ORIGIN_MISMATCH', false],
+    ] as const) {
+      memory.failNext('postSkip', new GatewayError(status, code))
+      expect(await skipPlan(gateway, 'p1'), code).toMatchObject({ ok: false, refresh })
+    }
   })
 
   it('calculates extra funds, and sends the owner to login when the session expired', async () => {

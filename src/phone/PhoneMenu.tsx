@@ -13,7 +13,7 @@ import { PushToggle } from '../features/account/PushToggle'
 import { ContributionForm } from '../features/account/RebalanceScreen'
 import { SessionContext, useSession, type SessionValue } from '../features/account/session'
 import { TargetDialog } from '../features/account/TargetDialog'
-import { ErrorBox, errorText } from '../features/account/ui'
+import { ErrorBox, SlowRetry, errorText } from '../features/account/ui'
 import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
@@ -306,7 +306,12 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
         closeClassName={QUIET_CLOSE}
       >
         <div className="phmenu__target" ref={box}>
-          {target.state.status === 'loading' ? <p className="acct-muted" role="status">목표를 읽는 중입니다.</p> : null}
+          {target.state.status === 'loading' ? (
+            <>
+              <p className="acct-muted" role="status">목표를 읽는 중입니다.</p>
+              <SlowRetry onRetry={target.reload} />
+            </>
+          ) : null}
           {target.state.status === 'error' ? <ErrorBox error={target.state.error} onRetry={target.reload} /> : null}
           {data ? (
             data.current ? (

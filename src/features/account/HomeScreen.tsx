@@ -9,12 +9,12 @@ import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
-import { cutoffPassed } from './placing'
+import { placingOf, whichRows } from './placing'
 import { TargetDialog } from './TargetDialog'
-import { Card, Columns, ErrorBox, Loaded, errorText } from './ui'
+import { Card, Columns, ErrorBox, Loaded, SlowRetry, errorText, useFocusKept } from './ui'
 import { useResource, type Resource } from './useResource'
-import { useNotified } from './useNotified'
 import { useNow } from './useNow'
+import { useReread } from './useReread'
 import { useSession } from './session'
 
 type HomeState = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown'
@@ -38,6 +38,15 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
   unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.' },
 }
 
+/** What an open plan asks for now, where the line of its state would say more than may be done; null when that line holds. */
+function planDetail(plan: Plan, now: Date): string | null {
+  const placing = placingOf(plan, { halted: false, doubt: false, held: false }, now)
+  if (placing === 'passed') return '계획의 컷오프가 지났습니다. 지금 내지 마세요.'
+  if (!plan.funded) return placing === 'may' ? null : '계획은 있지만 매수에 쓸 달러가 모자랍니다. 매도 줄에는 이미 낸 주문이 있습니다. 다시 내지 마세요.'
+  if (placing === 'placed') return '계획의 줄마다 이미 낸 주문이 있습니다. 다시 내지 마세요.'
+  return whichRows(plan) === 'left' ? '이미 낸 주문이 있는 계획입니다. 리밸런스 탭에서 확인하고 “아직 안 냄”인 줄만 토스 앱에서 직접 냅니다.' : null
+}
+
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
   const session = useSession()
   const { status, gateway } = session
@@ -45,12 +54,13 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
   const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
-  // `AccountScreen` reads the status again on the same word.
-  useNotified(() => {
+  const readAgain = (): void => {
     account.reload()
     plan.reload()
     target.reload()
-  })
+  }
+  // `AccountScreen` reads the status again at the same times.
+  useReread(readAgain)
   const now = useNow()
   const [confirmHalt, setConfirmHalt] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -77,6 +87,11 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       account={account.state}
       plan={plan.state}
       unsure={session.reading || plan.reading || session.unread !== null}
+      reading={session.reading || plan.reading}
+      onRetry={() => {
+        void session.refresh()
+        readAgain()
+      }}
       now={now}
       target={target.state}
       reload={{ account: account.reload, plan: plan.reload, target: target.reload }}
@@ -113,6 +128,9 @@ export interface HomeViewProps {
   plan: Resource<Plan | null>
   /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
   unsure?: boolean
+  /** One of the two is being read; `onRetry` asks again for everything. */
+  reading?: boolean
+  onRetry?(): void
   now: Date
   target: Resource<TargetState>
   reload: { account(): void; plan(): void; target(): void }
@@ -130,21 +148,23 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, unsure = false, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, account, plan, unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   const current = plan.status === 'ready' && !unsure ? plan.data : undefined
   const state = homeState(status, current)
-  const passed = (state === 'plan' || state === 'short') && current ? cutoffPassed(current, now) : false
-  const text = passed ? { ...STATE_TEXT[state], detail: '계획의 컷오프가 지났습니다. 지금 내지 마세요.' } : STATE_TEXT[state]
+  const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
+  const text = detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
+  // What a read takes away here hands the focus to the line that says what there is to do.
+  const kept = useFocusKept('[data-testid="home-status"]')
   const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
   const healthy = ledgerOk(status)
 
   return (
-    <div className="acct-stack" data-testid="home">
+    <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={state} data-testid="home-status" role="status">
+      <div className="acct-state" data-state={state} data-testid="home-status" role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>
@@ -154,6 +174,7 @@ export function HomeView({ status, account, plan, unsure = false, now, target, r
             {text.detail}
             {text.help ? <> <HelpTip title={text.title} paragraphs={text.help} /></> : null}
           </p>
+          {state === 'unknown' && reading && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
         </div>
       </div>
 

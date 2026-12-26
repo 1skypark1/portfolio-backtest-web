@@ -2,12 +2,12 @@
 // the address moves between the account tabs. On a phone the account tabs are two screens: the home (also what
 // `#/rebalance`, the notification's address, opens) and the log, with 내 메뉴 over both.
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AccountScreen, AccountView } from '../features/account/AccountScreen'
 import type { GatewayError } from '../api/gateway'
 import { LogScreen } from '../features/account/LogScreen'
 import { useAccountSession, useSession } from '../features/account/session'
-import { useNotified } from '../features/account/useNotified'
+import { useReread } from '../features/account/useReread'
 import type { AccountTabId } from '../router/tabs'
 import { focusIfLost } from '../components/focus'
 import { PhoneHomeView } from './PhoneHomeView'
@@ -46,7 +46,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
   if (value) signedIn.current = true
 
   // The app came back to the front, or a notification was tapped.
-  const again = useEffectEvent(() => {
+  const again = (): void => {
     if (phase.kind === 'error') {
       // Nothing on the error screen is read on its own: the whole check runs. With nothing focused, neither its failure
       // nor its success moves the focus.
@@ -58,15 +58,8 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
     if (!value) return
     void value.refresh()
     setRound((n) => n + 1)
-  })
-  useEffect(() => {
-    const back = (): void => {
-      if (document.visibilityState === 'visible') again()
-    }
-    document.addEventListener('visibilitychange', back)
-    return () => document.removeEventListener('visibilitychange', back)
-  }, [])
-  useNotified(() => {
+  }
+  useReread(again, () => {
     // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
     const open = document.querySelectorAll('dialog[open], .tip__pop')
     if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)

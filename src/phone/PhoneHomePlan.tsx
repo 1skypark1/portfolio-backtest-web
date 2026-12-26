@@ -7,27 +7,28 @@ import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
-import { cutoffPassed, mayPlaceOrders } from '../features/account/placing'
-import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
+import { partlyPlaced, placedText, placingOf, sellsFirst } from '../features/account/placing'
+import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP, SELLS_LEFT_TEXT, placeStepText } from '../features/account/RebalanceScreen'
+import { SlowRetry } from '../features/account/ui'
 import { focusIfLost } from '../components/focus'
 import { Sheet } from '../components/Sheet'
-
-export const sellsOnlyOf = (plan: Plan): Plan['alternatives'][number] | undefined => plan.alternatives.find((a) => a.variant === 'sellsOnly')
 
 /** The one time in force every leg has, said once under the list instead of on each row. */
 export const sharedTif = (plan: Plan): string | null => (plan.legs.every((leg) => leg.timeInForce === plan.legs[0]?.timeInForce) ? (plan.legs[0]?.timeInForce ?? null) : null)
 
 export function LegRows({ plan, tifInSheet }: { plan: Plan; tifInSheet?: boolean }) {
+  // Once some rows have an order, the words about placing name the others by this label.
+  const sayNone = plan.state === 'PROPOSED' && partlyPlaced(plan)
   return (
     <ul className="phome__legs" aria-label="주문 목록">
       {plan.legs.map((leg) => (
-        <LegRow key={leg.legNo} leg={leg} tif={tifInSheet && sharedTif(plan) !== null ? null : leg.timeInForce} unfunded={!plan.funded && leg.side === 'BUY'} />
+        <LegRow key={leg.legNo} leg={leg} tif={tifInSheet && sharedTif(plan) !== null ? null : leg.timeInForce} unfunded={!plan.funded && leg.side === 'BUY'} sayMatch={sayNone || leg.match !== 'none'} />
       ))}
     </ul>
   )
 }
 
-function LegRow({ leg, tif, unfunded }: { leg: Leg; tif: string | null; unfunded: boolean }) {
+function LegRow({ leg, tif, unfunded, sayMatch }: { leg: Leg; tif: string | null; unfunded: boolean; sayMatch: boolean }) {
   return (
     <li className="phome__leg" data-testid="leg-row" data-match={leg.match} data-unfunded={unfunded}>
       <p className="phome__leg-main">
@@ -39,10 +40,10 @@ function LegRow({ leg, tif, unfunded }: { leg: Leg; tif: string | null; unfunded
         </span>
         <span className="phome__qty">{leg.qty}주</span>
       </p>
-      {tif === null && leg.match === 'none' ? null : (
+      {tif === null && !sayMatch ? null : (
         <p className="phome__leg-note">
           {tif === null ? '' : (TIF_LABEL[tif] ?? tif)}
-          {leg.match === 'none' ? null : (
+          {!sayMatch ? null : (
             <span className="phome__match" data-match={leg.match}>
               {tif === null ? '' : ' · '}
               {MATCH_LABEL[leg.match] ?? leg.match}
@@ -61,7 +62,7 @@ function LegRow({ leg, tif, unfunded }: { leg: Leg; tif: string | null; unfunded
 
 /** What is short and the ways out. The sells-first way is named only when the gateway has that plan. */
 export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
-  const sellsOnly = sellsOnlyOf(plan)
+  const sellsOnly = sellsFirst(plan)
   return (
     <div className="phome__short" data-testid="plan-funding">
       <ul className={held ? 'phome__held' : undefined}>
@@ -70,7 +71,7 @@ export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
         </li>
         {sellsOnly ? (
           <li data-testid="way-sells-only">
-            <strong>매도만 먼저.</strong> 따로 있는 계획({sellsOnly.funded ? '충당됨' : '충당 안 됨'})
+            <strong>매도만 먼저.</strong> 따로 있는 계획({sellsOnly.funded ? '충당됨' : '충당 안 됨'}){partlyPlaced(plan) ? `. ${SELLS_LEFT_TEXT}` : ''}
           </li>
         ) : null}
       </ul>
@@ -80,7 +81,7 @@ export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
 
 /** The two ways in full, in the plan's sheet. */
 function WaysOut({ plan, held }: { plan: Plan; held: boolean }) {
-  const sellsOnly = sellsOnlyOf(plan)
+  const sellsOnly = sellsFirst(plan)
   return (
     <section data-testid="plan-ways">
       <h3 className="phome__subtitle">부족한 달러 {usd(plan.dollars.shortUsd)}</h3>
@@ -106,6 +107,8 @@ interface SheetProps {
   doubt: boolean
   /** The status or the plan is being read again. */
   held: boolean
+  /** Reads everything again. */
+  onRetry?(): void
   /** The time the home was drawn at, which the card goes by too. */
   now: Date
   skipping: Skipping
@@ -142,17 +145,18 @@ function SkipError({ message }: { message: string }) {
   )
 }
 
-function PlanDetails({ open, plan, halted, doubt, held, now, skipping }: SheetProps & { plan: Plan }) {
+function PlanDetails({ open, plan, halted, doubt, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   if (!open && confirmFor !== null) setConfirmFor(null)
   const confirm = confirmFor === plan.planId
   const skippable = plan.state === 'PROPOSED' && !halted
-  // The steps to place it by hand are for a plan that is still open and known to be: a matched, ended or halted plan's
-  // orders could be placed a second time or against the halt (docs/CONTRACT.md §8.10 H3).
-  const mayPlace = mayPlaceOrders(plan, halted, doubt, now)
-  const sellsOnly = sellsOnlyOf(plan)
+  // The steps to place it by hand are for the rows of an open plan that have no order yet: any other could be placed a
+  // second time or against the halt (docs/CONTRACT.md §8.10 H3). A read over them hides them where they stand (`held`).
+  const placing = placingOf(plan, { halted, doubt, held: false }, now)
+  const mayPlace = placing === 'may'
+  const sellsOnly = sellsFirst(plan)
   const onCard = plan.state === 'PROPOSED' || plan.state === 'EXECUTING'
   // 「검토 대기」 only names a step inside the app, so it goes last. Any other state says what became of the plan.
   const state = (
@@ -187,13 +191,20 @@ function PlanDetails({ open, plan, halted, doubt, held, now, skipping }: SheetPr
         <p className="phome__ref" data-testid="plan-reference">
           다시 읽지 못했습니다. 마지막으로 읽은 계획이니 다시 읽기 전에는 내지 마세요.
         </p>
-      ) : plan.state === 'PROPOSED' && cutoffPassed(plan, now) ? (
+      ) : placing === 'passed' ? (
         <p className="phome__ref" data-testid="plan-reference">
           컷오프가 지났습니다. 지금 내지 마세요.
         </p>
-      ) : held && mayPlace ? (
+      ) : held && (mayPlace || placing === 'placed') ? (
+        <>
+          <p className="phome__ref" data-testid="plan-reference">
+            다시 읽는 중입니다. 읽기 전에는 내지 마세요.
+          </p>
+          {open && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
+        </>
+      ) : placing === 'placed' ? (
         <p className="phome__ref" data-testid="plan-reference">
-          다시 읽는 중입니다. 읽기 전에는 내지 마세요.
+          {placedText(plan)}
         </p>
       ) : null}
       {plan.state === 'PROPOSED' ? null : state}
@@ -202,7 +213,7 @@ function PlanDetails({ open, plan, halted, doubt, held, now, skipping }: SheetPr
       </p>
       {onCard ? null : <LegRows plan={plan} />}
       {!onCard || sharedTif(plan) === null ? null : <p className="acct-muted">주문 방식: {TIF_LABEL[sharedTif(plan)!] ?? sharedTif(plan)}</p>}
-      {plan.funded || !mayPlace ? null : <WaysOut plan={plan} held={held} />}
+      {plan.funded || !(mayPlace || placing === 'placed') ? null : <WaysOut plan={plan} held={held} />}
 
       <dl className="acct-facts">
         <Fact term="매도 합계" value={usd(plan.totals.sellUsd)} />
@@ -254,12 +265,12 @@ function PlanDetails({ open, plan, halted, doubt, held, now, skipping }: SheetPr
           <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
           <ol className="acct-steps">
             {plan.funded ? (
-              <li>이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+              <li>{placeStepText(plan)}</li>
             ) : (
               <li data-testid="manual-unfunded">이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.</li>
             )}
-            {!plan.funded && sellsOnly ? (
-              <li data-testid="manual-sells-only">매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
+            {sellsOnly ? (
+              <li data-testid="manual-sells-only">매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. {partlyPlaced(plan) ? `${SELLS_LEFT_TEXT} ` : ''}매도는 그 계획에 묶이고, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
             ) : null}
             <li>
               컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />

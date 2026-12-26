@@ -1,5 +1,5 @@
 // The rebalance screen from 768 says to place a plan's orders only while they may be placed (#169), and a notification
-// tapped over an open screen reads the status and the plan again (#170). Fake gateway (synthetic examples) only.
+// tapped over an open screen reads the status and the plan again (#170), as coming back to the app does (#191). Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
@@ -24,6 +24,16 @@ const tapped = (page: Page) => page.evaluate(() => void navigator.serviceWorker.
 function funded(): FakeGateway {
   const gw = freshGateway()
   gw.plan.plan.funded = true
+  return gw
+}
+
+/** The app coming back to the front. */
+const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+
+/** The example plan with these legs, by side and match. */
+function withLegs(gw: FakeGateway, ...legs: [side: string, match: string][]): FakeGateway {
+  const [first] = gw.plan.plan.legs
+  gw.plan.plan.legs = legs.map(([side, match], i) => ({ ...first, legNo: i + 1, symbol: `S${i + 1}`, side, match }))
   return gw
 }
 
@@ -168,5 +178,189 @@ test.describe('a notification tapped over the open screen (#170)', () => {
     await expect(card).not.toContainText(PLACE)
     release()
     await expect(card).toHaveAttribute('data-state', 'executing')
+  })
+})
+
+test.describe('a plan placed in part (#191)', () => {
+  test.beforeEach(({ page }) => page.clock.setFixedTime(CUTOFF - 3_600_000))
+
+  test('some rows matched or of another quantity: only the others are to be placed', async ({ page }) => {
+    await open(page, withLegs(funded(), ['SELL', 'matched'], ['SELL', 'different'], ['BUY', 'none']))
+    await expect(guide(page)).toContainText('“아직 안 냄”인 줄만')
+    await expect(guide(page)).not.toContainText('이 계획의 종목, 방향, 수량, 지정가를 그대로')
+  })
+
+  test('every sell done and the buys left short of dollars: no sells-first way, on the plan or on the home', async ({ page }) => {
+    const gw = withLegs(freshGateway(), ['SELL', 'matched'], ['BUY', 'none'])
+    await open(page, gw)
+    await expect(notNow(page)).toHaveAttribute('data-why', 'placed')
+    await expect(page.getByTestId('plan-funding')).toContainText('환전하기')
+    await expect(screen(page)).not.toContainText('매도만 먼저')
+    await page.goto('/#/home')
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'short')
+    await expect(page.getByTestId('home-status')).not.toContainText('두 가지 길')
+  })
+
+  test('a skip whose answer was lost reads the plan again', async ({ page }) => {
+    const gw = funded()
+    await open(page, gw)
+    await page.route('**/skip', (route) => {
+      gw.plan.plan.state = 'SKIPPED'
+      return route.abort()
+    })
+    await page.getByTestId('skip-button').click()
+    await page.getByTestId('skip-confirm').click()
+    await expect(notNow(page)).toContainText('“건너뜀”')
+    await expect(screen(page)).not.toContainText(PLACE)
+  })
+})
+
+test.describe('coming back to the app (#191)', () => {
+  for (const hash of ['#/rebalance', '#/home']) {
+    test(`${hash} reads again and says nothing about placing until it has`, async ({ page }) => {
+      await page.clock.setFixedTime(CUTOFF - 3_600_000)
+      const gw = funded()
+      await open(page, gw, hash)
+      const place = page.getByText(hash === '#/home' ? /토스 앱에서 직접 냅니다/ : /그대로 토스 앱에서 냅니다/)
+      await expect(place).toBeVisible()
+      const paths = hash === '#/home' ? [STATUS, PLAN, '/api/v1/account'] : [STATUS, PLAN]
+      const before = paths.map((path) => callsTo(gw, 'GET', path).length)
+      const release = await hold(page, PLAN)
+      await comeBack(page)
+      await expect(place).toHaveCount(0)
+      release()
+      await expect(place).toBeVisible()
+      expect(paths.map((path) => callsTo(gw, 'GET', path).length)).toEqual(before.map((n) => n + 1))
+    })
+  }
+
+  test('a focused "?" among the steps has the focus again once they are back', async ({ page }) => {
+    await page.clock.setFixedTime(CUTOFF - 3_600_000)
+    const gw = freshGateway()
+    await open(page, gw)
+    const mark = guide(page).getByRole('button', { name: '컷오프 설명' })
+    await mark.focus()
+    const release = await hold(page, PLAN)
+    await comeBack(page)
+    await expect(notNow(page)).toBeFocused()
+    release()
+    await expect(mark).toBeFocused()
+  })
+
+  test('an older answer that arrives last does not cover the newer one', async ({ page }) => {
+    await page.clock.setFixedTime(CUTOFF - 3_600_000)
+    const gw = funded()
+    await open(page, gw)
+    await expect(guide(page)).toBeVisible()
+    const old = JSON.stringify(gw.plan)
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let first = true
+    await page.route(`**${PLAN}`, async (route) => {
+      if (!first) return route.fallback()
+      first = false
+      await held
+      await route.fulfill({ contentType: 'application/json', body: old }).catch(() => {})
+    })
+    await comeBack(page)
+    await expect.poll(() => first).toBe(false)
+    gw.plan.plan.state = 'EXECUTING'
+    await tapped(page)
+    await expect(notNow(page)).toContainText('이미 모두 묶여')
+    release()
+    await page.waitForTimeout(200)
+    await expect(notNow(page)).toContainText('이미 모두 묶여')
+  })
+
+  test('a session that ended brings the login screen after a notification, with no plan left', async ({ page }) => {
+    await page.clock.setFixedTime(CUTOFF - 3_600_000)
+    const gw = funded()
+    await open(page, gw)
+    await expect(guide(page)).toBeVisible()
+    gw.session = false
+    await tapped(page)
+    await expect(page.getByTestId('login-expired')).toBeVisible()
+    await expect(page.getByTestId('plan')).toHaveCount(0)
+    await expect(page.locator('body')).not.toContainText(PLACE)
+  })
+})
+
+test.describe('the clock (#191)', () => {
+  test('a home left open over the cutoff stops saying to place the plan', async ({ page }) => {
+    await page.clock.install({ time: CUTOFF - 90_000 })
+    await open(page, funded(), '#/home')
+    const card = page.getByTestId('home-status')
+    await expect(card).toContainText('토스 앱에서 직접 냅니다')
+    await page.clock.fastForward(91_000)
+    await expect(card).toContainText('지금 내지 마세요')
+    await expect(card).not.toContainText(PLACE)
+  })
+
+  for (const width of [1024, 390]) {
+    test(`at ${width}, a device that wakes past the cutoff judges it at once`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.clock.install({ time: CUTOFF - 90_000 })
+      await open(page, funded(), '#/home')
+      const card = page.getByTestId('home-status')
+      await expect(card).toContainText('토스 앱에서 직접 냅니다')
+      // Asleep: the time moves and no timer runs. On the phone, what is read again on the return never answers.
+      await page.clock.pauseAt(CUTOFF - 60_500)
+      await page.clock.setSystemTime(CUTOFF + 1_000)
+      if (width === 390) await page.route('**/api/v1/**', () => {})
+      await comeBack(page)
+      await expect(card).toContainText(width === 390 ? '컷오프 지남' : '지금 내지 마세요')
+      await expect(card).not.toContainText(PLACE)
+    })
+  }
+})
+
+test.describe('a read that never answers can be tried again (#191)', () => {
+  for (const [name, width, hash] of [
+    ['the wide plan', 1024, '#/rebalance'],
+    ['the wide home', 1024, '#/home'],
+    ['the phone home', 390, '#/home'],
+  ] as const) {
+    for (const when of ['first', 'later'] as const) {
+      test(`${name}, on the ${when} read`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await page.clock.install({ time: CUTOFF - 3_600_000 })
+        const gw = funded()
+        await useGateway(page, gw)
+        let dead = when === 'first'
+        await page.route(`**${PLAN}`, (route) => (dead ? undefined : route.fallback()))
+        await page.goto(`/${hash}`)
+        const place = page.getByText(/토스 앱에서 (직접 )?냅니다/).filter({ visible: true }).first()
+        if (when === 'later') {
+          await expect(place).toBeVisible()
+          dead = true
+          await comeBack(page)
+        } else await expect(page.getByTestId(hash === '#/home' ? 'home' : 'rebalance')).toBeVisible()
+        await expect(place).toHaveCount(0)
+        await expect(page.getByTestId('slow-retry'), 'not on every quick read').toHaveCount(0)
+        await page.clock.fastForward(10_000)
+        const retry = page.getByTestId('slow-retry')
+        await expect(retry).toBeVisible()
+        dead = false
+        await retry.focus()
+        await page.keyboard.press('Enter')
+        await expect(place).toBeVisible()
+        await expect(retry).toHaveCount(0)
+        await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus is not lost').toBe(true)
+      })
+    }
+  }
+
+  test('the check of the session', async ({ page }) => {
+    await page.clock.install({ time: CUTOFF - 3_600_000 })
+    const gw = funded()
+    await useGateway(page, gw)
+    let dead = true
+    await page.route(`**${STATUS}`, (route) => (dead ? undefined : route.fallback()))
+    await page.goto('/#/rebalance')
+    await expect(page.getByText('로그인 상태를 확인하는 중입니다.')).toBeVisible()
+    await page.clock.fastForward(10_000)
+    dead = false
+    await page.getByTestId('slow-retry').click()
+    await expect(guide(page)).toBeVisible()
   })
 })

@@ -96,6 +96,31 @@ describe('the phone home', () => {
     expect(card(home({ plan: ready(matched) }))).toContain('토스 앱 주문과 수량이 다름')
   })
 
+  it('says to place only the rows that have no order yet (#191)', () => {
+    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+    const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('SELL', 'different', 2), leg('BUY', 'none', 3)] }) })
+    expect(card(some)).toContain('남은 주문 1건')
+    expect(card(some)).toContain('“아직 안 냄”인 줄만 토스 앱에서 직접 냅니다.')
+    // The rows it names are marked with the same words.
+    expect(card(some)).toContain('data-match="none">아직 안 냄')
+    expect(some).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
+    const none = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'different', 2)] }) })
+    expect(none).not.toContain('직접 냅니다')
+    expect(none).not.toContain('05:50까지')
+    expect(none).toContain('다시 내지 마세요')
+  })
+
+  it('leaves the sells-first way out once every sell has an order, and keeps the exchange (#191)', () => {
+    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+    const short = { ...plan, funded: false, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }
+    const some = home({ plan: ready({ ...short, legs: [leg('SELL', 'matched', 1), leg('SELL', 'none', 2), leg('BUY', 'none', 3)] }) })
+    expect(card(some)).toContain('매도만 먼저')
+    expect(card(some)).toContain('“아직 안 냄”인 매도 줄만')
+    const none = home({ plan: ready({ ...short, legs: [leg('SELL', 'matched', 1), leg('BUY', 'none', 2)] }) })
+    for (const gone of ['매도만 먼저', '“매도만” 계획', '직접 냅니다']) expect(none).not.toContain(gone)
+    expect(card(none)).toContain('환전하기')
+  })
+
   it('marks every buy when short, and names the sells-first way only when there is such a plan', () => {
     const short = { ...plan, funded: false, dollars: { haveUsd: '5.00', needUsd: '30.00', shortUsd: '25.00' } }
     const alone = card(home({ plan: ready(short) }))

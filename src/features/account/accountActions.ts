@@ -11,7 +11,10 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; message: string; 
 
 const failed = (message: string, refresh = false): { ok: false; message: string; refresh: boolean } => ({ ok: false, message, refresh })
 
-/** Skips the plan. A plan that is no longer open is not an error to retry: the screen reads again. */
+/** Whether the gateway may have done what it was asked: no answer came, or none that says it refused. */
+const answerLost = (error: unknown): boolean => !(error instanceof GatewayError) || error.status < 400 || error.status >= 500
+
+/** Skips the plan. The screen reads the plan again when it is no longer open, and when the answer was lost: it may be skipped. */
 export async function skipPlan(gateway: Gateway, planId: string): Promise<Outcome<void>> {
   try {
     await gateway.postSkip(planId)
@@ -20,7 +23,7 @@ export async function skipPlan(gateway: Gateway, planId: string): Promise<Outcom
     if (error instanceof GatewayError && (error.code === 'plan-not-open' || error.code === 'unknown-plan')) {
       return failed('이 계획은 더 이상 열려 있지 않습니다. 화면을 새로 읽습니다.', true)
     }
-    return failed(errorText(error))
+    return failed(errorText(error), answerLost(error))
   }
 }
 

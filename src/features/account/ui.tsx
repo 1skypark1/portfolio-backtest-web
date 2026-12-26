@@ -1,7 +1,8 @@
 // Small pieces the account screens share.
 
-import type { ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { errorText } from '../../api/gatewaySession'
+import { focusIfLost } from '../../components/focus'
 import { HelpTip, type HelpTipProps } from '../../components/HelpTip'
 import type { Resource } from './useResource'
 
@@ -64,9 +65,51 @@ export function StatusUnread({ onRetry }: { onRetry(): void }) {
   )
 }
 
+/** How long a read may take before the words that say it is running have a way to ask again beside them. */
+const SLOW_READ_MS = 8_000
+
+/**
+ * Beside the words that say something is being read, for as long as it is: a read has no time limit and may never answer.
+ * It is not drawn at first, so a quick read moves nothing.
+ */
+export function SlowRetry({ onRetry }: { onRetry(): void }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_READ_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+  if (!slow) return null
+  return (
+    // Its own ink: on the phone's halted card the text around it is inverted, and the button's ground is not.
+    <button type="button" className="btn acct-btn" style={{ color: 'var(--ink)' }} onClick={onRetry} data-testid="slow-retry">
+      다시 시도
+    </button>
+  )
+}
+
+/**
+ * For a part of a screen that a read draws anew: a control in it that had the focus and is gone hands it to the first
+ * element of `selector` that is there. The part gets the handlers.
+ */
+export function useFocusKept(selector: string): { onFocus(event: FocusEvent): void; onBlur(): void } {
+  const focused = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return
+    focused.current = null
+    focusIfLost(selector)
+  })
+  return { onFocus: (event) => (focused.current = event.target), onBlur: () => (focused.current = null) }
+}
+
 /** Shows the loading line, the error with a retry, or the data. */
 export function Loaded<T>({ resource, reload, children, what }: { resource: Resource<T>; reload(): void; children(data: T): ReactNode; what: string }) {
-  if (resource.status === 'loading') return <p className="acct-muted" role="status">{what}을(를) 읽는 중입니다.</p>
+  if (resource.status === 'loading')
+    return (
+      <>
+        <p className="acct-muted" role="status">{what}을(를) 읽는 중입니다.</p>
+        <SlowRetry onRetry={reload} />
+      </>
+    )
   if (resource.status === 'error') return <ErrorBox error={resource.error} onRetry={reload} />
   return <>{children(resource.data)}</>
 }
