@@ -440,3 +440,12 @@ test('deletes a portfolio from the picker and keeps the focus in it', async ({ p
   await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(0)
   await expect(sheet.getByTestId('phone-pick-preset').first().getByRole('button')).toBeFocused()
 })
+
+test('keeps the evidence inside the sheet at the doubled text size', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page)
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await page.getByTestId('phone-actual-share').click()
+  await expect(page.getByTestId('phone-evidence')).toBeVisible()
+  expect(await overflowOffenders(page)).toEqual([])
+})

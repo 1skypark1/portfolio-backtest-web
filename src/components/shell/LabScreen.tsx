@@ -1,6 +1,6 @@
 // The lab, in the shape of mock A (docs/design/README.md): a dark display that never scrolls away (numbers, one trust
 // line, the growth and drawdown charts) and keys under or beside it that swap the panel that edits the run.
-//   tablet: display on top, keys, one scrolling panel; "결과" folds the charts away to give the numbers room.
+//   phone and tablet: display on top, keys, one scrolling panel; "결과" folds the charts away to give the numbers room.
 //   from 1024: the panels in a left column, the display and the results on the right.
 
 import { useEffect, useRef, useState } from 'react'
@@ -23,6 +23,7 @@ import { Segmented } from '../controls'
 import { DisplayReadouts } from './DisplayReadouts'
 import { NewDataNotice, StaleDataWarning, type DataUpdate } from './DataUpdateNotice'
 import { DataFreshness } from './DataFreshness'
+import { GearIcon } from './icons'
 import { EDITOR_TAB_LABEL } from '../resultLine'
 import { BREAKPOINTS } from './useAppWidth'
 
@@ -49,9 +50,10 @@ interface Props {
   data: LoadedData
   update: DataUpdate | null
   appWidth: number
+  onOpenSettings(): void
 }
 
-export function LabScreen({ data, update, appWidth }: Props) {
+export function LabScreen({ data, update, appWidth, onOpenSettings }: Props) {
   const { state, dispatch } = useStore()
   const { view } = useRun()
   const [panel, setPanel] = useState<PanelId>('comp')
@@ -99,6 +101,9 @@ export function LabScreen({ data, update, appWidth }: Props) {
         {update ? <NewDataNotice {...update} /> : null}
         <div className="display__bar">
           <DataFreshness data={data} />
+          <button type="button" className="display__gear" onClick={onOpenSettings} aria-label="설정 열기" data-testid="open-settings-phone">
+            <GearIcon />
+          </button>
         </div>
         <div className="display__fixed" data-stale={view.isStale}>
           <DisplayReadouts />

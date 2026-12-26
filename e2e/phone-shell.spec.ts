@@ -217,3 +217,11 @@ for (const width of [320, 390, 402]) {
     expect(low).toEqual([])
   })
 }
+
+test('keeps the settings button of the lab and forecast displays from 768', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 })
+  for (const at of ['lab', 'forecast']) {
+    await page.goto(`/#/${at}`)
+    await expect(page.locator('[data-testid="open-settings-phone"]:visible')).toHaveCount(1)
+  }
+})

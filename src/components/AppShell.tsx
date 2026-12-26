@@ -66,11 +66,11 @@ export function AppShell() {
         <main className="view">
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
-            <PhoneLabPast phone={phone} load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} />
+            <PhoneLabPast phone={phone} load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
           {forecastOpened ? (
             <div className="view__pane" hidden={tab !== 'forecast'}>
-              <PhoneLabFuture phone={phone} load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} visible={tab === 'forecast'} onLogin={() => select('home')} />
+              <PhoneLabFuture phone={phone} load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
             </div>
           ) : null}
           {marketOpen ? <PhoneMarket phone={phone} state={marketLoad} /> : null}

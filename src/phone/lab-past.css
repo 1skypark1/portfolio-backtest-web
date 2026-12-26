@@ -276,3 +276,7 @@
   gap: var(--space-3);
   min-width: 0;
 }
+
+.plab__picker .plist__value {
+  white-space: nowrap;
+}

@@ -687,3 +687,13 @@
     forced-color-adjust: none;
   }
 }
+
+/* On a phone at a large text size the last year would run past the track: it is written on the near side of its line. */
+@container app (max-width: 767px) {
+  .timeline__tick:last-child:not(:first-child) {
+    translate: -100% 0;
+    padding: 0 3px 0 0;
+    border-left: 0;
+    border-right: 1px solid var(--axis-line);
+  }
+}
