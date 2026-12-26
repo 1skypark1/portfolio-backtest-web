@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react'
 import { dateLabels, type ValueScale } from './axisTicks'
 import { utcToDate } from './chartBase'
 import { shownTimes, zoneAt, type DataZone, type ZoomRange } from './dataZones'
+import { textPx } from './textSize'
 
 type Point = [number, number | null]
 
@@ -33,10 +34,9 @@ export function splitByRecord(points: readonly [number, number][], dates: readon
   return { real: line(true), replaced: line(false) }
 }
 
-/** The phone's axis letters are its 13px size, and grow with the reader's text as the rest of the page does. */
+/** The phone's axis letters are its 13px size. */
 export function phoneFontSize(): number {
-  const root = typeof document === 'undefined' ? NaN : parseFloat(getComputedStyle(document.documentElement).fontSize)
-  return 0.8125 * (root > 0 ? root : 16)
+  return textPx('cap')
 }
 
 /** The width of the longest word; a guess from the letters where there is no canvas to measure with. */

@@ -11,6 +11,7 @@ import { baseOption, hasZoomSlider, tooltipRows, valueAxisStyle, zoomControls, Z
 import { ChartFrame } from './ChartFrame'
 import type { ChartProps } from './types'
 import { ReplacedNote, useReplacedSummary } from './zoneControls'
+import { textPx } from './textSize'
 
 /** Marks a year whose return leans on anything but real product history. Survives into the PNG, unlike the note. */
 const REPLACED_MARK = '†'
@@ -58,7 +59,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
         boundaryGap: true,
         axisLine: { show: true, onZero: false, lineStyle: { color: theme.axisLine, width: 1 } },
         axisTick: { show: false },
-        axisLabel: { color: theme.axisText, fontSize: 11, hideOverlap: true, formatter: (v: string) => `${v}${partialSet.has(v) ? '*' : ''}${replaced?.years.has(v) ? REPLACED_MARK : ''}` },
+        axisLabel: { color: theme.axisText, fontSize: textPx('cap'), hideOverlap: true, formatter: (v: string) => `${v}${partialSet.has(v) ? '*' : ''}${replaced?.years.has(v) ? REPLACED_MARK : ''}` },
       },
       yAxis: { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v: number) => pct(v, 0) } },
       series: visibleResults.map((r, index) => {

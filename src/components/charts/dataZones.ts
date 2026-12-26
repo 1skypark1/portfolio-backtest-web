@@ -10,6 +10,7 @@ import { downsampleIndices } from '../../lib/downsample'
 import { DATA_LEVELS, type DataLevel, type Segment } from '../../engine/types'
 import type { ChartTheme } from '../../lib/theme'
 import { dateToUtc, utcToDate } from './chartBase'
+import { textPx } from './textSize'
 
 /* ------------------------------------------------------------------ zones */
 
@@ -272,7 +273,7 @@ export function zoneMarks(
           position: options.labelPosition,
           formatter: ZONE_LABEL[zone.level],
           color: theme.textMuted,
-          fontSize: 11,
+          fontSize: textPx('cap'),
           fontFamily: theme.font,
         },
       },
@@ -319,7 +320,7 @@ export function seriesLegend(names: readonly string[], theme: ChartTheme) {
     itemWidth: 14,
     itemHeight: 3,
     itemGap: 14,
-    textStyle: { color: theme.textSecondary, fontSize: 12, fontFamily: theme.font },
+    textStyle: { color: theme.textSecondary, fontSize: textPx('cap'), fontFamily: theme.font },
     inactiveColor: theme.axisLine,
     pageIconColor: theme.textSecondary,
     pageIconInactiveColor: theme.axisLine,

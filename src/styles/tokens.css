@@ -16,12 +16,34 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Pretendard Variable", Pretendard,
     "Noto Sans KR", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
 
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-md: 0.875rem;
-  --text-lg: 1.0625rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
+  /* The seven sizes of the app (docs/design/phone.md), in rem so that a reader's larger text scales them. Every font size
+     in CSS and in the charts is one of them (src/phone/fontSizes.test.ts, src/components/charts/textSize.ts); the size
+     names below point at them. Only the tab names are 11. */
+  --t-hero: 2.5rem;
+  --t-title: 1.75rem;
+  --t-head: 1.25rem;
+  --t-body: 1.0625rem;
+  --t-sub: 0.9375rem;
+  --t-cap: 0.8125rem;
+  --t-tab: 0.6875rem;
+
+  --text-xs: var(--t-cap);
+  --text-sm: var(--t-sub);
+  --text-md: var(--t-body);
+  --text-lg: var(--t-head);
+  --text-xl: var(--t-head);
+  --text-2xl: var(--t-title);
+  --text-hero: var(--t-hero);
+
+  /* The app's accent (the chosen tab, links, the main button, the reader's own line) and the red of halting, deleting and
+     failing. */
+  --accent: #4b4ded;
+  --accent-fill: #4b4ded;
+  --accent-wash: rgba(75, 77, 237, 0.1);
+  --danger: #c90014;
+  --danger-fill: #d70015;
+  --danger-wash: #ffeceb;
+  --phone-warning: #a63c00;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -92,10 +114,10 @@
 
   --status-good: #0b7a0b;
   --status-warning: #8f6200;
-  --status-critical: #c02f2f;
+  --status-critical: var(--danger);
   --status-good-wash: rgba(12, 163, 12, 0.1);
   --status-warning-wash: rgba(250, 178, 25, 0.16);
-  --status-critical-wash: rgba(208, 59, 59, 0.1);
+  --status-critical-wash: var(--danger-wash);
 
   --grid-line: #e2e5e8;
   --axis-line: #c3c9ce;
@@ -106,6 +128,14 @@
   :root:where(:not([data-theme="light"])),
   [data-surface="dark"] {
     color-scheme: dark;
+
+    --accent: #9d9bff;
+    --accent-fill: #5b59f0;
+    --accent-wash: rgba(133, 131, 255, 0.18);
+    --danger: #ff7a73;
+    --danger-fill: #d70015;
+    --danger-wash: #3a1416;
+    --phone-warning: #ffb340;
 
     --plate: #13171a;
     --panel: #1b2024;
@@ -154,10 +184,10 @@
 
     --status-good: #34c134;
     --status-warning: #f0b43a;
-    --status-critical: #ef7070;
+    --status-critical: var(--danger);
     --status-good-wash: rgba(12, 163, 12, 0.16);
     --status-warning-wash: rgba(250, 178, 25, 0.13);
-    --status-critical-wash: rgba(208, 59, 59, 0.18);
+    --status-critical-wash: var(--danger-wash);
 
     --grid-line: #2a3035;
     --axis-line: #3d454b;
@@ -168,6 +198,14 @@
 :root[data-theme="dark"],
 [data-surface="dark"] {
   color-scheme: dark;
+
+  --accent: #9d9bff;
+  --accent-fill: #5b59f0;
+  --accent-wash: rgba(133, 131, 255, 0.18);
+  --danger: #ff7a73;
+  --danger-fill: #d70015;
+  --danger-wash: #3a1416;
+  --phone-warning: #ffb340;
 
   --plate: #13171a;
   --panel: #1b2024;
@@ -216,10 +254,10 @@
 
   --status-good: #34c134;
   --status-warning: #f0b43a;
-  --status-critical: #ef7070;
+  --status-critical: var(--danger);
   --status-good-wash: rgba(12, 163, 12, 0.16);
   --status-warning-wash: rgba(250, 178, 25, 0.13);
-  --status-critical-wash: rgba(208, 59, 59, 0.18);
+  --status-critical-wash: var(--danger-wash);
 
   --grid-line: #2a3035;
   --axis-line: #3d454b;

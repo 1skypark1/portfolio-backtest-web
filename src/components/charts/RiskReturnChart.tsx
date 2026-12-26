@@ -11,6 +11,7 @@ import { ChartFrame } from './ChartFrame'
 import { niceExtent, percentDigits, riskReturnPoints } from './riskReturnData'
 import type { ChartProps } from './types'
 import { ReplacedNote, useReplacedSummary } from './zoneControls'
+import { textPx } from './textSize'
 
 /** Above this many dots, names beside them would collide, so identity moves to the legend, tooltip and footer. */
 const MAX_LABELLED = 8
@@ -32,7 +33,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
     const yDigits = percentDigits(y.step)
     const labelled = points.length <= MAX_LABELLED
     const axis = valueAxisStyle(theme)
-    const nameStyle = { color: theme.textSecondary, fontSize: 12 }
+    const nameStyle = { color: theme.textSecondary, fontSize: textPx('cap') }
     return {
       ...baseOption(theme),
       grid: { left: 8, right: 20, top: 20, bottom: 30, containLabel: true },
@@ -47,7 +48,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
             `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px"><span style="color:${theme.textSecondary}">${escapeHtml(label)}</span>` +
             `<span style="font-weight:600;color:${theme.text};font-variant-numeric:tabular-nums">${escapeHtml(value)}</span></div>`
           return (
-            `<div style="font-size:12px;line-height:1.4;min-width:150px">` +
+            `<div style="font-size:${textPx('cap')}px;line-height:1.4;min-width:150px">` +
             `<div style="display:flex;align-items:center;gap:8px;color:${theme.text};font-weight:600"><span style="width:12px;height:2px;border-radius:1px;flex:none;background:${escapeHtml(colorOf(p.id))}"></span>` +
             `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px">${escapeHtml(p.name)}</span></div>` +
             line('CAGR', pct(p.cagr)) +
@@ -101,7 +102,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
             distance: 8,
             formatter: p.name,
             color: theme.textSecondary,
-            fontSize: 11,
+            fontSize: textPx('cap'),
             fontFamily: theme.font,
             width: 120,
             overflow: 'truncate',

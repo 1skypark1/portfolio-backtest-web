@@ -129,7 +129,7 @@
   gap: 2px;
   background: none;
   border: 0;
-  font-size: var(--text-xs);
+  font-size: var(--t-tab);
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -139,7 +139,7 @@
 }
 
 .tab[aria-current="page"] {
-  color: var(--ink);
+  color: var(--accent);
   font-weight: 650;
 }
 
@@ -160,7 +160,8 @@
 @container app (min-width: 768px) {
   .shell {
     --lead: 0px;
-    grid-template: "nav view" minmax(0, 1fr) / 76px minmax(0, 1fr);
+    /* 76, and as wide as the longest tab name when the reader's text is larger. */
+    grid-template: "nav view" minmax(0, 1fr) / minmax(76px, max-content) minmax(0, 1fr);
   }
 
   .nav {
@@ -204,7 +205,7 @@
     display: block;
     margin: 0;
     padding: 4px 12px 20px;
-    font-size: 15px;
+    font-size: var(--t-sub);
     font-weight: 700;
     letter-spacing: -0.01em;
   }
@@ -216,12 +217,12 @@
     min-height: 48px;
     padding: 0 12px;
     border-radius: 7px;
-    font-size: 15px;
+    font-size: var(--t-body);
   }
 
   .tab[aria-current="page"] {
-    background: var(--ink);
-    color: var(--inverse-ink);
+    background: var(--accent-wash);
+    color: var(--accent);
   }
 }
 
@@ -235,8 +236,8 @@
 
 .locked__title {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-xl);
-  font-weight: 650;
+  font-size: var(--t-title);
+  font-weight: 700;
 }
 
 .locked__text {
@@ -325,9 +326,9 @@
 }
 
 .key[aria-selected="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--inverse-ink);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: #fff;
   font-weight: 650;
 }
 
@@ -551,14 +552,14 @@
 
 .read__label {
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   color: var(--ink-2);
 }
 
 .read__value {
   margin: 0;
-  font-size: 22px;
-  line-height: 28px;
+  font-size: var(--t-head);
+  line-height: 1rem;
   font-weight: 550;
   letter-spacing: -0.015em;
   white-space: nowrap;
@@ -568,7 +569,7 @@
 .read__detail {
   margin: 0;
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -586,7 +587,7 @@
   padding: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--lead));
   border-top: 1px solid var(--rule);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   color: var(--ink-2);
 }
 
@@ -713,6 +714,12 @@
     gap: 0 var(--space-4);
   }
 
+  /* One row while the six fit; with larger text they take a second row and do not run into each other. */
+  .read__cells:not(.forecast-read__cells) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
   .read__cell--extra,
   .read__detail {
     display: block;
@@ -746,21 +753,19 @@
   .display-charts {
     --plot-h: clamp(220px, 30svh, 300px);
   }
+}
 
+/* Six figures of 28 side by side need this much display; narrower, they would run into each other. */
+@container display (min-width: 800px) {
   .read__value {
-    font-size: 26px;
-    line-height: 32px;
+    font-size: var(--t-title);
+    line-height: 1.2;
   }
 }
 
 @container app (min-width: 1440px) {
   .display-charts {
     --plot-h: 330px;
-  }
-
-  .read__value {
-    font-size: 30px;
-    line-height: 36px;
   }
 }
 
@@ -785,22 +790,36 @@
 
 /* ------------------------------------------------------------------ touch targets and finish */
 
-/* 44px for anything pressed on a phone-width app or a touch screen; a mouse on a wide screen keeps the compact size. */
+/* 44px for anything pressed, at every width, so that the controls of one row stand level. On :root, so the settings
+   dialog and the missing-data screen, which sit outside .shell, get it too. */
 :root {
-  --touch: 32px;
-}
-
-/* On :root, so the settings dialog and the missing-data screen, which sit outside .shell, get it too. */
-@media (max-width: 767px), (pointer: coarse) {
-  :root {
-    --touch: 44px;
-  }
+  --touch: 44px;
 }
 
 .btn,
 .select,
 .field__box {
   min-height: var(--touch);
+}
+
+/* WebKit draws its own select at its own height, whatever min-height says. From 768 the app draws it, so that it stands
+   as high as the inputs and buttons beside it; the arrow is two triangles in the text colour. */
+.app:not([data-phone='true']) select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: var(--touch);
+  padding-right: 28px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--control);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
 }
 
 .btn--quiet {
@@ -864,9 +883,14 @@
   border-color: var(--rule-strong);
 }
 
+/* Deleting, from 768: a control the phone shares keeps the phone's look there. */
+.app:not([data-phone='true']) .btn.btn--destroy {
+  color: var(--danger);
+}
+
 .card__actions .btn--danger {
   margin-left: auto;
-  color: var(--ink-2);
+  color: var(--danger);
   border-style: dashed;
 }
 
@@ -957,4 +981,15 @@ b {
 
 :where(.app[data-phone='true']) .data-update {
   min-height: 44px;
+}
+
+/* The lab's rows stand as high as every other control from 768; the phone has its own heights. */
+.app:not([data-phone='true']) .asset-row__weight .field__box,
+.app:not([data-phone='true']) .asset-search__input {
+  min-height: var(--touch);
+}
+
+/* A reason code on a phone keeps the size it had beside its line (0.92 of the body). */
+.app[data-phone='true'] code {
+  font-size: var(--t-sub);
 }

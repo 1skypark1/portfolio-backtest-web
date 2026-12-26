@@ -327,7 +327,7 @@ export function PortfolioEditor() {
             {customPresets.map((preset) => (
               <li key={preset.id}>
                 <span>{preset.name}</span>
-                <button type="button" className="btn btn--quiet" onClick={() => dispatch({ type: 'deletePreset', presetId: preset.id })}>
+                <button type="button" className="btn btn--quiet btn--destroy" onClick={() => dispatch({ type: 'deletePreset', presetId: preset.id })}>
                   삭제
                 </button>
               </li>

@@ -3,12 +3,13 @@
 
 import { useEffect, useState } from 'react'
 import { focusIfLost } from '../../components/focus'
+import { TrendChart } from '../../components/charts/TrendChart'
 import { HelpTip } from '../../components/HelpTip'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { cancelChange, changeMoved } from './accountActions'
 import { RESUME_ON_MAC } from './haltMessage'
 import { PushToggle } from './PushToggle'
-import { Curve, HaltCodes, RangeBar } from './parts'
+import { HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { placingOf, rowText, whichRows } from './placing'
@@ -103,6 +104,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       account={account.state}
       plan={plan.state}
       unsure={session.reading || plan.reading || session.unread !== null}
+      unread={session.unread !== null}
       reading={session.reading || plan.reading}
       onRetry={() => {
         void session.refresh()
@@ -155,6 +157,8 @@ export interface HomeViewProps {
   /** One of the two is being read; `onRetry` asks again for everything. */
   reading?: boolean
   onRetry?(): void
+  /** `status` is from an earlier read: what it says of a waiting change may no longer hold (#189). */
+  unread?: boolean
   now: Date
   target: Resource<TargetState>
   reload: { account(): void; plan(): void; target(): void }
@@ -172,7 +176,7 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, account, plan, unsure = false, reading = false, unread = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   const current = plan.status === 'ready' && !unsure ? plan.data : undefined
   const state = homeState(status, current)
   const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
@@ -203,7 +207,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
       </div>
 
       {status.halted ? (
-        <div className="acct-notice" data-testid="halted-note">
+        <div className="acct-notice acct-notice--stop" data-testid="halted-note">
           <p>
             정지한 쪽: {haltedByText(status.haltedBy)} · {kst(status.haltedAt)} (한국 시간)
           </p>
@@ -235,7 +239,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
               </Card>
 
               <Card title="평가액 추이">
-                <Curve curve={account.data.curve} />
+                <ValueTrend curve={account.data.curve} />
               </Card>
             </>
           ) : (
@@ -312,6 +316,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
                   <p>
                     목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
                   </p>
+                  {unread ? <p className="acct-stale">마지막으로 읽은 값입니다. 지금도 대기 중인지는 알 수 없습니다.</p> : null}
                   {pendingView ? <TargetSummary view={pendingView} /> : null}
                   {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
                   {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
@@ -351,7 +356,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
                     <div className="acct-actions">
                       <button
                         type="button"
-                        className="btn btn--strong acct-btn"
+                        className="btn btn--strong btn--danger acct-btn"
                         disabled={ui.busy}
                         onClick={() => void on.halt()}
                         data-testid="halt-confirm"
@@ -364,7 +369,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
                     </div>
                   </div>
                 ) : (
-                  <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setConfirmHalt(true)} data-testid="halt-button">
+                  <button type="button" className="btn btn--danger acct-btn acct-btn--block" onClick={() => on.setConfirmHalt(true)} data-testid="halt-button">
                     주문 정지…
                   </button>
                 )
@@ -390,6 +395,22 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
         onProposed={on.proposed}
       />
     </div>
+  )
+}
+
+/** The account value over time, with its values and days beside the line. Deposits and withdrawals are in it. */
+function ValueTrend({ curve }: { curve: Account['curve'] }) {
+  if (curve.length === 0) return <p className="acct-muted">곡선 데이터가 아직 없습니다.</p>
+  return (
+    <TrendChart
+      testId="curve"
+      label="평가액 추이에서 날짜 고르기"
+      unit="USD"
+      dates={curve.map((p) => p.date)}
+      values={curve.map((p) => Number(p.totalUsd))}
+      value={(i) => usd(curve[i]!.totalUsd)}
+      note="입출금 포함"
+    />
   )
 }
 

@@ -535,7 +535,7 @@ function ItemHead({ name, onName, onRemove, testId }: { name: string; onName(nam
   return (
     <div className="forecast-item__head">
       <input className="card__name-input forecast-item__name" aria-label="항목 이름" value={name} autoComplete="off" data-testid={`${testId}-name`} onChange={(e) => onName(e.currentTarget.value)} />
-      <button type="button" className="btn btn--quiet" aria-label={`${name || '항목'} 삭제`} data-testid={`${testId}-remove`} onClick={onRemove}>
+      <button type="button" className="btn btn--quiet btn--destroy" aria-label={`${name || '항목'} 삭제`} data-testid={`${testId}-remove`} onClick={onRemove}>
         삭제
       </button>
     </div>

@@ -86,7 +86,7 @@ export function RebalanceScreen() {
  */
 export function HaltedNote({ planShown }: { planShown: boolean }) {
   return (
-    <div className="acct-notice" data-testid="rebalance-halted">
+    <div className="acct-notice acct-notice--stop" data-testid="rebalance-halted">
       정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}{RESUME_ON_MAC}
     </div>
   )

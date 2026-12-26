@@ -4,40 +4,6 @@
  * the body behind the frame and the charts read the same values. Text is in rem, so a reader's larger text scales it.
  */
 
-/* A chart reads its colours on its first paint, before the app has said it is a phone, so the accent, the danger colours
-   and the phone's warning are defined at every width; from 768 nothing else uses them. */
-:root {
-  --accent: #4b4ded;
-  --accent-fill: #4b4ded;
-  --accent-wash: rgba(75, 77, 237, 0.1);
-  --danger: #c90014;
-  --danger-fill: #d70015;
-  --danger-wash: #ffeceb;
-  --phone-warning: #a63c00;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme='light'])) {
-    --accent: #9d9bff;
-    --accent-fill: #5b59f0;
-    --accent-wash: rgba(133, 131, 255, 0.18);
-    --danger: #ff7a73;
-    --danger-fill: #d70015;
-    --danger-wash: #3a1416;
-    --phone-warning: #ffb340;
-  }
-}
-
-:root[data-theme='dark'] {
-  --accent: #9d9bff;
-  --accent-fill: #5b59f0;
-  --accent-wash: rgba(133, 131, 255, 0.18);
-  --danger: #ff7a73;
-  --danger-fill: #d70015;
-  --danger-wash: #3a1416;
-  --phone-warning: #ffb340;
-}
-
 :root:has(.app[data-phone='true']) {
   --plate: #f2f2f7;
   --panel: #ffffff;
@@ -77,24 +43,6 @@
   --axis-line: #c7c7cc;
   --axis-text: #636368;
   --plate-edge: none;
-
-  /* The seven sizes of the phone (docs/design/phone.md). Every font size on a phone is one of them
-     (src/phone/fontSizes.test.ts); the app's own size names are pointed at them. */
-  --t-hero: 2.5rem;
-  --t-title: 1.75rem;
-  --t-head: 1.25rem;
-  --t-body: 1.0625rem;
-  --t-sub: 0.9375rem;
-  --t-cap: 0.8125rem;
-  --t-tab: 0.6875rem;
-
-  --text-xs: var(--t-cap);
-  --text-sm: var(--t-sub);
-  --text-md: var(--t-body);
-  --text-lg: var(--t-head);
-  --text-xl: var(--t-head);
-  --text-2xl: var(--t-title);
-  --text-hero: var(--t-hero);
 
   --r-card: 20px;
   --r-ctl: 12px;

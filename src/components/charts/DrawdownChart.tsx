@@ -13,6 +13,7 @@ import { FULL_RANGE, zoneScope } from './chartZoneText'
 import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
 import { NARROW_QUERY, PeriodShortcuts, hasPeriodButtons, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
+import { largeText, textPx } from './textSize'
 
 interface TooltipPoint {
   seriesName: string
@@ -45,7 +46,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     const view = rangeToIndices(first.dates, zoom.settled)
     const indices = chartIndices(n, visibleResults.map((r) => r.drawdown), view, [...troughs.filter((i) => i >= 0), ...(phone ? spanEdges(zones) : [])])
     const times = indices.map((i) => dateToUtc(first.dates[i]!))
-    const marks = zoneMarks(zones, n, theme, { labels: !narrow, labelPosition: 'insideBottom' })
+    const marks = zoneMarks(zones, n, theme, { labels: !narrow && !(compact && largeText()), labelPosition: 'insideBottom' })
     const range = zoom.read()
     let column: ReturnType<typeof phoneValueAxis> | null = null
     if (phone) {
@@ -80,7 +81,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid)) : {
         type: 'time',
         ...timeAxisStyle(theme),
-        axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
       },
       yAxis: column ? column.yAxis : {
         type: 'value',
@@ -143,18 +144,19 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
               z: 6,
               itemStyle: { color, borderColor: theme.surface, borderWidth: 2 },
               tooltip: { show: false },
-              label: isActive
+              label: isActive && !(compact && largeText())
                 ? {
                     show: true,
                     position: at / n > 0.6 ? ('left' as const) : ('right' as const),
                     distance: 10,
                     color: theme.text,
-                    fontSize: 11,
+                    fontSize: textPx('cap'),
                     fontFamily: theme.font,
                     backgroundColor: theme.surface,
                     padding: [2, 5],
                     borderRadius: 3,
-                    formatter: `최대 낙폭 ${pct(r.metrics.mdd, 1)} · ${r.metrics.mddTroughDate}`,
+                    // In the display the day is read above the chart, and the longer words run out of a narrow plot.
+                    formatter: compact ? `최대 낙폭 ${pct(r.metrics.mdd, 1)}` : `최대 낙폭 ${pct(r.metrics.mdd, 1)} · ${r.metrics.mddTroughDate}`,
                   }
                 : { show: false },
               data: [[dateToUtc(r.dates[at]!), r.drawdown[at]!]],

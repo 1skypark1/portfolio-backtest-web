@@ -106,7 +106,7 @@
 .rk__row,
 .rk__axis {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) 58px 34px;
+  grid-template-columns: 124px minmax(0, 1fr) 76px 34px;
   align-items: center;
   column-gap: 6px;
 }
@@ -126,14 +126,14 @@
   align-items: baseline;
   column-gap: 4px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--t-cap);
   font-weight: 600;
   line-height: 1.2;
 }
 
 .rk__date {
   color: var(--ink-3);
-  font-size: 10.5px;
+  font-size: var(--t-cap);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -153,11 +153,11 @@
   content: '!';
   display: inline-grid;
   place-items: center;
-  width: 13px;
-  height: 13px;
+  width: 1.25em;
+  height: 1.25em;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  font-size: 9px;
+  font-size: var(--t-cap);
   font-weight: 800;
   line-height: 1;
 }
@@ -205,7 +205,7 @@
 }
 
 .rk__val {
-  font-size: 12.5px;
+  font-size: var(--t-sub);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -242,7 +242,7 @@
 .rk__axis {
   margin-top: 2px;
   color: var(--ink-3);
-  font-size: 10.5px;
+  font-size: var(--t-cap);
   font-variant-numeric: tabular-nums;
 }
 
@@ -273,7 +273,7 @@
 
   .rk__row,
   .rk__axis {
-    grid-template-columns: 128px minmax(0, 1fr) 70px 64px;
+    grid-template-columns: 148px minmax(0, 1fr) 80px 64px;
     column-gap: 10px;
   }
 

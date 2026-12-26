@@ -85,6 +85,12 @@ function Quote({ quote, selected, onOpen }: { quote: StockQuote; selected: boole
         {id}
         <span className="quote__spark">
           <Sparkline values={row.spark} />
+          {/* The line has no axis: its ends are written as the file has them, when it has a year of them. */}
+          {row.low52 === null || row.high52 === null ? null : (
+            <span className="quote__range" data-testid={`market-quote-range-${quote.id}`}>
+              <span>1년 최저 ${plain(row.low52, 2)}</span> <span>최고 ${plain(row.high52, 2)}</span>
+            </span>
+          )}
         </span>
         <span className="quote__price">{`$${plain(row.last, 2)}`}</span>
         <span className={`quote__chg ${lookClass(look)}`} data-look={look} data-testid={`market-quote-change-${quote.id}`}>

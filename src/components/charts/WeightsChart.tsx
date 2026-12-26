@@ -15,6 +15,7 @@ import { ChartFrame, type ChartTable } from './ChartFrame'
 import { ChartNote, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } from './HeatmapParts'
 import { CASH_ID, eventKeepIndices, MANY_MARKERS, nearestEventIndex, eventsTouchCash, latestEvents, markerStyle, TICK_PCT, triggerLabel, weightColumns, yearEndIndices } from './weightsModel'
 import type { ChartProps } from './types'
+import { textPx } from './textSize'
 
 /** About a point every two weeks over 25 years: daily price noise would draw a ragged edge on every band (V17). */
 const MAX_POINTS = 480
@@ -170,7 +171,7 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
             event.tax !== 0 ? `${event.tax < 0 ? '세금 환급' : '세금'} ${costText(money, event.tax)}` : null,
           ].filter((x): x is string => x !== null)
           const detail = parts.map((t) => `<div>${escapeHtml(t)}</div>`).join('')
-          return `${html}<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${theme.gridLine};font-size:12px;line-height:1.4;color:${theme.textSecondary};font-variant-numeric:tabular-nums">${detail}</div>`
+          return `${html}<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${theme.gridLine};font-size:${textPx('cap')}px;line-height:1.4;color:${theme.textSecondary};font-variant-numeric:tabular-nums">${detail}</div>`
         },
       },
       xAxis: { type: 'time', ...timeAxisStyle(theme), axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } }, },

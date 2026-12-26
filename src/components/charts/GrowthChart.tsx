@@ -14,6 +14,7 @@ import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndic
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import type { ChartProps } from './types'
 import { COARSE_POINTER_QUERY, hasPeriodButtons, NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
+import { largeText, textPx } from './textSize'
 
 /** End-of-line value labels are drawn only for a few lines, on a wide screen, where they cannot collide. */
 const END_LABEL_MAX_SERIES = 4
@@ -66,8 +67,9 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     const view = rangeToIndices(first.dates, zoom.settled)
     const indices = chartIndices(first.dates.length, visibleResults.map((r) => r.value), view, phone ? spanEdges(zones) : [])
     const times = indices.map((i) => dateToUtc(first.dates[i]!))
-    const endLabels = !narrow && visibleResults.length <= END_LABEL_MAX_SERIES
-    const marks = zoneMarks(zones, first.dates.length, theme, { labels: !narrow, labelPosition: 'insideTop' })
+    // Not in the display: there the final value is read above the chart, and the label would take a third of a narrow plot (#189).
+    const endLabels = !narrow && !compact && visibleResults.length <= END_LABEL_MAX_SERIES
+    const marks = zoneMarks(zones, first.dates.length, theme, { labels: !narrow && !(compact && largeText()), labelPosition: 'insideTop' })
     const range = zoom.read()
     // The axis does not refit a log scale to the zoom, and a fixed fit leaves a zoomed line flat.
     const log = scale === 'log' ? logAxisBounds(visibleResults.map((r) => r.value.subarray(view.from, view.to + 1)), money.factor) : null
@@ -105,7 +107,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid)) : {
         type: 'time',
         ...timeAxisStyle(theme),
-        axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
       },
       yAxis: column ? column.yAxis : {
         type: log ? 'log' : 'value',
@@ -151,10 +153,10 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
               ? {
                   show: true,
                   distance: 6,
-                  fontSize: 11,
+                  fontSize: textPx('cap'),
                   color: theme.textSecondary,
                   fontFamily: theme.font,
-                  rich: { dot: { color, fontSize: 11 } },
+                  rich: { dot: { color, fontSize: textPx('cap') } },
                   formatter: (p: { value: unknown }) => `{dot|●} ${compactAmount((p.value as [number, number])[1], money.currency)}`,
                 }
               : { show: false },

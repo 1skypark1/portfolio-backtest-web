@@ -95,7 +95,7 @@ function StayCard({ stay, index, errors, keyOf, onChange, onRemove, testId, remo
     <div className="forecast-item" role="group" aria-label={name} data-testid={testId}>
       <div className="forecast-item__head">
         <h3 className="forecast-item__title">{name}</h3>
-        <button type="button" className="btn btn--quiet" aria-label={`${name} 삭제`} data-testid={`${testId}-remove`} disabled={!removable} onClick={onRemove}>
+        <button type="button" className="btn btn--quiet btn--destroy" aria-label={`${name} 삭제`} data-testid={`${testId}-remove`} disabled={!removable} onClick={onRemove}>
           삭제
         </button>
       </div>

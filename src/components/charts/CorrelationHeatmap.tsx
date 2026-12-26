@@ -11,6 +11,7 @@ import { ChartNote, DivergingLegend, PortfolioPicker, periodNotes, useElementWid
 import { coefficientText, correlationView, divergingFill, readableText, unionAssetIds, type CorrelationCell } from './heatmapMath'
 import type { ChartProps } from './types'
 import type { ChartTheme } from '../../lib/theme'
+import { textPx } from './textSize'
 
 type Scope = 'portfolio' | 'union'
 
@@ -66,7 +67,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
   const n = view?.assetIds.length ?? 0
   const cellPx = Math.max(MIN_CELL_PX, Math.min(MAX_CELL_PX, (width - LABEL_PX - 12) / Math.max(1, n)))
   // How much of a coefficient fits in a cell: two decimals, one, or none (the table and tooltip still have it).
-  const digits = cellPx >= 34 ? 2 : cellPx >= 24 ? 1 : 0
+  const digits = cellPx >= 40 ? 2 : cellPx >= 30 ? 1 : 0
   const showText = digits > 0
   const rotated = cellPx < 36 && n > 4
   const top = rotated ? TOP_ROTATED_PX : TOP_PX
@@ -115,7 +116,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
             datum.cell.reason === 'apart'
               ? '두 자산이 한 포트폴리오에 함께 들어 있지 않아 계산하지 않았습니다.'
               : '월간 수익률이 일정하거나 관측이 2개월 미만이라 계산할 수 없습니다.'
-          return `<div style="font-size:12px;line-height:1.4;max-width:220px;white-space:normal"><div style="color:${theme.textMuted}">${escapeHtml(title)}</div><div style="margin-top:3px;color:${theme.text}">${escapeHtml(reason)}</div></div>`
+          return `<div style="font-size:${textPx('cap')}px;line-height:1.4;max-width:220px;white-space:normal"><div style="color:${theme.textMuted}">${escapeHtml(title)}</div><div style="margin-top:3px;color:${theme.text}">${escapeHtml(reason)}</div></div>`
         },
       },
       xAxis: {
@@ -125,7 +126,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
         axisLine: { show: false },
         axisTick: { show: false },
         splitLine: { show: false },
-        axisLabel: { color: theme.axisText, fontSize: 11, interval: 0, rotate: rotated ? 45 : 0 },
+        axisLabel: { color: theme.axisText, fontSize: textPx('cap'), interval: 0, rotate: rotated ? 45 : 0 },
       },
       yAxis: {
         type: 'category',
@@ -134,7 +135,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
         axisLine: { show: false },
         axisTick: { show: false },
         splitLine: { show: false },
-        axisLabel: { color: theme.axisText, fontSize: 11, interval: 0 },
+        axisLabel: { color: theme.axisText, fontSize: textPx('cap'), interval: 0 },
       },
       // A heatmap only draws with a visualMap. It is hidden; each cell's colour is also set explicitly (itemStyle).
       visualMap: { show: false, type: 'continuous', min: -1, max: 1, dimension: 2, inRange: { color: [correlationScale(theme).negative, correlationScale(theme).mid, correlationScale(theme).positive] }, outOfRange: { color: [theme.surface] } },
@@ -143,7 +144,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
           id: 'correlation',
           type: 'heatmap',
           data: data as never,
-          label: { show: showText, fontSize: digits === 2 ? 11 : 10, formatter: (p: { data?: unknown }) => (p.data as CellDatum | undefined)?.text ?? '' },
+          label: { show: showText, fontSize: textPx('cap'), formatter: (p: { data?: unknown }) => (p.data as CellDatum | undefined)?.text ?? '' },
           itemStyle: { borderColor: theme.surface, borderWidth: cellPx < 30 ? 1 : 2 },
           emphasis: { itemStyle: { borderColor: theme.text, borderWidth: 1.5 } },
         },

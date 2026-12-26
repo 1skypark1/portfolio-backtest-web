@@ -11,6 +11,7 @@ import { ChartNote, DivergingLegend, PortfolioPicker, periodNotes, useElementWid
 import { divergingFill, monthlyGrid, percentCellText, readableText, saturationLimit, type MonthCell } from './heatmapMath'
 import type { ChartProps } from './types'
 import { ReplacedNote, useReplacedSummary } from './zoneControls'
+import { textPx } from './textSize'
 
 const MONTH_LABELS = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월']
 const MONTH_NUMBERS = MONTH_LABELS.map((_, i) => String(i + 1))
@@ -19,7 +20,7 @@ const YEAR_LABEL_PX = 40
 const ROW_PX = 24
 const HEADER_PX = 28
 /** Cells wider than this show one decimal; narrower ones show whole percents so the text fits. */
-const WIDE_CELL_PX = 38
+const WIDE_CELL_PX = 44
 
 interface CellDatum {
   value: [number, number, number]
@@ -77,7 +78,7 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
         axisLine: { show: false },
         axisTick: { show: false },
         splitLine: { show: false },
-        axisLabel: { color: theme.axisText, fontSize: wide ? 11 : 10, interval: 0 },
+        axisLabel: { color: theme.axisText, fontSize: textPx('cap'), interval: 0 },
       },
       yAxis: {
         type: 'category',
@@ -86,7 +87,7 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
         axisLine: { show: false },
         axisTick: { show: false },
         splitLine: { show: false },
-        axisLabel: { color: theme.axisText, fontSize: 11, interval: 0 },
+        axisLabel: { color: theme.axisText, fontSize: textPx('cap'), interval: 0 },
       },
       // A heatmap only draws with a visualMap. It is hidden: the legend below the chart is the reader's key, and every
       // cell colour is also set explicitly (itemStyle) from the same scale so the text colour can be matched to it.
@@ -96,7 +97,7 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
           id: 'monthly',
           type: 'heatmap',
           data: data as never,
-          label: { show: true, fontSize: wide ? 11 : 10, formatter: (p: { data?: unknown }) => (p.data as CellDatum | undefined)?.text ?? '' },
+          label: { show: true, fontSize: textPx('cap'), formatter: (p: { data?: unknown }) => (p.data as CellDatum | undefined)?.text ?? '' },
           itemStyle: { borderColor: theme.surface, borderWidth: cellWidth < 30 ? 1 : 2 },
           emphasis: { itemStyle: { borderColor: theme.text, borderWidth: 1.5 } },
         },

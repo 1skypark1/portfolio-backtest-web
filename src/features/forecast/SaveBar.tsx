@@ -114,7 +114,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
           저장
         </button>
         {version !== null && !confirming ? (
-          <button type="button" className="btn btn--quiet" data-testid="fc-delete" onClick={() => setConfirmDelete(version)}>
+          <button type="button" className="btn btn--quiet btn--destroy" data-testid="fc-delete" onClick={() => setConfirmDelete(version)}>
             저장본 지우기
           </button>
         ) : null}
@@ -137,7 +137,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
           <div className="forecast-actions">
             <button
               type="button"
-              className="btn"
+              className="btn btn--destroy"
               data-testid="fc-delete-yes"
               onClick={() => {
                 setConfirmDelete(null)

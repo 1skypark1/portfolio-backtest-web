@@ -5,6 +5,7 @@
 
 import type { EChartsOption } from 'echarts'
 import type { ChartTheme } from '../../lib/theme'
+import { textPx } from './textSize'
 
 /** Dates as UTC milliseconds, for `xAxis.type = 'time'` with the `useUTC` set in `baseOption`. */
 export function dateToUtc(date: string): number {
@@ -26,7 +27,7 @@ export interface TooltipRow {
 }
 
 /** One readout: the value is the strong element, the series name is secondary, and the key is a short line. */
-export function tooltipRows(title: string, rows: readonly TooltipRow[], theme: ChartTheme, fontSize = 12): string {
+export function tooltipRows(title: string, rows: readonly TooltipRow[], theme: ChartTheme, fontSize = textPx('cap')): string {
   const body = rows
     .map(
       (row) =>
@@ -45,7 +46,7 @@ export function baseOption(theme: ChartTheme): EChartsOption {
     useUTC: true,
     animation: false,
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: theme.font, color: theme.textSecondary, fontSize: 12 },
+    textStyle: { fontFamily: theme.font, color: theme.textSecondary, fontSize: textPx('cap') },
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     tooltip: {
       confine: true,
@@ -53,7 +54,7 @@ export function baseOption(theme: ChartTheme): EChartsOption {
       borderColor: theme.axisLine,
       borderWidth: 1,
       padding: [8, 10],
-      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 12 },
+      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: textPx('cap') },
       extraCssText: 'box-shadow:0 4px 16px rgba(0,0,0,.14);border-radius:6px;',
     },
   }
@@ -63,7 +64,7 @@ export function valueAxisStyle(theme: ChartTheme) {
   return {
     axisLine: { show: false },
     axisTick: { show: false },
-    axisLabel: { color: theme.axisText, fontSize: 11 },
+    axisLabel: { color: theme.axisText, fontSize: textPx('cap') },
     splitLine: { show: true, lineStyle: { color: theme.gridLine, width: 1, type: 'solid' as const } },
   }
 }
@@ -72,7 +73,7 @@ export function timeAxisStyle(theme: ChartTheme) {
   return {
     axisLine: { show: true, lineStyle: { color: theme.axisLine, width: 1 } },
     axisTick: { show: false },
-    axisLabel: { color: theme.axisText, fontSize: 11, hideOverlap: true },
+    axisLabel: { color: theme.axisText, fontSize: textPx('cap'), hideOverlap: true },
     splitLine: { show: false },
   }
 }

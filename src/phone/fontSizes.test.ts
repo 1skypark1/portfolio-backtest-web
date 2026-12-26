@@ -1,50 +1,60 @@
-// The phone has seven text sizes, all in rem (docs/design/phone.md). Any other size in the phone's styles fails here.
-// The sizes of the phone's charts are set with the charts (src/components/charts).
+// The app has seven text sizes, all in rem (docs/design/phone.md), at every width. Any other size in a stylesheet or in
+// what a chart or a component writes fails here. Below 13 there is only the tab names' 11 (#189).
 
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { TEXT_REM } from '../components/charts/textSize'
 
 const SEVEN = ['2.5rem', '1.75rem', '1.25rem', '1.0625rem', '0.9375rem', '0.8125rem', '0.6875rem']
 const NAMES = /^var\(--(t-(hero|title|head|body|sub|cap|tab)|text-(xs|sm|md|lg|xl|2xl|hero))(, \d+px)?\)$/
 
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-
-/** The rules of a shared stylesheet that are the phone's: those whose selector names the phone, and the blocks under one. */
-function phoneRules(css: string): string {
-  const out: string[] = []
-  const open: boolean[] = []
-  let text = ''
-  for (const char of css) {
-    if (char === '{') {
-      const selector = text.slice(text.lastIndexOf(';') + 1)
-      open.push(Boolean(open.at(-1)) || selector.includes("data-phone='true'"))
-      text = ''
-    } else if (char === '}') {
-      if (open.pop()) out.push(text)
-      text = ''
-    } else text += char
-  }
-  return out.join(';\n')
-}
+const SRC = new URL('../', import.meta.url)
+const files = (pattern: RegExp): string[] => readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((file) => pattern.test(file)).sort()
+const read = (path: string): string => readFileSync(new URL(path, SRC), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
 const sizesIn = (css: string): string[] => [...css.matchAll(/(?<![-\w])font(?:-size)?\s*:\s*([^;}]+)/g)].map((m) => m[1]!.trim())
 const allowed = (value: string): boolean => NAMES.test(value) || value === '0' || value === 'inherit'
 
-const phoneSheets = readdirSync(new URL('.', import.meta.url))
-  .filter((file) => file.endsWith('.css') && file !== 'tokens.css')
-  .map((file) => [file, read(`./${file}`)] as const)
-const shared = ['../components/helpTip.css', '../components/sheet.css', '../styles/app.css', '../styles/shell.css', '../styles/reliability.css', '../styles/explore.css', '../features/account/account.css'].map(
-  (file) => [file, phoneRules(read(file))] as const,
-)
+/** The sizes a script sets: `fontSize: …` of a chart or a style, and `font-size:` inside a tooltip's HTML. */
+const scriptSizes = (code: string): string[] => [
+  ...[...code.matchAll(/\bfontSize\s*[:=]\s*((?:textPx\('\w+'\)|'var\(--[\w-]+\)'|[^,;\n)}])+)/g)].map((m) => m[1]!.trim()),
+  ...[...code.matchAll(/font-size:\s*(\$\{[^}]*\}(?:px)?|[^;"'`]+)/g)].map((m) => m[1]!.trim()),
+]
+// `size` is the chart's own name for `phoneFontSize()` (13), `fontSize` the parameter that carries one.
+const scriptAllowed = (value: string): boolean => /^(textPx\('(hero|title|head|body|sub|cap)'\)|phoneFontSize\(\)|size|'var\(--text-[\w-]+\)'|\$\{(textPx\('cap'\)|fontSize)\}px|number|phone \? phoneFontSize\(\) : undefined)$/.test(value)
 
-describe('the phone text sizes (#182)', () => {
-  it.each([...phoneSheets, ...shared])('%s uses only the seven', (_file, css) => {
-    expect(sizesIn(css).filter((value) => !allowed(value))).toEqual([])
+const sheets = files(/\.css$/)
+const scripts = files(/(?<!\.test)\.tsx?$/).filter((file) => !file.startsWith('test-support'))
+
+describe('the text sizes of the app (#182, #189)', () => {
+  it.each(sheets.filter((file) => !file.endsWith('tokens.css')))('%s uses only the seven', (file) => {
+    expect(sizesIn(read(file)).filter((value) => !allowed(value))).toEqual([])
   })
 
-  it('has the seven in the tokens, and no size name that stands for anything else', () => {
-    const tokens = read('./tokens.css')
+  it('uses only the seven in what scripts draw', () => {
+    const wrong = scripts.flatMap((file) => scriptSizes(read(file)).filter((value) => !scriptAllowed(value)).map((value) => `${file}: ${value}`))
+    expect(wrong).toEqual([])
+  })
+
+  it('catches a size written in a script', () => {
+    const code = "a = { fontSize: 11 }; b = `<p style=\"font-size:12px\">`; c = { fontSize: wide ? 11 : 10 }"
+    expect(scriptSizes(code).filter((value) => !scriptAllowed(value))).toEqual(['11', 'wide ? 11 : 10', '12px'])
+  })
+
+  // The phone's "?" is a mark in a 16px ring, not a word to read; from 768 it is 13 like the rest.
+  it('writes the 11 only for tab names', () => {
+    for (const file of sheets) {
+      for (const [, selector, body] of read(file).matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+        if (/var\(--t-tab\)/.test(body!) && !file.endsWith('tokens.css')) expect(`${file} ${selector!.trim()}`).toMatch(/\.tab\b|tabs?__|phtab|data-phone='true'\] \.tip__btn$/)
+      }
+    }
+  })
+
+  it('has the seven in the tokens, the same for the charts, and no size name that stands for anything else', () => {
+    const tokens = read('styles/tokens.css')
     expect([...tokens.matchAll(/--t-\w+:\s*([^;]+);/g)].map((m) => m[1])).toEqual(SEVEN)
+    expect(Object.values(TEXT_REM).map((rem) => `${rem}rem`)).toEqual(SEVEN)
     for (const [, value] of tokens.matchAll(/--text-[\w-]+:\s*([^;]+);/g)) expect(value).toMatch(/^var\(--t-\w+\)$/)
+    for (const file of sheets.filter((name) => !name.endsWith('styles/tokens.css'))) expect(read(file)).not.toMatch(/--(t|text)-[\w-]+\s*:/)
   })
 })
