@@ -3,7 +3,7 @@
 // gateway (synthetic examples) only; the order of the answers is the test's.
 
 import type { Page, Route } from '@playwright/test'
-import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, withSell, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
@@ -931,4 +931,168 @@ for (const [width, scale] of [[320, 100], [390, 200], [320, 200]] as const) {
     await page.getByTestId('halt-confirm').click()
     await bracketsWhole(page, '[data-testid="halt-failed"]', '(HTTP_500)')
   })
+}
+
+// --------------------------------------------- A taken halt beside the other cards of the home (#184), and no word to place
+
+/** Before the synthetic plan's cutoff, so that its words are the ones that say to place. */
+const BEFORE_CUTOFF = new Date('2000-01-03T16:00:00.000Z')
+/** The words that say to place an order, on any screen. */
+const PLACING = /토스 앱|까지 낼 수 있습니다|환전하기|매도만 먼저|리밸런스 탭/
+
+/** Every read fails from here on, as with the connection gone; what is sent still goes where it did. */
+async function loseReads(page: Page) {
+  const gone = (route: Route) => (route.request().method() === 'GET' ? route.abort('internetdisconnected') : route.fallback())
+  await page.route('**/api/v1/**', gone)
+  return () => page.unroute('**/api/v1/**', gone)
+}
+
+async function planGateway(page: Page, funded: boolean): Promise<FakeGateway> {
+  const gw = withSell()
+  gw.plan.plan.funded = funded
+  await page.clock.install({ time: BEFORE_CUTOFF })
+  return gw
+}
+
+const money = (funded: boolean): string => (funded ? 'with a funded plan' : 'short of dollars')
+
+async function saysTakenOnPhone(page: Page): Promise<void> {
+  const card = page.getByTestId('home-status')
+  await expect(card).toHaveAttribute('data-says', 'halt')
+  await expect(card.locator('.phome__title')).toHaveText('정지 요청은 받아들여졌습니다.')
+  await expect(card).not.toContainText(PLACING)
+  for (const id of ['plan-open', 'leg-row', 'check-first', 'home-no-orders-note']) await expect(page.getByTestId(id), id).toHaveCount(0)
+  // The card says it, so the line above is not there twice.
+  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+}
+
+for (const funded of [true, false]) {
+  test(`an accepted halt is the card when the connection is lost right after, and a halt read stays through later failures, ${money(funded)}`, async ({ page }) => {
+    await open(page, await planGateway(page, funded))
+    await expect(page.getByTestId('plan-open')).toBeVisible()
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await closeButton(page).click()
+    const connect = await loseReads(page)
+    await halts.take(0)
+    const card = page.getByTestId('home-status')
+    await expect(card).toContainText('상태를 다시 읽지 못했습니다')
+    await saysTakenOnPhone(page)
+    await expect(page.getByTestId('home')).not.toContainText(PLACING)
+    await connect()
+    await card.getByTestId('retry').click()
+    await expect(card.locator('.phome__title')).toHaveText('주문 정지됨')
+    await loseReads(page)
+    await comeBack(page)
+    await expect(card).toContainText('다시 읽지 못했습니다')
+    await expect(card.locator('.phome__title')).toHaveText('주문 정지됨')
+    await expect(card).not.toContainText(PLACING)
+  })
+
+  test(`a halt taken from the line in the plan's sheet takes the words to place out of it, ${money(funded)}`, async ({ page }) => {
+    await open(page, await planGateway(page, funded))
+    await expect(page.getByTestId('plan-open')).toBeVisible()
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await halts.fail(0)
+    await closeButton(page).click()
+    await page.getByTestId('plan-open').click()
+    const sheet = page.getByTestId('plan-sheet')
+    await expect(sheet.getByTestId(funded ? 'manual-guide' : 'plan-ways')).toBeVisible()
+    await loseReads(page)
+    await sheet.getByTestId('halt-resend').click()
+    await halts.take(1)
+    await expect(sheet.getByTestId('plan-reference')).toContainText('주문 정지 중이라 참고용입니다')
+    for (const id of ['manual-guide', 'check-first', 'plan-ways', 'skip-button']) await expect(sheet.getByTestId(id), id).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await saysTakenOnPhone(page)
+    await expect(page.getByTestId('home-status')).toBeFocused()
+  })
+}
+
+for (const answer of ['fails', 'is refused for want of a session'] as const) {
+  test(`a halt that ${answer} while the connection is lost is said above, and no card claims it`, async ({ page }) => {
+    await open(page, await planGateway(page, true))
+    await expect(page.getByTestId('plan-open')).toBeVisible()
+    await loseReads(page)
+    await comeBack(page)
+    const card = page.getByTestId('home-status')
+    await expect(card.locator('.phome__title')).toHaveText('Mac에 연결하지 못했습니다')
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await expect.poll(halts.count).toBe(1)
+    if (answer === 'fails') {
+      await halts.fail(0)
+      await closeButton(page).click()
+      await expect(page.getByTestId('halt-failed')).toContainText('주문 정지 요청이 실패했습니다')
+      await expect(page.getByTestId('halt-resend')).toBeVisible()
+      await expect(card.locator('.phome__title')).toHaveText('Mac에 연결하지 못했습니다')
+    } else {
+      await halts.refuse(0)
+      await expect(page.getByTestId('halt-failed')).toContainText(REFUSED)
+      await expect(page.getByTestId('login')).toBeVisible()
+    }
+    await expect(page.locator('[data-says="halt"]')).toHaveCount(0)
+    await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+  })
+}
+
+for (const width of [844, 1180]) {
+  for (const funded of [true, false]) {
+    test(`a halt accepted on the phone with the connection lost is still said first at ${width}, ${money(funded)}`, async ({ page }) => {
+      await open(page, await planGateway(page, funded))
+      await expect(page.getByTestId('plan-open')).toBeVisible()
+      const halts = await heldHalts(page)
+      await pressHalt(page)
+      await closeButton(page).click()
+      const connect = await loseReads(page)
+      await halts.take(0)
+      await saysTakenOnPhone(page)
+      await page.setViewportSize({ width, height: width === 844 ? 390 : 820 })
+      const line = page.getByTestId('halt-accepted')
+      await expect(line).toContainText('주문 정지 요청은 받아들여졌습니다')
+      await expect(line).toBeInViewport()
+      await expect(page.getByTestId('account')).not.toContainText(PLACING)
+      await connect()
+      await page.getByTestId('account').getByRole('button', { name: '다시 시도' }).click()
+      const card = page.locator('.acct-state[data-testid="home-status"]')
+      await expect(card).toContainText('정지 중')
+      await expect(card).not.toContainText(PLACING)
+    })
+
+    for (const screen of ['home', 'rebalance'] as const) {
+      test(`an accepted halt leaves no word to place on the ${width} ${screen} that had the plan, ${money(funded)}`, async ({ page }) => {
+        const gw = await planGateway(page, funded)
+        await open(page, gw)
+        await expect(page.getByTestId('plan-open')).toBeVisible()
+        const halts = await heldHalts(page)
+        await pressHalt(page)
+        await page.setViewportSize({ width, height: width === 844 ? 390 : 820 })
+        if (screen === 'rebalance') {
+          await expect(page.locator('.acct-state[data-testid="home-status"]')).toContainText(PLACING)
+          // The read of the tab change is in before the connection goes.
+          const read = page.waitForResponse('**/api/v1/status')
+          await page.evaluate(() => void (window.location.hash = '#/rebalance'))
+          await (await read).finished()
+          await expect(page.getByTestId('rebalance-reading')).toHaveCount(0)
+        }
+        const account = page.getByTestId('account')
+        const card = page.locator('.acct-state[data-testid="home-status"]')
+        if (screen === 'home') await expect(card).toContainText(PLACING)
+        else await expect(account.getByTestId(funded ? 'manual-guide' : 'plan-funding')).toContainText(PLACING)
+        await loseReads(page)
+        await halts.take(0)
+        const said = screen === 'home' ? card : account.getByTestId('rebalance-halt-taken')
+        await expect(said).toContainText('정지 요청은 받아들여졌습니다. ')
+        await expect(said).toContainText('상태를 다시 읽지 못했습니다')
+        await expect(said).toHaveAttribute('data-says', 'halt')
+        await expect(said).toBeInViewport()
+        await expect(account).not.toContainText(PLACING)
+        for (const id of ['manual-guide', 'check-first', 'skip-button', 'status-unread', 'halt-accepted']) await expect(page.getByTestId(id), id).toHaveCount(0)
+        if (screen === 'rebalance') await expect(account.getByTestId('manual-not-now')).toContainText('주문 정지 중입니다')
+        await expect(said.getByRole('button', { name: '다시 시도' })).toBeVisible()
+      })
+    }
+  }
 }
