@@ -15,6 +15,8 @@
 
 ## 다음 할 일
 
+**폰 화면 재설계([명세 #156](https://github.com/1skypark1/portfolio-backtest-web/issues/156), [방향](design/phone.md)):** 소유자가 2026-12-26에 방향을 확정했다. 코드는 아직 바꾸지 않았다. 다음은 새 지휘 세션이 #157(뼈대)부터 구현하는 것이고, 그 뒤 #158~#162를 함께 열 수 있다. #163이 끝나기 전에는 릴리스하지 않는다. 설치와 사용 확인은 소유자의 일이다(#164).
+
 **전망 탭([명세 #127](https://github.com/1skypark1/portfolio-backtest-web/issues/127), [ADR 0004](adr/0004-forecast-by-resampling-history.md), [ADR 0005](adr/0005-life-plan-outside-the-ledger.md)):** 인생 계획 하나로 은퇴 가능 시점과 미래 자산을 계산하는 새 탭이다. 구현 티켓 #128–#139와 명세 전체 검토의 수정이 모두 `develop`에 있다: 계산 계약과 골든(#128), 첫 전망(#129), 독립 계산기 [대조](forecast-crosscheck.md)(#130, `check:data`에 연결), 여러 소득·지출·자산(#131), 은퇴 가능 시점과 경제적 자유(#132), 세금(#133), 시나리오와 폭락(#134), 주택(#135), 현금흐름(#136), 게이트웨이 저장(#137), 저장 화면(#138), 계좌 평가액 가져오기(#139). `m6-install-10`으로 설치했다. 남은 것: 소유자가 폰과 Mac에서 전망 탭을 확인하는 것([#140](https://github.com/1skypark1/portfolio-backtest-web/issues/140)). 홈 화면 평가액이 국내 종목에서 부푸는 결함은 [#150](https://github.com/1skypark1/portfolio-backtest-web/issues/150)이다.
 
 **공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)(로컬 병합 게이트를 없애고 PR 흐름으로)도 병합했다(2026-12-17). 남은 것: 이 Mac의 옛 이력과 원문이 남은 폴더 삭제(`~/Documents/pbl-private/`의 `old-git-*`와 작업 폴더, 남은 옛 워크트리 폴더). 절차서 11단계이고 되돌릴 수 없어 **며칠 써 본 뒤 소유자 승인**이 필요하다.
