@@ -183,7 +183,7 @@ test('a skip refused because the plan changed does not leave the confirmation op
   await expect(page.getByTestId('skip-error')).toHaveCount(0)
 })
 
-test('a halt: inverted, not red, with who, when, the codes and when the values were read', async ({ page }) => {
+test('a halt: a red card, with who, when, the codes and when the values were read', async ({ page }) => {
   const gw = freshGateway()
   setHalted(gw)
   await open(page, gw)
@@ -198,8 +198,9 @@ test('a halt: inverted, not red, with who, when, the codes and when the values w
   await page.keyboard.press('Escape')
   await expect(card.getByRole('button', { name: '정지 사유 코드 설명' })).toBeFocused()
   await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
-  const colors = await page.locator('.phome__head').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()])
-  expect(colors[0]).toBe('rgb(0, 0, 0)')
+  // The danger wash, the title in the danger red, and the words beside the colour.
+  await expect(card).toHaveCSS('background-color', 'rgb(255, 236, 235)')
+  await expect(card.locator('.phome__title')).toHaveCSS('color', 'rgb(201, 0, 20)')
   await page.getByTestId('plan-open').click()
   await expect(page.getByTestId('skip-button')).toHaveCount(0)
 })

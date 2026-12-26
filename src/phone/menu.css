@@ -3,9 +3,7 @@
 
 :where(.app[data-phone='true']) {
   .phhead {
-    position: relative;
     height: 0;
-    z-index: 1;
   }
 
   /* Without a session, and on the log, the row takes its own height so nothing is drawn under the buttons. */
@@ -15,10 +13,12 @@
     margin-bottom: var(--space-2);
   }
 
+  /* At the right end of the head, on every tab and whatever scrolls: no ancestor below the shell is positioned. */
   .phmenu__open {
     position: absolute;
-    top: 8px;
-    right: 0;
+    z-index: 4;
+    top: calc(var(--safe-t) + 4px);
+    right: calc(var(--gutter) + var(--safe-r));
     width: 44px;
     height: 44px;
     display: grid;
@@ -29,6 +29,12 @@
     background: var(--fill);
     color: var(--ink);
     cursor: pointer;
+  }
+
+  @media (display-mode: standalone) {
+    .phmenu__open {
+      top: calc(var(--safe-t) + min(16px, var(--safe-t)) + 4px);
+    }
   }
 
   .phhead__back {
@@ -64,15 +70,20 @@
     font-weight: 400;
   }
 
+  .phmenu [data-testid='phone-menu-halt'] .plist__title {
+    color: var(--danger);
+  }
+
   .sheet-dialog .plist {
     background: var(--panel);
   }
 
-  /* A halt is inverted ink here as on the home (red means a rising price). */
   .phmenu__card.phmenu__halted {
-    background: var(--ink);
-    color: var(--inverse-ink);
-    --ink-2: color-mix(in srgb, var(--inverse-ink) 70%, var(--ink));
+    background: var(--danger-wash);
+  }
+
+  .phmenu__halted-title {
+    color: var(--danger);
   }
 
   .phmenu__halted code {
@@ -112,7 +123,7 @@
     margin: 0 18px;
     padding: 0;
     border: 0;
-    border-bottom: 1px solid var(--rule);
+    border-bottom: 0.5px solid var(--rule);
   }
 
   .phmenu__group .acct-row__text {

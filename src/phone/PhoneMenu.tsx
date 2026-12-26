@@ -175,7 +175,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
             {problem}
           </p>
         ) : null}
-        <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void halt()} data-testid="halt-confirm">
+        <button type="button" className="btn btn--strong btn--danger acct-btn" disabled={busy} onClick={() => void halt()} data-testid="halt-confirm">
           지금 정지
         </button>
       </Sheet>

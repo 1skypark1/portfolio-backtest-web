@@ -21,7 +21,7 @@ import './market.css'
 export function PhoneMarket({ state, phone }: ComponentProps<typeof MarketView> & { phone: boolean }) {
   if (!phone) return <MarketView state={state} />
   return (
-    <MarketFrame state={state} className="pmkt" staleIcon>
+    <MarketFrame state={state} className="pmkt" staleIcon titleInHead>
       {(file) => <Lists file={file} />}
     </MarketFrame>
   )

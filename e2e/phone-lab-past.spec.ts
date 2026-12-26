@@ -140,13 +140,13 @@ test('edits weights with the chart on screen, dims the last result while they do
 test.describe('on a 390x844 phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('the weights sheet puts the tab bar and the past/future row away and holds four assets under the chart', async ({ page }) => {
+  test('the weights sheet puts the tab bar and the menu button away and holds four assets under the chart', async ({ page }) => {
     await open(page)
     const bar = page.getByTestId('tab-lab')
-    const pastFuture = page.getByTestId('lab-switch')
+    const menu = page.getByTestId('phone-menu-open')
     await row(page, 'weights').click()
     await expect(bar).toBeHidden()
-    await expect(pastFuture).toBeHidden()
+    await expect(menu).toBeHidden()
     const rows = weights(page).locator('.plab__weights li')
     await expect(rows).toHaveCount(4)
     for (const li of await rows.all()) await expect(li.getByTestId('weight-slider')).toBeInViewport({ ratio: 1 })
@@ -158,13 +158,13 @@ test.describe('on a 390x844 phone', () => {
 
     await page.keyboard.press('Escape')
     await expect(bar).toBeVisible()
-    await expect(pastFuture).toBeVisible()
+    await expect(menu).toBeVisible()
     await expect(row(page, 'weights')).toBeFocused()
 
     await page.keyboard.press('Enter')
     await weights(page).getByRole('button', { name: '닫기' }).click()
     await expect(bar).toBeVisible()
-    await expect(pastFuture).toBeVisible()
+    await expect(menu).toBeVisible()
     await expect(row(page, 'weights')).toBeFocused()
   })
 })

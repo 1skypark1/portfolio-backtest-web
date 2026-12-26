@@ -133,9 +133,9 @@ test.describe('navigation by width', () => {
       await open(page)
       const nav = (await page.getByTestId('nav').boundingBox())!
       if (shape.nav === 'bottom') {
-        // The phone's bar floats 16px in from the sides and the bottom (phone-draft.html).
-        expect(nav.width).toBe(shape.width - 32)
-        expect(nav.y + nav.height).toBeCloseTo(shape.height - 16, 0)
+        // The phone's bar is docked: the whole width, on the bottom edge (phone-v2.html).
+        expect(nav.width).toBe(shape.width)
+        expect(nav.y + nav.height).toBeCloseTo(shape.height, 0)
       } else {
         expect(nav.x).toBe(0)
         expect(nav.height).toBeCloseTo(shape.height, 0)

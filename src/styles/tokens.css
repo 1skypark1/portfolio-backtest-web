@@ -1,6 +1,6 @@
 /*
- * Design tokens. Chrome is achromatic on purpose: every hue on screen belongs to data, so a colour always means
- * a portfolio or an asset. The status colours are the one exception and always come with an icon and a label.
+ * Design tokens. A colour never carries a meaning alone: a sign, an icon or a word stands beside it, and text reads at
+ * 4.5 against its ground.
  *
  * Chart colours were checked with the dataviz validator against --panel in each theme:
  *   portfolios: all 8 slots pass adjacent CVD (>= 8) and normal vision (>= 15) on both surfaces.

@@ -32,11 +32,6 @@
     margin-top: -10px;
   }
 
-  .pmkt .acct-h1 {
-    margin-top: 12px;
-    padding-inline: 4px;
-  }
-
   .pmkt__bar {
     margin-block: 8px 2px;
   }
@@ -48,7 +43,7 @@
     flex-wrap: wrap;
     gap: 0;
     padding: 3px;
-    border-radius: 25px;
+    border-radius: var(--r-ctl);
     background: var(--fill);
   }
 
@@ -58,9 +53,9 @@
     min-height: 44px;
     padding: 0 2px;
     border: 0;
-    border-radius: 22px;
+    border-radius: 9px;
     background: none;
-    color: var(--ink);
+    color: var(--ink-2);
     font-size: var(--text-sm);
     font-weight: 600;
     white-space: nowrap;
@@ -68,7 +63,8 @@
 
   .pmkt .chip[aria-checked='true'] {
     background: var(--seg-on);
-    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
   }
 
   .pmkt__asof {
@@ -119,13 +115,27 @@
   .pmkt__value {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-3);
+  }
+
+  /* The small line takes only what the name and the change leave, so that it is never drawn over a name. */
+  .pmkt .plist__text {
+    flex: 0 1 auto;
+    min-width: min-content;
+  }
+
+  .pmkt .plist__value {
+    flex: 1 1 0;
+    min-width: min-content;
   }
 
   /* The line gives way first when the names need the room. */
   .pmkt__spark {
-    flex: 0 1 90px;
-    min-width: 32px;
+    flex: 1 1 0;
+    max-width: 90px;
+    min-width: 0;
+    overflow: hidden;
     color: var(--ink-2);
     height: 24px;
   }
@@ -138,14 +148,15 @@
 
   .pmkt__change {
     min-width: 76px;
-    font-size: 1.125rem;
+    font-size: var(--text-md);
     text-align: right;
-    font-weight: 650;
+    font-weight: 600;
     white-space: nowrap;
   }
 
   .pmkt__none {
     color: var(--ink-2);
+    white-space: nowrap;
   }
 
   .pmkt__marks {

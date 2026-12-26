@@ -92,7 +92,8 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
     if (phase.kind !== 'anon') return
     setMenu(MENU_CLOSED)
     forgetWarnings()
-    focusIfLost('[data-testid="phone-menu-open"]')
+    // Only a session that ended: on a first open nothing had the focus, and the button would be ringed for no reason.
+    if (signedIn.current) focusIfLost('[data-testid="phone-menu-open"]')
   }, [phase.kind])
 
   // Down: the screens gave way to the error, or an accepted halt or cancel cannot be confirmed. The menu must not cover the retry.

@@ -96,7 +96,7 @@ test('leads with the earliest retirement age, two probabilities of one size, the
   expect(answer.y + answer.height).toBeLessThanOrEqual(first.y)
   await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeVisible()
   await expect(age(page)).toContainText('55세')
-  await expect(page.getByTestId('lab-switch')).toBeVisible()
+  await expect(page.getByTestId('tab-forecast')).toHaveAttribute('aria-current', 'page')
   await expect(page.getByTestId('data-freshness').filter({ visible: true })).toContainText('기준')
   // The wide screen's inputs and panels are not on a phone.
   await expect(page.getByTestId('forecast-panelbar')).toHaveCount(0)
@@ -108,7 +108,7 @@ test('leads with the earliest retirement age, two probabilities of one size, the
 test('holds the two chances, the chart, the age and the assumptions row on the first screen', async ({ page }) => {
   await gateway(page)
   await open(page)
-  const bar = (await page.getByTestId('tab-lab').boundingBox())!
+  const bar = (await page.getByTestId('tab-forecast').boundingBox())!
   for (const part of [page.getByTestId('phone-age-up'), page.getByTestId('phone-row-assumptions')]) {
     const box = (await part.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(bar.y)
@@ -273,8 +273,7 @@ test('keeps an unsaved change through the end of a session, and leads to the log
   await expect(page).toHaveURL(/#\/home/)
   await expect(save).toBeHidden()
   await expect(page.getByTestId('tab-home')).toBeFocused()
-  await page.getByTestId('tab-lab').click()
-  await page.getByTestId('lab-switch-forecast').click()
+  await page.getByTestId('tab-forecast').click()
   await expect(age(page)).toContainText('56세')
   expect(server.writes).toEqual([])
 })
@@ -403,7 +402,7 @@ test('says why when the calculation cannot run', async ({ page }) => {
   await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await page.route('**/*.wasm', (route) => route.abort())
-  await page.getByTestId('lab-switch-forecast').click()
+  await page.getByTestId('tab-forecast').click()
   await expect(page.getByTestId('forecast-error')).toContainText(/\S/, { timeout: 30_000 })
 })
 
@@ -430,7 +429,7 @@ test('does not move the chart when the retirement answer arrives', async ({ page
     if (asked > 1) await held
     await route.fallback()
   })
-  await page.getByTestId('lab-switch-forecast').click()
+  await page.getByTestId('tab-forecast').click()
   await expect(success(page)).toContainText('%', { timeout: 30_000 })
   await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
   const chart = page.getByTestId('forecast-chart')
@@ -646,7 +645,7 @@ const inked = (page: Page, rgb: readonly number[]) =>
       return found
     }, rgb)
 
-for (const [colorScheme, phone, wide] of [['light', [0xb8, 0x43, 0x00], [0x8f, 0x62, 0x00]], ['dark', [0xff, 0xb3, 0x40], [0xf0, 0xb4, 0x3a]]] as const) {
+for (const [colorScheme, phone, wide] of [['light', [0xa6, 0x3c, 0x00], [0x8f, 0x62, 0x00]], ['dark', [0xff, 0xb3, 0x40], [0xf0, 0xb4, 0x3a]]] as const) {
   test(`draws the retirement line in the phone's own colour from the first paint, and after widening and back, in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     await gateway(page)

@@ -129,7 +129,7 @@ test('halting asks once more, says what stays and where it resumes, and then sho
 })
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`the halted card of the menu is inverted ink and readable, in ${colorScheme}`, async ({ page }) => {
+  test(`the halted card of the menu is red and readable, in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     const gw = freshGateway()
     setHalted(gw)
@@ -137,7 +137,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await openMenu(page)
     const card = page.getByTestId('menu-halted')
     await expect(card).toContainText('주문 정지됨')
-    expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)')
+    expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(255, 236, 235)' : 'rgb(58, 20, 22)')
     expect(await faintText(page, '[data-testid="menu-halted"]')).toEqual([])
   })
 }

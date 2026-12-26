@@ -14,10 +14,10 @@ async function ready(page: Page): Promise<void> {
   await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
 }
 
-/** Where the content starts: the phone has a row (the lab's switch, the warning line) above the view. A row's own margin
+/** Where the content starts: the phone has rows (the head, the warning line) above the view. A row's own margin
  * is part of the content, so it is taken off: what is measured is what the shell leaves for the status bar. */
 const contentTop = (page: Page) =>
-  page.locator('.shell > .pwarn, .shell > .psub, .shell > .view').evaluateAll((els) => Math.round(Math.min(...els.map((el) => el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).marginTop)))))
+  page.locator('.shell > .phead, .shell > .pwarn, .shell > .view').evaluateAll((els) => Math.round(Math.min(...els.map((el) => el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).marginTop)))))
 
 async function withStatusBar(page: Page): Promise<void> {
   await page.addStyleTag({ content: `:root { --safe-t: ${STATUS_BAR}px; }` })
@@ -26,7 +26,7 @@ async function withStatusBar(page: Page): Promise<void> {
 const topOf = (page: Page, selector: string) =>
   page.locator(selector).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
-test('the app root is fixed to the screen and the tab bar floats just above the bottom edge', async ({ page }) => {
+test('the app root is fixed to the screen and the tab bar of a phone is docked on the bottom edge', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await ready(page)
   const frame = await page.evaluate(() => {
@@ -42,7 +42,7 @@ test('the app root is fixed to the screen and the tab bar floats just above the 
   })
   expect(frame.position).toBe('fixed')
   expect(frame.rect).toEqual([0, 0, 390, 844])
-  expect(frame.navBottom).toBe(844 - 16)
+  expect(frame.navBottom).toBe(844)
   expect(frame.scrollable).toBe(false)
 })
 
@@ -112,7 +112,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, {
     } else {
       // The tab bar is not moved by it: the frame is the same height, the extra space comes out of the view.
       const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-      expect(navBottom).toBe(size.height - 16)
+      expect(navBottom).toBe(size.height)
     }
   })
 }
@@ -131,14 +131,12 @@ for (const size of SIZES) {
     await withStatusBar(page)
     // Wide layouts have the rail in the first column; the content (.view) is what must clear the status bar.
     expect(await contentTop(page), 'lab').toBe(STATUS_BAR)
-    // On a phone the lab's first row also stands 20px clear of it, as the draft has it.
-    if (size.width < 768) expect(await topOf(page, '.psub')).toBe(STATUS_BAR + 20)
     expect(await topOf(page, '[data-testid="display"]'), 'lab display is not padded a second time').toBe(await topOf(page, '.view'))
     if (size.width >= 768) {
       expect(await topOf(page, '.nav'), 'the rail starts below the status bar too').toBe(STATUS_BAR)
     } else {
       const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-      expect(navBottom, 'the tab bar stays 16px above the bottom edge').toBe(size.height - 16)
+      expect(navBottom, 'the tab bar stays on the bottom edge').toBe(size.height)
     }
     for (const tab of ['market', 'home', 'rebalance', 'log']) {
       await goTab(page, tab as 'home')

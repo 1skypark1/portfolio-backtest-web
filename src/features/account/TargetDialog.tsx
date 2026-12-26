@@ -10,7 +10,7 @@ import { useSession } from './session'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
 import { ErrorBox } from './ui'
-import { useSheetDialog } from '../../components/useSheetDialog'
+import { showSheet, useSheetDialog } from '../../components/useSheetDialog'
 import { passkeysSupported, signWithPasskey } from './webauthn'
 
 const PERIODS: readonly { id: FormRule['period']; label: string }[] = [
@@ -64,7 +64,7 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
       setRead(null)
       setReadFailed(null)
       setForm(emptyForm())
-      dialog.showModal()
+      showSheet(dialog)
     }
     if (!open && dialog.open) dialog.close()
   }, [open, node])
