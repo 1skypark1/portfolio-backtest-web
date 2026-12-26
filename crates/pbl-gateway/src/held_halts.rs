@@ -20,6 +20,12 @@ const MAGIC: &str = "pbl-held-halts v1\n";
 /// Longer than the version and every code together.
 const MAX_FILE: u64 = 4096;
 
+/// The halt a damaged file means. It may have held any halt, and this has to be one that a resume lifts: a write that failed is what
+/// is known.
+pub const DAMAGED_STANDS_FOR: Code = Code::LedgerWriteFailed;
+/// More damaged files than this are not kept apart; then the newest stays where it is and halts each start.
+const MAX_ASIDE: u32 = 999;
+
 /// What the start found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
@@ -33,7 +39,8 @@ pub enum Found {
 enum Stored {
     Nothing,
     Codes(BTreeSet<Code>),
-    /// Halts the next start as it is, so nothing is written over it. It is put aside when no halt is held any more.
+    /// Halts the next start as it is, with [`DAMAGED_STANDS_FOR`]. It is never written over: it is put aside when no halt is held
+    /// any more, or when a file that says more takes its place.
     Damaged,
     /// A write or a removal failed part way.
     Unknown,
@@ -75,8 +82,8 @@ impl HeldHalts {
         let (done, failure) = match &self.stored {
             Stored::Nothing if codes.is_empty() => return,
             Stored::Codes(stored) if stored == codes => return,
-            Stored::Damaged if !codes.is_empty() => return,
-            Stored::Damaged => (self.put_aside(), "HALTS_FILE_REMOVE_FAILED"),
+            Stored::Damaged if codes.is_empty() => (self.put_aside(), "HALTS_FILE_REMOVE_FAILED"),
+            Stored::Damaged if codes.iter().all(|c| *c == DAMAGED_STANDS_FOR) => return,
             _ if codes.is_empty() => (self.remove(), "HALTS_FILE_REMOVE_FAILED"),
             _ => (self.write(codes), "HALTS_FILE_WRITE_FAILED"),
         };
@@ -99,8 +106,8 @@ impl HeldHalts {
     }
 
     /// Like the anchor (L5): temporary file, full sync, rename over the target, sync the folder. A death at any point leaves the old
-    /// file or the new one.
-    fn write(&self, codes: &BTreeSet<Code>) -> io::Result<()> {
+    /// file or the new one. A damaged file is put aside once the new one is whole, so only a death between the two renames leaves none.
+    fn write(&mut self, codes: &BTreeSet<Code>) -> io::Result<()> {
         let tmp = self.dir.join(TMP);
         gone(fs::remove_file(&tmp))?;
         let mut f = OpenOptions::new()
@@ -111,6 +118,9 @@ impl HeldHalts {
         f.write_all(text(codes).as_bytes())?;
         f.sync_all()?;
         drop(f);
+        if matches!(self.stored, Stored::Damaged) {
+            self.put_aside()?;
+        }
         fs::rename(&tmp, self.dir.join(FILE))?;
         self.sync_dir()
     }
@@ -121,15 +131,25 @@ impl HeldHalts {
     }
 
     /// Renames a damaged file to the first free `ledger.halts.broken-<n>`: it is evidence, and it must not halt the next start.
-    fn put_aside(&self) -> io::Result<()> {
-        let free = (1u32..)
-            .map(|n| self.dir.join(format!("{FILE}.broken-{n}")))
-            .find(|p| fs::symlink_metadata(p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
-            .ok_or(io::ErrorKind::AlreadyExists)?;
-        gone(fs::rename(self.dir.join(FILE), free))?;
+    fn put_aside(&mut self) -> io::Result<()> {
+        gone(fs::rename(self.dir.join(FILE), self.free_name()?))?;
+        self.stored = Stored::Unknown; // what is left to do is no longer about the damaged file
         self.sync_dir()?;
         crate::logline("HALTS_FILE_PUT_ASIDE");
         Ok(())
+    }
+
+    /// Runs under the state lock, so a folder that fails ends the search.
+    fn free_name(&self) -> io::Result<PathBuf> {
+        for n in 1..=MAX_ASIDE {
+            let path = self.dir.join(format!("{FILE}.broken-{n}"));
+            match fs::symlink_metadata(&path) {
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(path),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
     }
 
     fn sync_dir(&self) -> io::Result<()> {
@@ -178,6 +198,6 @@ fn parse(text: &str) -> Option<BTreeSet<Code>> {
 }
 
 /// A halt that codes alone describe. One that names orders is lifted order by order (L8, O10), so without them nothing could.
-fn can_be_held(code: Code) -> bool {
+pub fn can_be_held(code: Code) -> bool {
     code.kind() == Kind::Halt && !matches!(code, Code::ReconcileMismatch | Code::UnknownOrder)
 }

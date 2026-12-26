@@ -3,7 +3,7 @@
 //! in-memory view, so the view never gets ahead of the chain. The one exception is [`Core::flush_system_halts`], which
 //! writes the pending memory halts itself because a refusal there must not raise a new one.
 
-use crate::held_halts::{Found, HeldHalts};
+use crate::held_halts::{DAMAGED_STANDS_FOR, Found, HeldHalts, can_be_held};
 use crate::nytime;
 use crate::view::LedgerView;
 use pbl_account::code::Code;
@@ -58,7 +58,8 @@ pub struct Core {
     /// commit them (H1 needs the ledger to remember). Until then `held` remembers them for the next start.
     memory_halts: BTreeSet<Code>,
     /// Halt codes in force in the ledger whose write reported a failure, or that a restart found in the file as well. The ledger
-    /// may still lose that event (L3), so they stay in the file until a later write succeeds. They are no halt of their own.
+    /// may still lose that event (L3), so they stay in the file until a later write succeeds. They are no halt of their own. A halt
+    /// that names orders is left out: the file has no orders, and the failed write is a halt beside it.
     unsettled: BTreeSet<Code>,
     held: HeldHalts,
     anchor_lag: u64,
@@ -105,9 +106,7 @@ impl Core {
                         && tail.iter().all(|e| e.ts == tail[0].ts)
                 });
         let (held, found) = HeldHalts::open(dir);
-        let (unsettled, memory_halts) = halts_at_start(found)
-            .into_iter()
-            .partition(|c| view.halt_codes().contains(c));
+        let (unsettled, memory_halts) = halts_at_start(found, &view.halt_codes());
         Ok(Core {
             dir: dir.to_path_buf(),
             ledger,
@@ -163,6 +162,14 @@ impl Core {
         let (stored, result) = self.append_and_fold(now, evs)?;
         let result = result.map_err(|e| {
             let code = ledger_error_code(&e);
+            if stored {
+                let halts = evs.iter().filter_map(|ev| match ev {
+                    Event::Halt(h) => Some(&h.codes),
+                    _ => None,
+                });
+                self.unsettled
+                    .extend(halts.flatten().filter(|c| can_be_held(**c)));
+            }
             self.raise_write_failure(code, stored);
             CommitError::Failed(code)
         });
@@ -316,22 +323,25 @@ impl Core {
     }
 }
 
-/// The halts a start takes from the file. A damaged file may have held any halt, and the one it stands for has to be one that a
-/// resume lifts: a write that failed (`LEDGER_WRITE_FAILED`) is what is known. The same goes for a ledger that failed its
-/// verification in the last process: this start has just verified the chain and the anchor (L5), and a halt that only
-/// `ledger init --recover` lifts would make the owner archive a ledger that is whole.
-fn halts_at_start(found: Found) -> BTreeSet<Code> {
-    match found {
+/// The halts a start takes from the file: those that the ledger has in force already, and those that it does not have.
+///
+/// A ledger that failed its verification in the last process is a failed write now: this start has just verified the chain and the
+/// anchor (L5), and a halt that only `ledger init --recover` lifts would make the owner archive a ledger that is whole.
+fn halts_at_start(found: Found, in_force: &[Code]) -> (BTreeSet<Code>, BTreeSet<Code>) {
+    let codes = match found {
         Found::Nothing => BTreeSet::new(),
-        Found::Damaged => BTreeSet::from([Code::LedgerWriteFailed]),
-        Found::Codes(codes) => codes
-            .into_iter()
-            .map(|c| match c {
-                Code::LedgerChainBroken | Code::LedgerAnchorMismatch => Code::LedgerWriteFailed,
-                c => c,
-            })
-            .collect(),
-    }
+        Found::Damaged => BTreeSet::from([DAMAGED_STANDS_FOR]),
+        Found::Codes(codes) => codes,
+    };
+    codes
+        .into_iter()
+        .map(|c| match c {
+            Code::LedgerChainBroken | Code::LedgerAnchorMismatch if !in_force.contains(&c) => {
+                Code::LedgerWriteFailed
+            }
+            c => c,
+        })
+        .partition(|c| in_force.contains(c))
 }
 
 fn event_error_name(e: &EventError) -> &'static str {

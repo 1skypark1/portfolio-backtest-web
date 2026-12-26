@@ -12,12 +12,14 @@ use pbl_gateway::broker::Broker;
 use pbl_gateway::clock::{GwClock, ManualGwClock};
 use pbl_gateway::core::Core;
 use pbl_gateway::engine::TossTokenControl;
+use pbl_gateway::held_halts::{Found, HeldHalts};
 use pbl_gateway::keys::MemoryKeyStore;
 use pbl_gateway::run::{self, BrokerFactory, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
 use pbl_toss::{ClientCredentials, HostPolicy, Secret, SystemClock, TossClient};
 use pbl_toss_fake::{Fault, Scenario};
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -318,6 +320,50 @@ async fn the_file_stays_while_the_write_of_the_halt_reports_a_failure() {
     assert_eq!(h.halt_codes(), [Code::LedgerWriteFailed]);
 }
 
+/// The same for a halt that a check records itself. The anchor is behind, so the ledger can lose the event unseen (L5); the file
+/// still has the code, and with it the stop of the reads (H3).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_halt_whose_write_reports_a_failure_is_in_the_file_too() {
+    let h = idle().await;
+    let names = ["ledger.db", "ledger.db-wal"];
+    let before = names.map(|n| std::fs::read(h.dir.join(n)).unwrap());
+    std::fs::create_dir(h.dir.join("ledger.anchor.tmp")).unwrap();
+    h.ctl
+        .add_fault(Fault::ip_not_allowed().on_path("/api/v1/accounts"));
+    h.check(CheckKind::Regular).await;
+    assert_eq!(h.count("HALT"), 1);
+    assert_eq!(
+        on_disk(&h.dir),
+        Some(text("IP_NOT_ALLOWED,LEDGER_WRITE_FAILED"))
+    );
+
+    let dir = h.dir.clone();
+    drop(h);
+    for (name, bytes) in names.iter().zip(before) {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
+    let core = Core::open(&dir).unwrap();
+    assert_eq!(
+        core.all_halt_codes(),
+        [Code::IpNotAllowed, Code::LedgerWriteFailed]
+    );
+}
+
+/// Orders are not in the file, so a halt that names them is left to the ledger and the file stays one that can be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_halt_that_names_orders_is_not_in_the_file() {
+    let h = idle().await;
+    std::fs::create_dir(h.dir.join("ledger.anchor.tmp")).unwrap();
+    let halt = Event::Halt(Halt {
+        codes: vec![Code::UnknownOrder],
+        by: HaltBy::System,
+        order_ids: Some(vec!["synthetic-order-1".into()]),
+    });
+    let now = h.clock.now();
+    assert!(h.gw.core.lock().unwrap().commit(now, &halt).is_err());
+    assert_eq!(on_disk(&h.dir), Some(text("LEDGER_WRITE_FAILED")));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // a file that is not one of ours, or that cannot be read
 
@@ -387,18 +433,48 @@ async fn a_damaged_file_opens_halted_and_is_put_aside_once_the_ledger_has_the_ha
     }
 }
 
-/// A new halt does not write over a damaged file: that file halts the next start already.
+/// A new halt that says more than the damaged file stands for is kept beside it: the damaged one is put aside, not written over.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_damaged_file_is_not_written_over() {
+async fn a_halt_raised_beside_a_damaged_file_is_kept_too() {
     let h = idle().await;
     std::fs::write(h.dir.join(FILE), "damaged").unwrap();
     let h = h.restart();
+    refuse_a_write(&mut h.gw.core.lock().unwrap());
+    assert_eq!(on_disk(&h.dir), Some("damaged".into()));
+
     h.gw.core
         .lock()
         .unwrap()
-        .hold_back_halts(&[Code::IpNotAllowed]);
-    assert_eq!(on_disk(&h.dir), Some("damaged".into()));
-    assert_eq!(h.restart().halt_codes(), [Code::LedgerWriteFailed]);
+        .hold_back_halts(&[Code::AuthInvalid]);
+
+    let aside = std::fs::read_to_string(h.dir.join("ledger.halts.broken-1")).unwrap();
+    assert_eq!(aside, "damaged");
+    assert_eq!(
+        on_disk(&h.dir),
+        Some(text("AUTH_INVALID,LEDGER_WRITE_FAILED"))
+    );
+    let h = h.restart();
+    assert_eq!(h.gw.reads_stopped(), Some(Code::AuthInvalid));
+}
+
+/// Looking for a free name fails (the folder cannot be searched): the attempt ends, since it runs under the state lock.
+#[test]
+fn putting_a_damaged_file_aside_gives_up_when_the_folder_fails() {
+    let dir = tempdir("aside");
+    std::fs::write(dir.join(FILE), "damaged").unwrap();
+    let (mut held, found) = HeldHalts::open(&dir);
+    assert_eq!(found, Found::Damaged);
+    let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o600);
+    let (done, over) = mpsc::channel();
+    std::thread::spawn(move || {
+        held.keep(&BTreeSet::new());
+        let _ = done.send(held);
+    });
+    let held = over.recv_timeout(Duration::from_secs(10));
+    mode(0o700);
+    held.expect("it gives up").keep(&BTreeSet::new());
+    assert_eq!(left(&dir), ["ledger.halts.broken-1"]);
 }
 
 /// `LEDGER_CHAIN_BROKEN` cannot be resumed (section 8.14); the owner would have to archive the ledger. The start has just verified
@@ -415,6 +491,25 @@ async fn a_held_chain_failure_does_not_condemn_a_ledger_that_verifies() {
         resume(&h, vec![Code::LedgerWriteFailed]).await;
         assert_eq!(h.restart().halt_codes(), []);
     }
+}
+
+/// The code in the file is compared with the ledger as it is: one that the ledger has in force adds no other halt.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_failure_that_the_ledger_has_already_is_not_recorded_as_another() {
+    let h = idle().await;
+    let halt = Event::Halt(Halt {
+        codes: vec![Code::LedgerChainBroken],
+        by: HaltBy::System,
+        order_ids: None,
+    });
+    let now = h.clock.now();
+    h.gw.core.lock().unwrap().commit(now, &halt).unwrap();
+    std::fs::write(h.dir.join(FILE), text("LEDGER_CHAIN_BROKEN")).unwrap();
+    let h = h.restart();
+    a_holiday(&h);
+    h.gw.tick();
+    assert_eq!(h.halt_codes(), [Code::LedgerChainBroken]);
+    assert_eq!(h.count("HALT"), 1);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -464,6 +559,8 @@ async fn a_file_that_cannot_be_removed_is_tried_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_file_is_made_while_the_ledger_takes_every_write() {
     let h = idle().await;
+    // a write of the file begins by removing this one, so it also shows a file that was made and removed again
+    std::fs::write(h.dir.join(TMP), "untouched").unwrap();
     h.past_first_reconcile_grace();
     h.check(CheckKind::Regular).await;
     h.gw.owner_halt(HaltBy::OwnerMac).unwrap();
@@ -477,7 +574,7 @@ async fn no_file_is_made_while_the_ledger_takes_every_write() {
         core.commit(h.clock.now(), &Event::Halt(halt)).unwrap();
     }
     h.gw.tick();
-    assert_eq!(left(&h.dir), [] as [&str; 0]);
+    assert_eq!(left(&h.dir), [TMP]);
     let before = h.kinds();
     let h = h.restart();
     a_holiday(&h);
@@ -485,6 +582,6 @@ async fn no_file_is_made_while_the_ledger_takes_every_write() {
     assert_eq!(h.kinds(), before);
     h.advance(60_000);
     resume(&h, vec![Code::OwnerHalt, Code::ClockSkew]).await;
-    assert_eq!(left(&h.dir), [] as [&str; 0]);
+    assert_eq!(left(&h.dir), [TMP]);
     assert_eq!(h.restart().halt_codes(), []);
 }

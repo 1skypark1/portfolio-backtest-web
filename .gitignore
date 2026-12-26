@@ -39,6 +39,7 @@ src/wasm/pkg/
 ledger.sqlite*
 ledger.anchor*
 ledger.halts*
+ledger.broken-*
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
