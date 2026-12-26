@@ -11,6 +11,7 @@ use pbl_account::order::ListKind;
 use pbl_account::reconcile::BrokerOrder;
 use pbl_account::snapshot::{
     Cash, Holding, OpenOrder, PrevClose, Quote, Session, SessionState, Side, Snapshot,
+    is_won_symbol,
 };
 use pbl_account::time::{Millis, TradingDate};
 use pbl_toss::{
@@ -447,6 +448,16 @@ impl Broker {
             let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
             let prices = skew.track(self.api.prices(&refs))?.value;
             for p in prices {
+                // The snapshot does not hold the currency: its readers tell it from the symbol. A price in any other currency
+                // would be read wrong, so it is left out and the symbol has no quote.
+                let expected = if is_won_symbol(&p.symbol) {
+                    pbl_toss::Currency::Krw
+                } else {
+                    pbl_toss::Currency::Usd
+                };
+                if p.currency != expected {
+                    continue;
+                }
                 quotes.push(Quote {
                     symbol: p.symbol,
                     price_usd: dec(&p.last_price)?,
