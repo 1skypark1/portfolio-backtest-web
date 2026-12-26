@@ -13,6 +13,7 @@ pub mod broker;
 pub mod clock;
 pub mod core;
 pub mod engine;
+pub mod held_halts;
 pub mod http;
 pub mod judgment;
 pub mod keys;
