@@ -307,7 +307,9 @@ fn money(d: Dec) -> Value {
 
 fn holdings(s: &State, req: &Req) -> Value {
     let filter = req.q("symbol");
-    let (mut purchase, mut value) = (Dec::ZERO, Dec::ZERO);
+    // the account's sums keep each currency apart, as the broker does
+    let (mut purchase, mut value) = ([Dec::ZERO; 2], [Dec::ZERO; 2]);
+    let (mut any_us, mut all_purchase, mut all_value) = (false, Dec::ZERO, Dec::ZERO);
     let items: Vec<Value> = s
         .holdings
         .values()
@@ -315,11 +317,18 @@ fn holdings(s: &State, req: &Req) -> Value {
         .map(|h| {
             let last = s.quotes.get(&h.symbol).map(|q| q.price).unwrap_or(h.avg_price);
             let (p, v) = (h.quantity.mul(h.avg_price), h.quantity.mul(last));
-            purchase = purchase.add(p);
-            value = value.add(v);
+            let (country, currency) = market_of(&h.symbol);
+            let side = usize::from(currency == "USD");
+            any_us |= side == 1;
+            purchase[side] = purchase[side].add(p);
+            value[side] = value[side].add(v);
+            // the total rate is measured in won
+            let won = if side == 1 { s.scenario.usd_krw_mid } else { Dec::int(1) };
+            all_purchase = all_purchase.add(p.mul(won));
+            all_value = all_value.add(v.mul(won));
             let pl = v.sub(p);
             json!({
-                "symbol": h.symbol, "name": h.name, "marketCountry": "US", "currency": "USD",
+                "symbol": h.symbol, "name": h.name, "marketCountry": country, "currency": currency,
                 "quantity": money(h.quantity), "lastPrice": money(last), "averagePurchasePrice": money(h.avg_price),
                 "marketValue": {"purchaseAmount": money(p), "amount": money(v), "amountAfterCost": money(v)},
                 "profitLoss": {"amount": money(pl), "amountAfterCost": money(pl), "rate": money(pl.div(p)), "rateAfterCost": money(pl.div(p))},
@@ -328,14 +337,14 @@ fn holdings(s: &State, req: &Req) -> Value {
             })
         })
         .collect();
-    let pl = value.sub(purchase);
-    let usd =
-        |d: Dec| json!({"krw": "0", "usd": if items.is_empty() { Value::Null } else { money(d) }});
+    let pl = [value[0].sub(purchase[0]), value[1].sub(purchase[1])];
+    let rate = money(all_value.sub(all_purchase).div(all_purchase));
+    let both = |d: [Dec; 2]| json!({"krw": money(d[0]), "usd": if any_us { money(d[1]) } else { Value::Null }});
     json!({
-        "totalPurchaseAmount": usd(purchase),
-        "marketValue": {"amount": usd(value), "amountAfterCost": usd(value)},
-        "profitLoss": {"amount": usd(pl), "amountAfterCost": usd(pl), "rate": money(pl.div(purchase)), "rateAfterCost": money(pl.div(purchase))},
-        "dailyProfitLoss": {"amount": usd(Dec::ZERO), "rate": "0"},
+        "totalPurchaseAmount": both(purchase),
+        "marketValue": {"amount": both(value), "amountAfterCost": both(value)},
+        "profitLoss": {"amount": both(pl), "amountAfterCost": both(pl), "rate": rate, "rateAfterCost": rate},
+        "dailyProfitLoss": {"amount": both([Dec::ZERO; 2]), "rate": "0"},
         "items": items,
     })
 }
@@ -505,7 +514,11 @@ fn prices(s: &State, req: &Req, now: i64) -> R {
             .quotes
             .get(sym)
             .ok_or((404, "stock-not-found", String::new()))?;
-        let mut v = json!({"symbol": q.symbol, "lastPrice": money(q.price), "currency": "USD"});
+        let currency = s
+            .quote_currency
+            .get(sym)
+            .map_or(market_of(sym).1, String::as_str);
+        let mut v = json!({"symbol": q.symbol, "lastPrice": money(q.price), "currency": currency});
         let ts = match q.time {
             QuoteTime::Now => Some(now),
             QuoteTime::AgeSec(n) => Some(now - n * 1000),
@@ -575,7 +588,7 @@ fn candles(s: &State, req: &Req) -> R {
     };
     let items: Vec<Value> = list
         .iter()
-        .map(|c| json!({"timestamp": t::fmt_kst(ts(c)), "openPrice": money(c.open), "highPrice": money(c.high), "lowPrice": money(c.low), "closePrice": money(c.close), "volume": money(c.volume), "currency": "USD"}))
+        .map(|c| json!({"timestamp": t::fmt_kst(ts(c)), "openPrice": money(c.open), "highPrice": money(c.high), "lowPrice": money(c.low), "closePrice": money(c.close), "volume": money(c.volume), "currency": market_of(sym).1}))
         .collect();
     Ok(json!({"candles": items, "nextBefore": next}))
 }

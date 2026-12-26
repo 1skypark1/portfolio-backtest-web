@@ -102,19 +102,23 @@ pub fn account(gw: &Gateway) -> Value {
     let total = snapshot_total(snap).unwrap_or(Decimal::ZERO);
     let fx = snap.fx_usd_krw.micros();
     let total_krw = total.micros() * fx / 1_000_000;
-    let value_of = |symbol: &str, qty: u64| -> i128 {
-        i128::from(qty) * snap.quote(symbol).map_or(0, |q| q.price_usd.micros())
-    };
+    let value_of = |symbol: &str, qty: u64| snap.value_usd(symbol, qty).unwrap_or(Decimal::ZERO);
     let target_value: i128 = target.map_or(0, |t| {
         t.assets
             .iter()
-            .map(|a| value_of(&a.symbol, snap.holding(&a.symbol).map_or(0, |h| h.qty)))
+            .map(|a| {
+                let qty = snap.holding(&a.symbol).map_or(0, |h| h.qty);
+                value_of(&a.symbol, qty).micros()
+            })
             .sum()
     });
     let mut positions = Vec::new();
     for h in &snap.holdings {
-        let val = value_of(&h.symbol, h.qty);
-        let price = snap.quote(&h.symbol).map_or(Decimal::ZERO, |q| q.price_usd);
+        let known = snap.value_usd(&h.symbol, h.qty);
+        let value = known.unwrap_or(Decimal::ZERO);
+        let val = value.micros();
+        // a holding of unknown value shows no price either
+        let price = known.map_or(Decimal::ZERO, |_| value_of(&h.symbol, 1));
         let asset = target.and_then(|t| t.index_of(&h.symbol).map(|i| (t, i)));
         let (weight, tpct, lo, up, band) = match asset {
             Some((t, i)) => {
@@ -143,7 +147,7 @@ pub fn account(gw: &Gateway) -> Value {
         };
         positions.push(json!({
             "symbol": h.symbol, "qty": h.qty, "priceUsd": money(price),
-            "valueUsd": money(Decimal::from_micros(val).unwrap_or(Decimal::ZERO)),
+            "valueUsd": money(value),
             "weightPct": weight, "targetPct": tpct, "lowerPct": lo, "upperPct": up, "band": band,
         }));
     }
@@ -152,7 +156,7 @@ pub fn account(gw: &Gateway) -> Value {
         for (i, a) in t.assets.iter().enumerate() {
             if snap.holding(&a.symbol).is_none() {
                 let band_bp = t.rule.band_bp().unwrap_or(0);
-                let price = snap.quote(&a.symbol).map_or(Decimal::ZERO, |q| q.price_usd);
+                let price = value_of(&a.symbol, 1);
                 positions.push(json!({
                     "symbol": a.symbol, "qty": 0, "priceUsd": money(price), "valueUsd": "0.00",
                     "weightPct": 0.0, "targetPct": bp_pct(a.weight_bp),

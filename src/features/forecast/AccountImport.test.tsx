@@ -54,11 +54,10 @@ describe('the preview before anything changes', () => {
     expect(preview({ status: { ...running, liveOrders: 2 } })).toContain('아직 끝나지 않은 주문이 2건 있어, 금액에서 그 주문만큼이 빠져 있을 수 있습니다.')
   })
 
-  it('refuses the amount when a Korean holding is in it, and names it', () => {
+  it('takes the amount alone when a Korean holding is in it, and names it', () => {
     const text = preview({ account: { positions: [...account.positions, { ...account.positions[0]!, symbol: '005930' }] } })
-    expect(text).toContain('국내 종목(005930)')
-    expect(text).not.toContain('넣기')
-    expect(text).not.toContain('₩1,000')
+    expect(text).toContain('전망에 자료가 없는 종목(005930)이 있어 비중은 가져오지 않고 금액만 가져옵니다.')
+    expect(text).toContain('넣기')
   })
 
   it('does not say it overwrites a field nothing was typed into', () => {
