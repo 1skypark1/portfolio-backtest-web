@@ -1,8 +1,9 @@
-// The lab's past (backtest) on a phone (#161): one number, one chart, two figures and three rows. Weights are edited in a
+// The lab's past (backtest) on a phone (#161, #186): one number, one chart, two figures, the share of real record and the
+// weights. Weights are edited in a
 // panel that leaves the chart on screen; the conditions, the portfolios and the evidence are in sheets. It draws from the
 // same store and run as the lab of the wide screens (LabTab keeps both mounted), and from 768 that lab is drawn unchanged.
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, useCallback, type RefObject, useId } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode, useCallback, type RefObject, useId } from 'react'
 import { LabTab, type LabScreenProps } from '../components/LabTab'
 import { ResultChart } from '../components/Dashboard'
 import { PeriodControls } from '../components/PeriodControls'
@@ -10,7 +11,6 @@ import { RuleEditor } from '../components/RebalanceControls'
 import { AssetEvidence } from '../components/ReliabilityPanel'
 import { useRun } from '../components/RunContext'
 import { NoticeBar, RunStatus } from '../components/RunStatus'
-import { ScaleSlider } from '../components/WeightBar'
 import { HelpTip } from '../components/HelpTip'
 import { NumberField } from '../components/controls'
 import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from '../components/resultLine'
@@ -19,16 +19,17 @@ import { NewDataNotice, StaleDataWarning } from '../components/shell/DataUpdateN
 import { compactAmount, createMoney, pct, sharePct, signedPct, tone, weightText } from '../lib/format'
 import { actualShare, replacedShare } from '../lib/reliability'
 import { ruleLabel, ruleTiming } from '../lib/rules'
+import { assetColorVar } from '../lib/palette'
 import { BUILTIN_PRESETS, newId } from '../state/defaults'
 import { PERIOD_PRESETS } from '../state/period'
 import { useStore } from '../state/store'
 import { MAX_PORTFOLIOS, type PortfolioDraft, type PresetDefinition } from '../state/types'
 import { isWeightValid, totalWeight } from '../state/weights'
 import { BigNumber } from './BigNumber'
-import { CardList, CardRow } from './CardList'
 import { hiddenConditions, matchingPortfolio, shownResult, type Held, type Shown } from './PhoneLabPast.model'
 import { Sheet } from '../components/Sheet'
 import { useSheetDrag } from '../components/useSheetDrag'
+import './kit.css'
 import './lab-past.css'
 
 export function PhoneLabPast({ phone, ...props }: ComponentProps<typeof LabTab> & { phone: boolean }) {
@@ -41,6 +42,8 @@ type ChartKind = 'growth' | 'drawdown'
 const MAX_AMOUNT = 1_000_000_000_000
 /** One element for every render: the chart would be drawn again for a new one. */
 const DASH_NOTE = <p className="plab__dashnote">점선: 대체·합성 구간</p>
+/** The padding of the card around the chart, both sides together: the plot is reckoned from it before it is drawn. */
+const CARD_PADDING = 32
 
 function PastScreen({ data, update }: LabScreenProps) {
   const { state } = useStore()
@@ -128,6 +131,7 @@ function PastScreen({ data, update }: LabScreenProps) {
           draft={draft}
           chart={chart}
           editing={editing}
+          onChart={setChart}
           onEvidence={() => setOpen('evidence')}
           onWeights={openWeights}
           onPicker={() => {
@@ -136,19 +140,16 @@ function PastScreen({ data, update }: LabScreenProps) {
           }}
           onDataMode={() => rowButton('conditions')}
         />
-        {shown.kind === 'result' ? (
-          <div className="plab__stats" role="group" aria-label="그래프 고르기" data-stale={shown.held || shown.stale}>
-            <Stat label="연평균" value={signedPct(shown.result.metrics.cagr)} valueTone={tone(shown.result.metrics.cagr)} pressed={chart === 'growth'} onPress={() => setChart('growth')} testId="phone-stat-cagr" />
-            <Stat label="최대 낙폭" value={pct(shown.result.metrics.mdd)} valueTone={tone(shown.result.metrics.mdd)} pressed={chart === 'drawdown'} onPress={() => setChart('drawdown')} testId="phone-stat-mdd" />
-          </div>
-        ) : null}
         <RunStatus showNotice={false} />
         {conditions.length > 0 ? (
           <p className="plab__conditions" data-testid="phone-hidden-conditions">
             결과에 반영 중: {conditions.join(' · ')}
           </p>
         ) : null}
-        <div className="plab__mixcard" data-testid="phone-row-weights">
+        <div className="psec plab__mixhead">
+          <h2>비중</h2>
+        </div>
+        <div className="pcard plab__mixcard" data-testid="phone-row-weights">
           {draft ? (
             <button type="button" className="plab__mixbutton" onClick={openWeights}>
               <span className="visually-hidden">비중 고치기</span>
@@ -158,10 +159,10 @@ function PastScreen({ data, update }: LabScreenProps) {
             <p>구성이 없습니다</p>
           )}
         </div>
-        <CardList label="바꿔 보기">
-          <CardRow testId="phone-row-conditions" title="조건" detail={`${period} · 리밸런싱 ${ruleLabel(rule)} · ${monthly}`} onOpen={() => setOpen('conditions')} />
-          <CardRow testId="phone-row-picker" title="구성" detail={draft ? draft.name : '프리셋에서 고르기'} onOpen={() => setOpen('picker')} />
-        </CardList>
+        <div className="pcard pcard--rows plab__nav" role="group" aria-label="바꿔 보기">
+          <NavRow testId="phone-row-conditions" title="조건" detail={`${period} · 리밸런싱 ${ruleLabel(rule)} · ${monthly}`} onOpen={() => setOpen('conditions')} />
+          <NavRow testId="phone-row-picker" title="구성" detail={draft ? draft.name : '프리셋에서 고르기'} onOpen={() => setOpen('picker')} />
+        </div>
         <DataFreshness data={data} />
       </div>
 
@@ -174,7 +175,11 @@ function PastScreen({ data, update }: LabScreenProps) {
         <Picker activeId={draft?.id ?? null} open={open === 'picker'} onDone={() => setOpen(null)} />
       </Sheet>
       <Sheet open={open === 'evidence'} onClose={() => setOpen(null)} title="실제 ETF 기록" testId="phone-evidence">
-        {open === 'evidence' && shown.kind === 'result' ? <AssetEvidence result={shown.result} conversion={shown.conversion} /> : null}
+        {open === 'evidence' && shown.kind === 'result' ? (
+          <div className="pcard plab__evidence">
+            <AssetEvidence result={shown.result} conversion={shown.conversion} />
+          </div>
+        ) : null}
       </Sheet>
     </div>
   )
@@ -186,6 +191,7 @@ interface ResultProps {
   chart: ChartKind
   /** With the weights open the figure's note gives way to the two statistics, whose buttons are out of sight. */
   editing: boolean
+  onChart(chart: ChartKind): void
   onEvidence(): void
   onWeights(): void
   onPicker(): void
@@ -193,17 +199,17 @@ interface ResultProps {
   onDataMode(): void
 }
 
-/** The large figure, what it is made of and how much of it really happened, and the chart. */
-function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker, onDataMode }: ResultProps) {
+/** The large figure under what was put in for it, the chart in its card, the two figures and the share of real record. */
+function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, onPicker, onDataMode }: ResultProps) {
   const { state, dispatch } = useStore()
   const { view } = useRun()
   const { settings } = state
   const conversion = shown.kind === 'result' ? shown.conversion : null
   const money = useMemo(() => (conversion ? createMoney(conversion.displayCurrency, conversion.factor) : null), [conversion])
   const error = view.error ? (
-    <p className="plab__status plab__status--bad" role="alert" data-testid="phone-lab-error">
-      <b>{ENGINE_ERROR_LEAD}</b> {view.error}
-    </p>
+    <StateCard tone="stop" role="alert" testId="phone-lab-error">
+      <b>{ENGINE_ERROR_LEAD}</b> <span>{view.error}</span>
+    </StateCard>
   ) : null
 
   if (shown.kind !== 'result' || !money) {
@@ -211,28 +217,26 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
       <>
         {error}
         {shown.kind === 'computing' ? (
-          <p className="plab__status" role="status" data-testid="phone-computing">
-            계산하는 중입니다.
-          </p>
+          <StateCard role="status" testId="phone-computing">
+            <b>계산하는 중입니다.</b>
+          </StateCard>
         ) : view.error ? null : (
-          <div className="plab__status plab__status--bad" role="status" data-testid="phone-no-result">
-            <p>
-              <b>{NO_RESULT_LEAD}</b> {shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.'}
-            </p>
-            <div className="plab__actions">
+          <StateCard tone="warn" role="status" testId="phone-no-result">
+            <b>{NO_RESULT_LEAD}</b> <span>{shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.'}</span>
+            <span className="plab__actions">
               {draft ? (
-                <button type="button" className="btn" onClick={onWeights}>
+                <button type="button" className="pbtn pbtn--primary" onClick={onWeights}>
                   비중 고치기
                 </button>
               ) : (
-                <button type="button" className="btn" onClick={onPicker}>
+                <button type="button" className="pbtn pbtn--primary" onClick={onPicker}>
                   프리셋 고르기
                 </button>
               )}
               {settings.dataMode === 'actualOnly' ? (
                 <button
                   type="button"
-                  className="btn"
+                  className="pbtn"
                   data-testid="actual-only-off"
                   onClick={() => {
                     onDataMode()
@@ -242,8 +246,8 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
                   합성·대체 포함 장기 비교로 돌아가기
                 </button>
               ) : null}
-            </div>
-          </div>
+            </span>
+          </StateCard>
         )}
       </>
     )
@@ -255,20 +259,31 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
   const replaced = replacedShare(result)
   // What this result was worked out from, which the settings may have left behind.
   const { inputCurrency, initialAmount, monthlyAmount } = shown.conversion
-  const initial = compactAmount(initialAmount, inputCurrency)
-  const paid = monthlyAmount > 0 ? `, 매달 ${compactAmount(monthlyAmount, inputCurrency)} · 넣은 돈 ${money.compact(result.invested)}` : ''
+  const lead = growthLead(initialAmount, monthlyAmount, inputCurrency)
+  const name = <span className="visually-hidden">{result.portfolioName}: </span>
+  const [amount, unit] = splitUnit(money.compact(result.finalValue))
   return (
     <>
       {error}
       <div className="plab__figure" data-stale={dim}>
         {chart === 'growth' ? (
-          <BigNumber hideLabel testId="phone-final" label={result.portfolioName} value={money.compact(result.finalValue)} note={`${result.start} ~ ${result.end} · 처음 ${initial}${paid}`} />
+          <BigNumber
+            testId="phone-final"
+            label={<>{name}{lead}</>}
+            value={<>{amount}{unit ? <small>{unit}</small> : null}</>}
+            note={
+              <>
+                <span className="plab__nowrap">{result.start}</span> ~ <span className="plab__nowrap">{result.end}</span>
+                {monthlyAmount > 0 ? <> · <span className="plab__nowrap">넣은 돈 {money.compact(result.invested)}</span></> : null}
+              </>
+            }
+          />
         ) : (
           <BigNumber
             testId="phone-drawdown"
-            label={result.portfolioName}
+            label={<>{name}{result.metrics.mdd === 0 ? '최대 낙폭' : '가장 크게 떨어졌을 때'}</>}
             value={<span className={`tone-${tone(result.metrics.mdd)}`}>{pct(result.metrics.mdd)}</span>}
-            note={result.metrics.mdd === 0 ? '떨어진 적이 없습니다' : `가장 크게 떨어졌을 때 · 저점 ${result.metrics.mddTroughDate}`}
+            note={result.metrics.mdd === 0 ? '떨어진 적이 없습니다' : `저점 ${result.metrics.mddTroughDate}`}
           />
         )}
       </div>
@@ -278,52 +293,118 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
         </p>
       ) : null}
       {shown.held ? (
-        <p className="plab__status" role="status" data-testid="phone-held">
+        <StateCard tone="warn" role="status" testId="phone-held">
           {/* With the panel open its sum says why. */}
-          <b>마지막 결과를 흐리게 표시 중.</b> {editing ? null : shown.reason}
-        </p>
+          <b>마지막 결과를 흐리게 표시 중.</b> {editing || !shown.reason ? null : <span>{shown.reason}</span>}
+        </StateCard>
       ) : null}
-      <button type="button" className="plab__share" data-testid="phone-actual-share" aria-haspopup="dialog" onClick={onEvidence}>
-        <span>
-          실제 ETF 기록 <b>{sharePct(actual, 0)}</b>
-          {replaced > 0 ? `, 대체·합성 ${sharePct(replaced, 0)}` : ''}
-        </span>
-        <span className="plab__chevron" aria-hidden="true" />
-      </button>
-      <div className="plab__chart" data-stale={dim} data-testid="display-charts">
-        <ResultChart result={result} money={money} kind={chart} phone aside={replaced > 0 ? DASH_NOTE : null} />
+      <div className="pcard plab__chartcard">
+        <div className="pseg" role="group" aria-label="그래프 고르기">
+          <button type="button" aria-pressed={chart === 'growth'} data-testid="phone-stat-cagr" onClick={() => onChart('growth')}>
+            평가액
+          </button>
+          <button type="button" aria-pressed={chart === 'drawdown'} data-testid="phone-stat-mdd" onClick={() => onChart('drawdown')}>
+            낙폭
+          </button>
+        </div>
+        <div className="plab__chart" data-stale={dim} data-testid="display-charts">
+          <ResultChart result={result} money={money} kind={chart} phone padding={CARD_PADDING} aside={replaced > 0 ? DASH_NOTE : null} />
+        </div>
+      </div>
+      <div className="pcard plab__stats" data-stale={dim}>
+        <Stat label="연평균" value={signedPct(result.metrics.cagr)} valueTone={tone(result.metrics.cagr)} testId="phone-cagr" />
+        <Stat label="최대 낙폭" value={pct(result.metrics.mdd)} valueTone={tone(result.metrics.mdd)} testId="phone-mdd" />
+      </div>
+      <div className="pcard pcard--rows plab__sharecard">
+        <button type="button" className="prow plab__share" data-testid="phone-actual-share" aria-haspopup="dialog" onClick={onEvidence}>
+          <span>실제 ETF 기록</span>{' '}
+          <span className="plab__shareend">
+            <span>
+              <b>{sharePct(actual, 0)}</b>
+              {replaced > 0 ? `, 대체·합성 ${sharePct(replaced, 0)}` : ''}
+            </span>
+            <span className="plab__chevron" aria-hidden="true" />
+          </span>
+        </button>
       </div>
     </>
   )
 }
 
-function Stat({ label, value, valueTone, pressed, onPress, testId }: { label: string; value: string; valueTone: string; pressed: boolean; onPress(): void; testId: string }) {
+/** A final amount and its unit word, which the phone sets smaller. */
+function splitUnit(text: string): [string, string] {
+  const match = /^(.*?\d)(만원|억원|원)$/.exec(text)
+  return match ? [match[1]!, match[2]!] : [text, '']
+}
+
+/** What was put in, above the figure it became. */
+function growthLead(initial: number, monthly: number, currency: 'KRW' | 'USD'): string {
+  const word = (value: number): string => compactAmount(value, currency)
+  // 원, 억, 만 and M end in a consonant when read out; K and a bare dollar figure do not.
+  const object = (text: string): string => `${text}${/[원억만M]$/.test(text) ? '을' : '를'}`
+  if (monthly <= 0) return `${object(word(initial))} 넣었다면`
+  if (initial <= 0) return `매달 ${word(monthly)}씩 넣었다면`
+  return `${object(word(initial))} 넣고 매달 ${word(monthly)}씩 더했다면`
+}
+
+function Stat({ label, value, valueTone, testId }: { label: string; value: string; valueTone: string; testId: string }) {
   return (
-    <button type="button" className="plab__stat" aria-pressed={pressed} onClick={onPress} data-testid={testId}>
+    <div className="plab__stat" data-testid={testId}>
       <span>{label}</span>
       <b className={`tone-${valueTone}`}>{value}</b>
-    </button>
+    </div>
   )
 }
 
-/** The weights as one line each, inside a button (spans only). */
+/** The card of something to know or to do about the result: what it is, and what can be pressed about it. */
+function StateCard({ tone: look, role, testId, children }: { tone?: 'warn' | 'stop'; role: 'status' | 'alert'; testId: string; children: ReactNode }) {
+  return (
+    <div className={look ? `pcard pcard--${look} pstate pstate--${look} plab__state` : 'pcard pstate plab__state'} role={role} data-testid={testId}>
+      <span className="pstate__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+          <path d={look ? 'M12 5v9M12 18.5v.01' : 'M5 12h.01M12 12h.01M19 12h.01'} />
+        </svg>
+      </span>
+      <div className="plab__statewords">{children}</div>
+    </div>
+  )
+}
+
+function NavRow({ title, detail, onOpen, testId }: { title: string; detail: string; onOpen(): void; testId: string }) {
+  return (
+    <div className="plab__navrow" data-testid={testId}>
+      <button type="button" className="prow" onClick={onOpen}>
+        <span className="plab__navtext">
+          <b>{title}</b>
+          <span className="plab__detail">{detail}</span>
+        </span>
+        <span className="plab__chevron" aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+/** The weights as one bar and one line each, inside a button (spans only). */
 function Mix({ draft }: { draft: PortfolioDraft }): ReactNode {
   const { data } = useRun()
   const held = draft.assets.filter((a) => a.weight > 0)
   const ticker = (id: string): string => data.manifest.assets[id]?.ticker ?? id
+  if (held.length === 0) return <span className="plab__mix plab__mixrow">비중 없음</span>
   return (
     <span className="plab__mix">
-      {held.length === 0 ? (
-        <span className="plab__mixrow">비중 없음</span>
-      ) : (
-        held.map((a) => (
-          <span className="plab__mixrow" key={a.id}>
-            <span>{ticker(a.id)}</span>{' '}
-            <b>{weightText(a.weight)}%</b>
-            <span className="plab__chevron" aria-hidden="true" />
-          </span>
-        ))
-      )}
+      <span className="pstack" aria-hidden="true">
+        {held.map((a) => (
+          <span key={a.id} style={{ flex: a.weight, background: assetColorVar(a.id) }} />
+        ))}
+      </span>
+      {held.map((a) => (
+        <span className="plab__mixrow" key={a.id}>
+          <span className="pdot" style={{ background: assetColorVar(a.id) }} aria-hidden="true" />
+          <span className="plab__ticker">{ticker(a.id)}</span>{' '}
+          <b>{weightText(a.weight)}%</b>
+          <span className="plab__chevron" aria-hidden="true" />
+        </span>
+      ))}
     </span>
   )
 }
@@ -375,19 +456,57 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
   const assets = data.manifest.assets
   return (
     <section ref={attach} tabIndex={-1} className="plab__editor" role="dialog" aria-labelledby="plab-weights" data-testid="phone-weights" data-sheet="">
-      <header className="plab__editor-head" data-sheet-handle="">
+      <header className="plab__editor-head pshead" data-sheet-handle="">
         <h2 id="plab-weights">비중</h2>
-        <p className={valid ? 'plab__total visually-hidden' : 'plab__total plab__total--bad'} role="status" data-testid="weight-total">
-          합계 <b>{weightText(total)}%</b>
-          {valid ? '' : total > 100 ? `, ${weightText(total - 100)}%p 초과` : `, ${weightText(100 - total)}%p 부족`}
-        </p>
         <button type="button" className="settings__close plab__close" onClick={onClose}>
           닫기
         </button>
+      </header>
+      {draft.assets.length === 0 ? null : (
+        <ul className="pcard pcard--rows plab__weights">
+          {draft.assets.map((asset) => {
+            const ticker = assets[asset.id]?.ticker ?? asset.id
+            const set = (weight: number): void => dispatch({ type: 'setWeight', id: draft.id, assetId: asset.id, weight })
+            const nudge = (event: ReactMouseEvent<HTMLButtonElement>, by: number): void => {
+              // Safari leaves the focus in the field on a press: taken here, so that the field shows the new weight.
+              event.currentTarget.focus({ preventScroll: true })
+              const next = Math.min(100, Math.max(0, Math.round((asset.weight + by) * 100) / 100))
+              if (next !== asset.weight) set(next)
+            }
+            return (
+              <li key={asset.id} className="prow" data-testid="asset-row" data-asset-id={asset.id}>
+                <span className="plab__asset">
+                  <span className="pdot" style={{ background: assetColorVar(asset.id) }} aria-hidden="true" />
+                  <b>{ticker}</b>
+                </span>
+                <div className="pstep plab__step">
+                  <button type="button" aria-label={`${ticker} 비중 1%p 내리기`} aria-disabled={asset.weight <= 0} onClick={(e) => nudge(e, -1)}>
+                    −
+                  </button>
+                  <NumberField label={`${ticker} 비중`} hideLabel value={asset.weight} max={100} decimals={2} suffix="%" testId="weight-input" onCommit={set} />
+                  <button type="button" aria-label={`${ticker} 비중 1%p 올리기`} aria-disabled={asset.weight >= 100} onClick={(e) => nudge(e, 1)}>
+                    +
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <p className="note">{draft.assets.length === 0 ? '종목이 없습니다. ' : ''}종목을 더하고 빼는 일은 iPad와 Mac에서 합니다.</p>
+      {/* Stays at the foot of the panel while the rows scroll under it. */}
+      <footer className="plab__sum">
+        <p className={valid ? 'plab__total' : 'plab__total plab__total--bad'} role="status" data-testid="weight-total">
+          <span>
+            합계 <b>{weightText(total)}%</b>
+          </span>
+          <span className="visually-hidden">, </span>
+          <span>{total > 100 && !valid ? `${weightText(total - 100)}%p 초과` : `남은 비중 ${valid ? 0 : weightText(100 - total)}%p`}</span>
+        </p>
         {valid || draft.assets.length === 0 ? null : (
           <button
             type="button"
-            className="btn btn--block"
+            className="pbtn pbtn--primary"
             data-testid="fill-remainder"
             onClick={() => {
               // The button leaves with the gap it filled; the focus stays in the panel, where Escape works.
@@ -398,23 +517,7 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
             남은 비중 맞추기
           </button>
         )}
-      </header>
-      <ul className="plab__weights">
-        {draft.assets.map((asset) => {
-          const ticker = assets[asset.id]?.ticker ?? asset.id
-          const set = (weight: number): void => dispatch({ type: 'setWeight', id: draft.id, assetId: asset.id, weight })
-          return (
-            <li key={asset.id} data-testid="asset-row" data-asset-id={asset.id}>
-              <span className="plab__asset">
-                <b>{ticker}</b>
-              </span>
-              <ScaleSlider value={asset.weight} assetId={asset.id} label={`${ticker} 비중 슬라이더`} testId="weight-slider" onChange={set} />
-              <NumberField label={`${ticker} 비중`} hideLabel value={asset.weight} max={100} decimals={2} suffix="%" testId="weight-input" onCommit={set} />
-            </li>
-          )
-        })}
-      </ul>
-      <p className="note">{draft.assets.length === 0 ? '종목이 없습니다. ' : ''}종목을 더하고 빼는 일은 iPad와 Mac에서 합니다.</p>
+      </footer>
     </section>
   )
 }
@@ -424,7 +527,7 @@ function Conditions({ draft }: { draft: PortfolioDraft | null }) {
   const { settings } = state
   const own = draft?.rebalance
   return (
-    <>
+    <div className="plab__cond">
       <PeriodControls />
       <section className="plate panel" aria-label="리밸런싱" data-testid="rebalance-controls">
         <div className="title-tip">
@@ -453,7 +556,7 @@ function Conditions({ draft }: { draft: PortfolioDraft | null }) {
           testId="monthly-amount"
         />
       </section>
-    </>
+    </div>
   )
 }
 
@@ -483,7 +586,7 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
     dispatch({ type: 'removePortfolio', id })
     setAsking(null)
     requestAnimationFrame(() => {
-      const rows = box.current?.querySelectorAll<HTMLButtonElement>('[data-testid="phone-pick-portfolio"] .plist__row')
+      const rows = box.current?.querySelectorAll<HTMLButtonElement>('[data-testid="phone-pick-portfolio"] [data-pick-main]')
       const next = rows && rows.length > 0 ? rows[Math.min(at, rows.length - 1)] : box.current?.querySelector<HTMLButtonElement>('[data-testid="phone-pick-preset"] button')
       next?.focus()
     })
@@ -501,49 +604,67 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
     <div ref={box} className="plab__picker">
       {portfolios.length > 0 ? (
         <>
-          <h3 className="subsection-title">지금 구성</h3>
-          <CardList label="지금 구성">
+          <div className="psec">
+            <h2>지금 구성</h2>
+          </div>
+          <ul className="pcard pcard--rows plab__picks" aria-label="지금 구성">
             {portfolios.map((p, at) => (
-              <CardRow
-                key={p.id}
-                testId="phone-pick-portfolio"
-                title={p.name}
-                value={p.id === activeId ? '보는 중' : undefined}
-                onOpen={() => {
-                  dispatch({ type: 'setActive', id: p.id })
-                  onDone()
-                }}
-                detail={asking === p.id ? <span id={question}>지울까요?</span> : undefined}
-                action={
-                  asking === p.id ? (
-                    <span className="plab__confirm">
-                      <button type="button" className="plist__action plab__confirm-yes" aria-label={`${p.name} 지우기`} onClick={() => remove(p.id, at)}>
-                        지우기
-                      </button>
-                      <button type="button" className="plist__action" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
-                        취소
-                      </button>
-                    </span>
-                  ) : (
-                    <button type="button" className="plist__action" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 삭제`} onClick={() => ask(p.id)}>
-                      삭제
+              <li key={p.id} className="plab__pick" data-testid="phone-pick-portfolio">
+                <button
+                  type="button"
+                  className="prow"
+                  data-pick-main=""
+                  aria-current={p.id === activeId ? 'true' : undefined}
+                  onClick={() => {
+                    dispatch({ type: 'setActive', id: p.id })
+                    onDone()
+                  }}
+                >
+                  <span className="plab__navtext">
+                    <b>{p.name}</b>
+                    {p.id === activeId ? <span className="plab__current">✓ 보는 중</span> : null}
+                  </span>
+                </button>
+                {asking === p.id ? (
+                  <div className="plab__confirm">
+                    <span id={question}>지울까요?</span>
+                    <button type="button" className="pbtn pbtn--danger" aria-label={`${p.name} 지우기`} onClick={() => remove(p.id, at)}>
+                      지우기
                     </button>
-                  )
-                }
-              />
+                    <button type="button" className="pbtn" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
+                      취소
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="plab__delete" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 삭제`} onClick={() => ask(p.id)}>
+                    삭제
+                  </button>
+                )}
+              </li>
             ))}
-          </CardList>
+          </ul>
         </>
       ) : null}
-      <h3 className="subsection-title">프리셋</h3>
+      <div className="psec">
+        <h2>프리셋</h2>
+      </div>
       <p className="note">
         {full ? `구성이 ${MAX_PORTFOLIOS}개라 더 담을 수 없습니다. 지금 구성에서 지우면 담을 수 있습니다.` : '프리셋을 고르면 구성이 하나 더해지고, 지금 구성은 그대로 남습니다.'}
       </p>
-      <CardList label="프리셋">
+      <ul className="pcard pcard--rows plab__presets" aria-label="프리셋">
         {presets.map(({ key, preset }) => (
-          <CardRow key={key} testId="phone-pick-preset" title={preset.name} onOpen={full && !matchingPortfolio(portfolios, preset) ? undefined : () => pick(preset)} />
+          <li key={key} data-testid="phone-pick-preset">
+            {full && !matchingPortfolio(portfolios, preset) ? (
+              <div className="prow">{preset.name}</div>
+            ) : (
+              <button type="button" className="prow" onClick={() => pick(preset)}>
+                <span>{preset.name}</span>
+                <span className="plab__chevron" aria-hidden="true" />
+              </button>
+            )}
+          </li>
         ))}
-      </CardList>
+      </ul>
     </div>
   )
 }

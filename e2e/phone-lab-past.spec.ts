@@ -1,4 +1,5 @@
-// The lab's past on a phone (#161): the figure, the chart and the two statistics, weights edited with the chart on screen,
+// The lab's past on a phone (#161, #186): the figure under what was put in, the chart with its choice, the two statistics,
+// the share of real record, weights edited with the chart on screen,
 // the sheets for the conditions, the portfolios and the evidence, and what stays true from 768. Synthetic data only.
 
 import type { Locator, Page } from '@playwright/test'
@@ -60,15 +61,18 @@ test('leads with the final amount, the share of real ETF record and one chart, w
   await expect(final(page)).toHaveText(/원$/)
   await expect(page.getByTestId('phone-actual-share')).toContainText(/실제 ETF 기록 \d/)
   await expect(canvas(page)).toBeVisible()
-  await expect(page.getByTestId('phone-stat-cagr')).toContainText('%')
-  await expect(page.getByTestId('phone-stat-mdd')).toContainText('%')
+  await expect(page.getByTestId('phone-cagr')).toContainText('%')
+  await expect(page.getByTestId('phone-mdd')).toContainText('%')
   await expect(page.getByTestId('panelbar')).toHaveCount(0)
   await expect(page.getByTestId('display').getByTestId('data-freshness')).toBeVisible()
-  // The share of real record sits right under the figure.
-  const figure = (await page.getByTestId('phone-final').boundingBox())!
-  const share = (await page.getByTestId('phone-actual-share').boundingBox())!
-  expect(share.y).toBeGreaterThanOrEqual(figure.y + figure.height - 1)
-  expect((await canvas(page).boundingBox())!.y).toBeGreaterThan(share.y)
+  // What was put in is the name over the figure; the unit word is set smaller.
+  await expect(page.getByTestId('phone-final').locator('.pbig__label')).toContainText('1,000만원을 넣었다면')
+  await expect(page.getByTestId('phone-final').locator('.pbig__value small')).toHaveText('만원')
+  // Figure, chart, the two statistics, the share of real record, the weights: top to bottom.
+  const tops = await Promise.all(
+    [page.getByTestId('phone-final'), canvas(page), page.getByTestId('phone-cagr'), page.getByTestId('phone-actual-share'), page.getByTestId('phone-row-weights')].map(async (part) => (await part.boundingBox())!.y),
+  )
+  expect(tops).toEqual([...tops].sort((a, b) => a - b))
 })
 
 test('writes three years under the chart and amounts beside it, without a press', async ({ page }) => {
@@ -82,6 +86,9 @@ test('writes three years under the chart and amounts beside it, without a press'
   await page.getByTestId('phone-stat-mdd').click()
   await expect.poll(async () => (await written()).filter((text) => /^−?\d+%$/.test(text)).length).toBeGreaterThanOrEqual(3)
   await page.getByTestId('phone-stat-cagr').click()
+  // The plot is reckoned from the card it is in: the dates do not touch.
+  const box = (await canvas(page).boundingBox())!
+  expect(box.width).toBeLessThan(PHONE.width - 32)
   const summary = (await page.getByTestId('display-charts').locator('summary').boundingBox())!
   const note = (await page.locator('.plab__dashnote').boundingBox())!
   // The disclosure and the dash note share one line.
@@ -101,7 +108,7 @@ test('at 320 with doubled text the first and the last year stay under the chart 
   await expect.poll(years).toEqual(['2000', '2014'])
 })
 
-test('the two statistics switch the chart and the large figure', async ({ page }) => {
+test('the choice over the chart switches the chart and the large figure', async ({ page }) => {
   await open(page)
   await expect(page.getByTestId('phone-stat-cagr')).toHaveAttribute('aria-pressed', 'true')
   await page.getByTestId('phone-stat-mdd').click()
@@ -128,7 +135,7 @@ test('edits weights with the chart on screen, dims the last result while they do
 
   const first = weights(page).getByTestId('weight-input').first()
   await first.fill('40')
-  await expect(page.getByTestId('weight-total')).toContainText('%p 부족')
+  await expect(page.getByTestId('weight-total')).toContainText('남은 비중 10%p')
   await expect(page.getByTestId('phone-held')).toContainText('마지막 결과를 흐리게 표시 중.')
   await expect(final(page)).toHaveText(before!)
   await expect(page.locator('.plab__figure')).toHaveCSS('opacity', '0.55')
@@ -163,14 +170,14 @@ test.describe('on a 390x844 phone', () => {
     await row(page, 'weights').click()
     await expect(bar).toBeHidden()
     await expect(menu).toBeHidden()
-    const rows = weights(page).locator('.plab__weights li')
+    const rows = weights(page).getByTestId('asset-row')
     await expect(rows).toHaveCount(4)
-    for (const li of await rows.all()) await expect(li.getByTestId('weight-slider')).toBeInViewport({ ratio: 1 })
+    for (const li of await rows.all()) await expect(li.getByTestId('weight-input')).toBeInViewport({ ratio: 1 })
     await chartAbovePanel(page)
-    // The slider's track starts half a handle inside its box, level with the ticker name.
-    const name = (await rows.first().locator('.plab__asset').boundingBox())!
-    const slider = (await rows.first().locator('.scale').boundingBox())!
-    expect(Math.abs(slider.x + 15 - name.x)).toBeLessThanOrEqual(1)
+    // The sum is there without a scroll, also when it is right.
+    await expect(page.getByTestId('weight-total')).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('weight-total')).toContainText('합계 100%')
+    await expect(page.getByTestId('weight-total')).toContainText('남은 비중 0%p')
 
     await page.keyboard.press('Escape')
     await expect(bar).toBeVisible()
@@ -183,6 +190,34 @@ test.describe('on a 390x844 phone', () => {
     await expect(menu).toBeVisible()
     await expect(row(page, 'weights')).toBeFocused()
   })
+})
+
+test('moves a weight by one point with its buttons, also while its field has the focus', async ({ page }) => {
+  await open(page)
+  await row(page, 'weights').click()
+  const first = weights(page).getByTestId('asset-row').first()
+  const field = first.getByTestId('weight-input')
+  const down = first.getByRole('button', { name: /비중 1%p 내리기$/ })
+  const up = first.getByRole('button', { name: /비중 1%p 올리기$/ })
+  const start = Number(await field.inputValue())
+  await down.click()
+  await expect(field).toHaveValue(String(start - 1))
+  await expect(page.getByTestId('weight-total')).toContainText('남은 비중 1%p')
+  await field.focus()
+  await up.click()
+  await expect(field).toHaveValue(String(start))
+  // The keyboard reaches them and they keep the focus.
+  await up.focus()
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue(String(start + 1))
+  await expect(up).toBeFocused()
+  await expect(page.getByTestId('weight-total')).toContainText('1%p 초과')
+  // The ends of the range: nothing happens and the button keeps the focus.
+  await field.fill('0')
+  await down.focus()
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue('0')
+  await expect(down).toBeFocused()
 })
 
 /** A finger or the mouse pulled from one point by (dx, dy). */
@@ -261,7 +296,7 @@ test('shows why a result is what it is, from the row under the figure, also whil
 
 test('picks a preset as one more portfolio and leaves the saved ones as they were', async ({ page }) => {
   await open(page)
-  const mine = await page.getByTestId('phone-row-picker').locator('.plist__detail').textContent()
+  const mine = await page.getByTestId('phone-row-picker').locator('.plab__detail').textContent()
   await row(page, 'picker').click()
   const sheet = page.getByTestId('phone-picker')
   await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(1)
@@ -492,6 +527,37 @@ for (const [width, height] of [
   })
 }
 
+test('keeps the two statistics side by side at 320', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await open(page)
+  const cagr = (await page.getByTestId('phone-cagr').boundingBox())!
+  const mdd = (await page.getByTestId('phone-mdd').boundingBox())!
+  expect(mdd.y).toBe(cagr.y)
+})
+
+test('offers the periods as buttons of one height, not a broken capsule', async ({ page }) => {
+  for (const width of [320, 402]) {
+    await page.setViewportSize({ width, height: 874 })
+    await open(page)
+    await row(page, 'conditions').click()
+    const sheet = page.getByTestId('phone-conditions')
+    const boxes = await sheet.getByTestId('period-presets').locator('.segmented__item span').evaluateAll((spans) => spans.map((s) => Math.round(s.getBoundingClientRect().height)))
+    expect(new Set(boxes)).toEqual(new Set([50]))
+    expect((await sheet.getByTestId('rule-select').boundingBox())!.height).toBe(50)
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('writes no year over another in the evidence', async ({ page }) => {
+  await open(page)
+  await page.getByTestId('phone-actual-share').click()
+  const overlaps = await page.getByTestId('phone-evidence').locator('.timeline__tick:visible').evaluateAll((ticks) => {
+    const boxes = ticks.map((t) => t.getBoundingClientRect())
+    return boxes.filter((b, i) => i > 0 && b.left < boxes[i - 1]!.right - 0.5).length
+  })
+  expect(overlaps).toBe(0)
+})
+
 test('from 768 the lab is the wide one', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 })
   await open(page)
@@ -526,7 +592,7 @@ test('says how won amounts were converted, with the evidence', async ({ page }) 
 
 test('deletes a portfolio from the picker and keeps the focus in it', async ({ page }) => {
   await open(page)
-  const mine = (await page.getByTestId('phone-row-picker').locator('.plist__detail').textContent())!
+  const mine = (await page.getByTestId('phone-row-picker').locator('.plab__detail').textContent())!
   await row(page, 'picker').click()
   const sheet = page.getByTestId('phone-picker')
   await sheet.getByRole('button', { name: 'QQQ 100%', exact: true }).click()
@@ -534,6 +600,7 @@ test('deletes a portfolio from the picker and keeps the focus in it', async ({ p
   await row(page, 'picker').click()
   await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(2)
   expect(await small(sheet)).toEqual([])
+  await expect(sheet.locator('[data-testid="phone-pick-portfolio"] [aria-current="true"]')).toContainText('QQQ 100%')
   // There is no undo, so the row asks once more before it goes.
   const remove = sheet.getByRole('button', { name: 'QQQ 100% 삭제' })
   const cancel = sheet.getByRole('button', { name: '취소' })
@@ -544,9 +611,17 @@ test('deletes a portfolio from the picker and keeps the focus in it', async ({ p
   await expect(cancel).toBeFocused()
   expect(await small(sheet)).toEqual([])
   expect(await overflowOffenders(page)).toEqual([])
+  // 지우기 is red and is not where 삭제 was: a second press in the same place removes nothing.
+  const yes = sheet.getByRole('button', { name: 'QQQ 100% 지우기' })
+  await expect(yes).toHaveCSS('background-color', 'rgb(215, 0, 21)')
   await page.keyboard.press('Enter')
   await expect(cancel).toHaveCount(0)
   await expect(remove).toBeFocused()
+  const at = (await remove.boundingBox())!
+  await remove.click()
+  const confirm = (await yes.boundingBox())!
+  expect(confirm.y >= at.y + at.height || confirm.x + confirm.width <= at.x).toBe(true)
+  await cancel.click()
   // Another row's button moves the question, and closing the sheet drops it.
   await remove.click()
   await sheet.getByRole('button', { name: `${mine} 삭제` }).click()

@@ -234,3 +234,22 @@
     font-weight: 600;
   }
 }
+
+:where(.app[data-phone='true']) {
+  /* An asset's colour (lib/palette's assetColorVar): a dot beside its name, and one bar of the shares. */
+  .pdot {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+
+  .pstack {
+    display: flex;
+    gap: 2px;
+    height: 14px;
+    overflow: hidden;
+    border-radius: 7px;
+  }
+}
