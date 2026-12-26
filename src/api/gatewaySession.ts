@@ -122,7 +122,8 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
         emit({ kind: 'anon', expired: wasOpen })
       }
       else {
-        const failure = error instanceof GatewayError ? error : new GatewayError(0, 'unexpected')
+        // Dated too: an answer asked for before this read failed is not current (#189).
+        const failure = markAsked(error instanceof GatewayError ? error : new GatewayError(0, 'unexpected'), sent)
         if (options?.keep && kind === 'authed' && lastStatus) emit({ kind: 'authed', status: lastStatus, unread: failure })
         else emit({ kind: 'error', error: failure })
       }

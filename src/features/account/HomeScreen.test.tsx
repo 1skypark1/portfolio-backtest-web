@@ -35,7 +35,7 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(
   gw: Gateway,
   ui: HomeViewProps['ui'] = idle,
-  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, unread, targetNewer, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; unread?: boolean; targetNewer?: boolean; now?: Date } = {},
+  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, unread, targetNewer, targetStale, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; unread?: boolean; targetNewer?: boolean; targetStale?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
@@ -52,6 +52,7 @@ async function renderHome(
           unsure={unsure}
           unread={unread}
           targetNewer={targetNewer}
+          targetStale={targetStale}
           now={now}
           target={{ status: 'ready', data: target }}
           reload={reload}
@@ -366,6 +367,12 @@ describe('The waiting change is drawn from the newer of the two answers (#189)',
     const html = await renderHome(await disagreeing({ status: true, target: true }), idle, { unread: true, targetNewer: true })
     expect(text(html)).toContain('2000-01-09 23:30')
     expect(text(html)).not.toContain(LAST_READ)
+  })
+
+  it('calls a change of a target being read again, or older than the failed read, the last read one', async () => {
+    const html = await renderHome(await disagreeing({ status: true, target: true }), idle, { unread: true, targetNewer: true, targetStale: true })
+    expect(text(html)).toContain('2000-01-09 23:30')
+    expect(text(html)).toContain(LAST_READ)
   })
 
   it('says it is the last read one when neither answer is newer than the failed read', async () => {

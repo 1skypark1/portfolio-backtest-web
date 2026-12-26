@@ -107,6 +107,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       unsure={session.reading || plan.reading || session.unread !== null}
       unread={session.unread !== null}
       targetNewer={read !== null && askedAfter(read, status)}
+      targetStale={target.reading || (read !== null && session.unread !== null && !askedAfter(read, session.unread))}
       reading={session.reading || plan.reading}
       onRetry={() => {
         void session.refresh()
@@ -161,8 +162,10 @@ export interface HomeViewProps {
   onRetry?(): void
   /** `status` is from an earlier read: what it says of a waiting change may no longer hold (#189). */
   unread?: boolean
-  /** `target` was asked for after `status` was, so it says what waits now. */
+  /** `target` was asked for after `status` was, so it says what waits rather than `status`. */
   targetNewer?: boolean
+  /** `target` is being read again, or was asked for before the newest status read that failed: it is not current. */
+  targetStale?: boolean
   now: Date
   target: Resource<TargetState>
   reload: { account(): void; plan(): void; target(): void }
@@ -180,7 +183,7 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, unsure = false, reading = false, unread = false, targetNewer = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, account, plan, unsure = false, reading = false, unread = false, targetNewer = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   const current = plan.status === 'ready' && !unsure ? plan.data : undefined
   const state = homeState(status, current)
   const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
@@ -189,7 +192,8 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
   const kept = useFocusKept('[data-testid="home-status"]')
   const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits and the target view says what it is. A view that was asked for later also says
-  // whether one waits: after a cancel or a proposal whose status read failed, the status is from before it (#189).
+  // whether one waits: after a cancel or a proposal whose status read failed, the status is from before it (#189). While
+  // the status is unread, only such a view that is current keeps the card from being called the last read one.
   const answer = targetNewer ? targetState : null
   const pendingView = answer || status.targetPending ? (targetState?.pending ?? null) : null
   const waitsFrom = answer ? answer.pending?.effectiveAt : status.targetPending ? (pendingView?.effectiveAt ?? status.targetPending.effectiveAt) : undefined
@@ -323,7 +327,7 @@ export function HomeView({ status, account, plan, unsure = false, reading = fals
                   <p>
                     목표 변경이 대기 중입니다. {kstLong(waitsFrom)} (한국 시간)부터 적용됩니다.
                   </p>
-                  {unread && !answer ? <p className="acct-stale">마지막으로 읽은 값입니다. 지금도 대기 중인지는 알 수 없습니다.</p> : null}
+                  {unread && (!answer || targetStale) ? <p className="acct-stale">마지막으로 읽은 값입니다. 지금도 대기 중인지는 알 수 없습니다.</p> : null}
                   {pendingView ? <TargetSummary view={pendingView} /> : null}
                   {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
                   {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (

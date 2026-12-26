@@ -357,6 +357,53 @@ test.describe('home', () => {
     await expect(page.getByTestId('target-cancel')).toHaveCount(0)
   })
 
+  /** Holds the reads of the target until `answer` is called: the gateway has not answered yet. */
+  async function holdTarget(page: Page): Promise<() => void> {
+    let answer = (): void => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    await page.route(
+      (url) => url.pathname === '/api/v1/target',
+      async (route) => {
+        await held
+        await route.fallback()
+      },
+    )
+    return answer
+  }
+
+  test('a failed status read leaves the old card marked while the target is still being read again (#189)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('target-cancel').click()
+    gw.target = { ...gw.target, pending: null }
+    gw.status = { ...gw.status, targetPending: null }
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    const answer = await holdTarget(page)
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 더 이상 없습니다')
+    await expect(page.getByTestId('status-unread')).toBeVisible()
+    await expect(page.getByTestId('target-pending')).toContainText('마지막으로 읽은 값입니다')
+    answer()
+    await expect(page.getByTestId('target-pending')).toHaveCount(0)
+  })
+
+  test('on the return to the app too, a target still being read again is the last read one once the status fails (#189)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('target-pending')).toBeVisible()
+    await expect(page.getByTestId('target-pending')).not.toContainText('마지막으로 읽은 값')
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    const answer = await holdTarget(page)
+    await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByTestId('status-unread')).toBeVisible()
+    await expect(page.getByTestId('target-pending')).toContainText('마지막으로 읽은 값입니다')
+    // The target, asked for after the status read that failed, says what waits now.
+    answer()
+    await expect(page.getByTestId('target-pending')).not.toContainText('마지막으로 읽은 값')
+  })
+
   test('a refused cancel keeps its notice when the status cannot be read after it (#168)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)

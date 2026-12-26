@@ -51,6 +51,17 @@ describe('a read that keeps the open session', () => {
     expect(askedAfter(status, later)).toBe(false)
   })
 
+  it('dates its failure by when it was asked, so that only an answer asked for later outranks it', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    const before = markAsked({}, nextOrdinal())
+    memory.failNext('getStatus', new GatewayError(0, 'network'))
+    await session.load({ keep: true })
+    const failure = (last() as Extract<Phase, { kind: 'authed' }>).unread!
+    expect(askedAfter(markAsked({}, nextOrdinal()), failure)).toBe(true)
+    expect(askedAfter(before, failure)).toBe(false)
+  })
+
   it('keeps the last status and says it was not read, then drops that once it is', async () => {
     const { memory, session, last } = setup()
     await session.load()
