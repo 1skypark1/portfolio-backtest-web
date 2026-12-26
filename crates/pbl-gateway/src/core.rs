@@ -3,7 +3,7 @@
 //! in-memory view, so the view never gets ahead of the chain. The one exception is [`Core::flush_system_halts`], which
 //! writes the pending memory halts itself because a refusal there must not raise a new one.
 
-use crate::held_halts::{DAMAGED_STANDS_FOR, Found, HeldHalts, can_be_held};
+use crate::held_halts::{DAMAGED_STANDS_FOR, Found, HeldHalts, can_be_held, held_as};
 use crate::nytime;
 use crate::view::LedgerView;
 use pbl_account::code::Code;
@@ -35,6 +35,8 @@ pub enum CommitError {
     /// The write failed; the process is halted in memory with this code until it can be written (L3, L6).
     Failed(Code),
     Encode,
+    /// A `RESUME` was not written, because the halts it lifts could not be put in the file for the next start (L3).
+    HaltsNotKept,
 }
 
 pub fn ledger_error_code(e: &LedgerError) -> Code {
@@ -43,7 +45,9 @@ pub fn ledger_error_code(e: &LedgerError) -> Code {
         LedgerError::AlreadyExists(_) | LedgerError::OpenFailed(_) => Code::ConfigInvalid,
         LedgerError::ChainBroken(_) => Code::LedgerChainBroken,
         LedgerError::AnchorMismatch(_) => Code::LedgerAnchorMismatch,
-        LedgerError::WriteFailed(_) | LedgerError::InvalidInput(_) => Code::LedgerWriteFailed,
+        LedgerError::WriteFailed(_)
+        | LedgerError::AnchorFailed(_)
+        | LedgerError::InvalidInput(_) => Code::LedgerWriteFailed,
         LedgerError::ClockSkew { .. } => Code::ClockSkew,
         LedgerError::Locked => Code::LedgerWriteFailed,
     }
@@ -57,9 +61,10 @@ pub struct Core {
     /// it refused ([`Core::hold_back_halts`]). They count as a halt in every gate until [`Core::flush_system_halts`] manages to
     /// commit them (H1 needs the ledger to remember). Until then `held` remembers them for the next start.
     memory_halts: BTreeSet<Code>,
-    /// Halt codes in force in the ledger whose write reported a failure, or that a restart found in the file as well. The ledger
-    /// may still lose that event (L3), so they stay in the file until a later write succeeds. They are no halt of their own. A halt
-    /// that names orders is left out: the file has no orders, and the failed write is a halt beside it.
+    /// Halt codes in force in the ledger whose write reported a failure, or that a restart found in the file as well, or that a
+    /// `RESUME` was to lift whose write is under way or was refused. The next start may not find them in the ledger (L3), so they
+    /// stay in the file until a later write succeeds. They are no halt of their own. A halt that names orders is left out: the file
+    /// has no orders, and the failed write is a halt beside it ([`held_as`] for a `RESUME`, whose failure is not known yet).
     unsettled: BTreeSet<Code>,
     held: HeldHalts,
     anchor_lag: u64,
@@ -158,10 +163,34 @@ impl Core {
     /// or the commit reported an error after its frame reached the disk); then the view folds the list too, as the next start
     /// would, so a committed `HALT` and its `orderIds` are in force even after [`Core::flush_system_halts`] clears the memory
     /// halt.
+    ///
+    /// A `RESUME` lifts its halts only when it is surely committed (L3). They are in the file before it is written, or it is not
+    /// written (`HaltsNotKept`). When its commit reports a failure they stay in force, whatever the ledger says now or at the next
+    /// start: in the view when the `RESUME` is not in the ledger, and in memory when it is, until the next flush writes them again.
     pub fn commit_all(&mut self, now: Millis, evs: &[Event]) -> Result<Vec<u64>, CommitError> {
-        let (stored, result) = self.append_and_fold(now, evs)?;
+        let unsettled_before = self.unsettled.clone();
+        let lifted = self.lifted_by(evs);
+        self.unsettled.extend(&lifted);
+        if !(lifted.is_empty() || self.keep_held_halts()) {
+            self.unsettled = unsettled_before;
+            self.keep_held_halts();
+            return Err(CommitError::HaltsNotKept);
+        }
+        let (stored, result) = match self.append_and_fold(now, evs) {
+            Ok(answer) => answer,
+            Err(e) => {
+                self.unsettled = unsettled_before;
+                self.keep_held_halts();
+                return Err(e);
+            }
+        };
         let result = result.map_err(|e| {
             let code = ledger_error_code(&e);
+            if matches!(e, LedgerError::AnchorFailed(_)) {
+                self.unsettled = unsettled_before; // the RESUME is committed
+            } else if stored {
+                self.memory_halts.extend(lifted); // the view has folded it
+            }
             if stored {
                 let halts = evs.iter().filter_map(|ev| match ev {
                     Event::Halt(h) => Some(&h.codes),
@@ -175,6 +204,14 @@ impl Core {
         });
         self.keep_held_halts();
         result
+    }
+
+    /// The halts in force that a `RESUME` in the list lifts, as the file holds them.
+    fn lifted_by(&self, evs: &[Event]) -> BTreeSet<Code> {
+        if !evs.iter().any(|ev| matches!(ev, Event::Resume(_))) {
+            return BTreeSet::new();
+        }
+        self.view.halt_codes().into_iter().map(held_as).collect()
     }
 
     /// Appends the list in one transaction and folds it if it is in the ledger. Returns whether it is, beside the ledger's answer:
@@ -232,10 +269,10 @@ impl Core {
     }
 
     /// Makes the file say what the ledger does not surely have. Called after every change of that, and by each flush, so that a
-    /// file that could not be written or removed is tried again on every beat.
-    fn keep_held_halts(&mut self) {
+    /// file that could not be written or removed is tried again on every beat. Returns whether the file says it.
+    fn keep_held_halts(&mut self) -> bool {
         let codes = self.memory_halts.union(&self.unsettled).copied().collect();
-        self.held.keep(&codes);
+        self.held.keep(&codes)
     }
 
     pub fn memory_halt_codes(&self) -> Vec<Code> {

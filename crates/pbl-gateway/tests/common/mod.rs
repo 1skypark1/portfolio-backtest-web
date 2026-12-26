@@ -190,6 +190,36 @@ pub async fn start_full_on(
     }
 }
 
+/// The ledger, its WAL, its anchor and the held halts as they are on the disk at one moment.
+pub struct LedgerFiles(Vec<(std::ffi::OsString, Vec<u8>)>);
+
+impl LedgerFiles {
+    fn paths(dir: &std::path::Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                let name = p.file_name().unwrap().to_string_lossy();
+                name.starts_with("ledger.") && p.is_file()
+            })
+            .collect()
+    }
+
+    pub fn now(dir: &std::path::Path) -> LedgerFiles {
+        let read = |p: PathBuf| (p.file_name().unwrap().into(), std::fs::read(&p).unwrap());
+        LedgerFiles(Self::paths(dir).into_iter().map(read).collect())
+    }
+
+    fn put_back(&self, dir: &std::path::Path) {
+        for p in Self::paths(dir) {
+            std::fs::remove_file(p).unwrap();
+        }
+        for (name, bytes) in &self.0 {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+    }
+}
+
 /// Writes an event that changes nothing, at the gateway's time.
 pub fn write_config(gw: &Gateway, core: &mut Core) {
     let config = gw.settings.plan_config();
@@ -204,6 +234,22 @@ impl Harness {
     /// The service stops and starts again on the same folder and the same fake broker: the ledger is reopened and folded, a new
     /// broker client takes the token lock. What a restart keeps is what the ledger holds.
     pub fn restart(self) -> Harness {
+        self.restart_with(|_| {})
+    }
+
+    /// The process is killed and starts again. SQLite tidies its files up when a connection closes, which a killed process does not
+    /// do, so the ledger's files are put back as they are now.
+    pub fn kill(self) -> Harness {
+        let files = LedgerFiles::now(&self.dir);
+        self.killed_at(files)
+    }
+
+    /// Like [`Harness::kill`], at the moment `files` was taken.
+    pub fn killed_at(self, files: LedgerFiles) -> Harness {
+        self.restart_with(|dir| files.put_back(dir))
+    }
+
+    fn restart_with(self, while_stopped: impl FnOnce(&std::path::Path)) -> Harness {
         let Harness {
             dir,
             gw,
@@ -214,6 +260,7 @@ impl Harness {
         } = self;
         let settings = gw.settings.clone();
         drop(gw);
+        while_stopped(&dir);
         let core = Core::open(&dir).expect("the ledger reopens");
         let gw = Arc::new(Gateway::new(core, settings, clock.clone(), push.clone()));
         gw.sync_config();

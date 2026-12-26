@@ -407,6 +407,8 @@ OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
   /\ UNCHANGED <<firstSeen, broker, lastSnap, lastOk, halted, unacked, reported, accepted, baseShown>>
 
 OwnerResumes ==  \* Gateway::resume. Allowed more often than the code allows it: only the per-order acks are asked for here.
+                 \* A RESUME whose write fails (#118) is AnotherWriteFails, after this step when it is in the ledger all the same.
+                 \* So is a halt that a start takes from the file although its RESUME was written.
   /\ CoreFree /\ halted /\ ~ackDue
   /\ halted' = FALSE
   /\ UNCHANGED <<firstSeen, broker, order, base, lastSnap, lastOk, blocked, ackDue, memHalt, check, ghosts>>

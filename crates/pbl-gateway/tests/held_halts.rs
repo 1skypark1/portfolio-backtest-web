@@ -572,7 +572,8 @@ async fn a_file_that_cannot_be_removed_is_tried_again() {
 // ---------------------------------------------------------------------------------------------------------------
 // everything is well
 
-/// Halts that the ledger takes, checks, a resume and a restart leave no trace of the file, and the events are what they were.
+/// Halts that the ledger takes, checks and a restart leave no trace of the file, and the events are what they were. A resume uses it
+/// while it writes (#118) and leaves none.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_file_is_made_while_the_ledger_takes_every_write() {
     let h = idle().await;
@@ -599,6 +600,6 @@ async fn no_file_is_made_while_the_ledger_takes_every_write() {
     assert_eq!(h.kinds(), before);
     h.advance(60_000);
     resume(&h, vec![Code::OwnerHalt, Code::ClockSkew]).await;
-    assert_eq!(left(&h.dir), [TMP]);
+    assert_eq!(left(&h.dir), [] as [&str; 0]);
     assert_eq!(h.restart().halt_codes(), []);
 }

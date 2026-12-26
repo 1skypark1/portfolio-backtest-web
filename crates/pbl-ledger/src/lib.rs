@@ -62,8 +62,11 @@ pub enum LedgerError {
     ChainBroken(String),
     /// Anchor missing, unreadable, ahead of the ledger or disagreeing with it. `LEDGER_ANCHOR_MISMATCH`.
     AnchorMismatch(String),
-    /// Commit or anchor write failed. `LEDGER_WRITE_FAILED`.
+    /// The write failed. The events of a commit that answers this may still be in the file, now or at the next `open`.
+    /// `LEDGER_WRITE_FAILED`.
     WriteFailed(String),
+    /// Only the anchor write failed: the events before it are committed (L5). `LEDGER_WRITE_FAILED`.
+    AnchorFailed(String),
     /// L6. `CLOCK_SKEW`.
     ClockSkew { now_ms: i64, last_ms: i64 },
     /// Another process holds the ledger lock (L7).
@@ -83,7 +86,7 @@ impl LedgerError {
             LedgerError::AlreadyExists(_) => "CONFIG_INVALID",
             LedgerError::ChainBroken(_) => "LEDGER_CHAIN_BROKEN",
             LedgerError::AnchorMismatch(_) => "LEDGER_ANCHOR_MISMATCH",
-            LedgerError::WriteFailed(_) => "LEDGER_WRITE_FAILED",
+            LedgerError::WriteFailed(_) | LedgerError::AnchorFailed(_) => "LEDGER_WRITE_FAILED",
             LedgerError::ClockSkew { .. } => "CLOCK_SKEW",
             LedgerError::Locked => "LEDGER_LOCKED",
             LedgerError::InvalidInput(_) => "LEDGER_INVALID_INPUT",
@@ -100,6 +103,7 @@ impl fmt::Display for LedgerError {
             LedgerError::ChainBroken(m) => write!(f, "LEDGER_CHAIN_BROKEN: {m}"),
             LedgerError::AnchorMismatch(m) => write!(f, "LEDGER_ANCHOR_MISMATCH: {m}"),
             LedgerError::WriteFailed(m) => write!(f, "LEDGER_WRITE_FAILED: {m}"),
+            LedgerError::AnchorFailed(m) => write!(f, "LEDGER_WRITE_FAILED: anchor: {m}"),
             LedgerError::ClockSkew { now_ms, last_ms } => {
                 write!(
                     f,
@@ -826,7 +830,7 @@ impl Ledger {
     fn anchor(&self, seq: u64, hash: Hash) -> Result<(), LedgerError> {
         let written = write_anchor(&self.dir, seq, &hash);
         self.unanchored.set(written.is_err().then_some((seq, hash)));
-        written.map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))
+        written.map_err(|e| LedgerError::AnchorFailed(e.to_string()))
     }
 
     /// Tries the anchor write that failed after the last commit again. It adds no event, and it does nothing when the anchor is not
@@ -840,7 +844,7 @@ impl Ledger {
 
     /// Append one event (L2, L3, L5, L6). The event time is the later of `now_ms` and the previous event's time; a clock more
     /// than 5 s earlier than the previous event is `ClockSkew` and nothing is written. On `WriteFailed` the caller halts;
-    /// if the failure was only the anchor, the event is committed and the next `open` repairs the anchor.
+    /// on `AnchorFailed` too, but the event is committed and the next `open` repairs the anchor.
     pub fn append(
         &mut self,
         now_ms: i64,
@@ -856,7 +860,9 @@ impl Ledger {
     /// the L2 link to the one before it and the L6 time, so the stored events are exactly what `append` one by one at the same
     /// `now_ms` would store. Either all of them are committed or none: any refusal or write failure leaves the ledger as it
     /// was. The anchor (L5) is written once, after the commit, with the last event; if only that write fails the events are
-    /// committed, the error is `WriteFailed` and the next `open` repairs the anchor (its lag is then the batch length).
+    /// committed, the error is `AnchorFailed` and the next `open` repairs the anchor (its lag is then the batch length).
+    /// A `COMMIT` that reports a failure (`WriteFailed`) decides nothing: the tip moves when the batch can be read back, and
+    /// when it cannot, its frames may still be in the WAL, where the next `open` finds them unless a later commit came first.
     /// An empty batch writes nothing.
     pub fn append_all(
         &mut self,
