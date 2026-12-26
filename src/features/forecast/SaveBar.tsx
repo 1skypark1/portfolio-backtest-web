@@ -55,10 +55,21 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
     else replace(outcome)
   }
 
+  // The phone's sheet has its own buttons and washes a state to be acted on (docs/design/phone.md).
+  // `danger` and `wash` are the two delete buttons, red on the wide screen as every delete button there is (#189).
+  const button = (kind: 'primary' | 'danger' | 'wash' | 'plain', quiet = false) =>
+    bare ? `pbtn${kind === 'plain' ? '' : ` pbtn--${kind}`}` : `btn${quiet ? ' btn--quiet' : ''}${kind === 'danger' || kind === 'wash' ? ' btn--destroy' : ''}`
+  const rechecks = link === 'offline' || link === 'broken' || (link === 'ready' && op === null && (mayReappear(state) || isUnsure(state)))
+  // Where the words ask for a check first, the check is the strong button; where they say to save again, 저장 is. While
+  // there is a plan to take or to write over, that choice is what there is to do, and neither of them is.
+  const taking = choosing && other.text !== null
+  const checkFirst = rechecks && current.key !== 'unsure' && !taking
+  const wash = !bare ? '' : current.tone === 'critical' ? ' pcard pcard--stop' : current.tone === 'warning' ? ' pcard pcard--warn' : ' pcard'
+
   return (
-    <section className="plate panel forecast-save" aria-label="저장" data-testid="forecast-save" data-state={current.key}>
+    <section className={bare ? 'forecast-save' : 'plate panel forecast-save'} aria-label="저장" data-testid="forecast-save" data-state={current.key}>
       {bare ? null : <h2 className="panel__title">저장</h2>}
-      <p className="forecast-save__status" role="status" data-testid="forecast-save-status">
+      <p className={`forecast-save__status${wash}`} role="status" data-testid="forecast-save-status">
         {current.tone === 'warning' || current.tone === 'critical' ? <StatusIcon kind={current.tone} /> : null} {current.text}
       </p>
       {showsUnsavedLine(state) ? (
@@ -85,15 +96,15 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
       {choosing ? (
         <div className="forecast-actions" data-testid="forecast-save-choice">
           {other.text !== null ? (
-            <button type="button" className="btn" data-testid="fc-take" onClick={() => send({ type: 'take' })}>
+            <button type="button" className={button('primary')} data-testid="fc-take" onClick={() => send({ type: 'take' })}>
               불러오기
             </button>
           ) : (
-            <button type="button" className="btn" data-testid="fc-keep" onClick={() => send({ type: 'keep' })}>
+            <button type="button" className={button('plain')} data-testid="fc-keep" onClick={() => send({ type: 'keep' })}>
               저장하지 않기
             </button>
           )}
-          <button type="button" className="btn" data-testid="fc-overwrite" onClick={() => send({ type: 'overwrite' })}>
+          <button type="button" className={button('plain')} data-testid="fc-overwrite" onClick={() => send({ type: 'overwrite' })}>
             {other.text !== null ? '덮어쓰기' : '다시 저장'}
           </button>
         </div>
@@ -101,20 +112,20 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
 
       <div className="forecast-actions">
         {link === 'anon' || link === 'expired' ? (
-          <button type="button" className="btn" data-testid="fc-login" onClick={onLogin}>
+          <button type="button" className={button('primary')} data-testid="fc-login" onClick={onLogin}>
             로그인
           </button>
         ) : null}
-        {link === 'offline' || link === 'broken' || (link === 'ready' && op === null && (mayReappear(state) || isUnsure(state))) ? (
-          <button type="button" className="btn" data-testid="fc-recheck" onClick={() => send({ type: 'check' })}>
+        {rechecks ? (
+          <button type="button" className={button(checkFirst ? 'primary' : 'plain')} data-testid="fc-recheck" onClick={() => send({ type: 'check' })}>
             다시 확인
           </button>
         ) : null}
-        <button type="button" className="btn" data-testid="fc-save" disabled={!canSave(state)} onClick={() => send({ type: 'save' })}>
+        <button type="button" className={button(checkFirst || taking ? 'plain' : 'primary')} data-testid="fc-save" disabled={!canSave(state)} onClick={() => send({ type: 'save' })}>
           저장
         </button>
         {version !== null && !confirming ? (
-          <button type="button" className="btn btn--quiet btn--destroy" data-testid="fc-delete" onClick={() => setConfirmDelete(version)}>
+          <button type="button" className={button('wash', true)} data-testid="fc-delete" onClick={() => setConfirmDelete(version)}>
             저장본 지우기
           </button>
         ) : null}
@@ -137,7 +148,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
           <div className="forecast-actions">
             <button
               type="button"
-              className="btn btn--destroy"
+              className={button('danger')}
               data-testid="fc-delete-yes"
               onClick={() => {
                 setConfirmDelete(null)
@@ -146,7 +157,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
             >
               지우기
             </button>
-            <button type="button" className="btn btn--quiet" data-testid="fc-delete-no" onClick={() => setConfirmDelete(null)}>
+            <button type="button" className={button('plain', true)} data-testid="fc-delete-no" onClick={() => setConfirmDelete(null)}>
               취소
             </button>
           </div>
