@@ -115,7 +115,7 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 - **Settings → General → Pull Requests**: **Allow auto-merge**는 켜져 있지만 쓰지 않는다([외부인의 PR](#외부인의-pr)).
 - **Settings → Rules → Rulesets**([ADR 0007](../adr/0007-land-with-a-local-gate.md))
   - `develop`, `main`: **Block force pushes**, **Restrict deletions**. 예외가 없어 소유자에게도 걸린다. `main`의 fast-forward 규칙은 `pre-push` 훅에 있다([브랜치](process.md#브랜치)).
-  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `macos`, `data-gate`, 최신 기준 요구). 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)만 예외라서 `ops/land.sh`의 push가 통과한다. 나중에 초대한 협업자는 PR로만 올린다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
+  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `macos`, `data-gate`, 최신 기준 요구). 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)만 예외("Always")라서 `ops/land.sh`의 push가 통과한다. 나중에 초대한 협업자는 PR로만 올린다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
 
 ## 한계와 아직 모르는 것
 
