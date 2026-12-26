@@ -218,6 +218,37 @@ case "$code" in
   403) skip "the request was stopped by the Host check; the session check was not reached (Serve host unknown)" ;;
   *) fail "an unauthenticated request to the API got HTTP $code instead of 401" ;;
 esac
+
+# ---- 5. what root's cron runs is out of this account's reach, and it runs ---
+# PBL_CANARY_ROOT puts these paths under a test folder that this account owns.
+top="${PBL_CANARY_ROOT:-}"
+owner=0
+if [ -n "$top" ]; then owner="$(id -u)"; fi
+keeper="$top/usr/local/lib/pbl/pbl-keeper.sh"
+if [ ! -e "$keeper" ]; then
+  skip "the keeper is not installed"
+else
+  bad=0
+  for path in /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/local.pbl.gateway.plist \
+    /private/etc /etc/crontab /private/var/db /var/db/pbl-keeper; do
+    if [ -n "$top" ] && [ ! -e "$top$path" ]; then continue; fi
+    if [ -z "$(find "$top$path" -maxdepth 0 ! -type l -user "$owner" ! -perm -020 ! -perm -002 2>/dev/null)" ]; then
+      bad=$((bad + 1))
+    elif [ -z "$top" ] && [ -w "$path" ]; then # an access list can allow what the mode does not
+      bad=$((bad + 1))
+    fi
+  done
+  if [ "$bad" -eq 0 ]; then
+    pass "only root can change the keeper and what it uses"
+  else
+    fail "$bad of the keeper's files or folders are missing or can be changed by someone other than root"
+  fi
+  if [ -n "$(find "$top/var/db/pbl-keeper/state" -mmin -4 2>/dev/null)" ]; then
+    pass "the keeper has looked at the service in the last minutes"
+  else
+    fail "the keeper has not looked at the service in the last minutes; root's cron does not run it"
+  fi
+fi
 echo "NOTE  not covered here: tailnet-outside refusal (check on the phone with Tailscale off, runbook 4.7) and Keychain access from this account"
 
 echo "----"
