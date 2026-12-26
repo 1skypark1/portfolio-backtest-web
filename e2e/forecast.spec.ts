@@ -65,7 +65,7 @@ test('is the tab right after 백테스트 and shows probability, interval, the l
 test('computes without a gateway and says that nothing is saved', async ({ page }) => {
   // the preview server has no gateway: the API answers with the app's own page
   await openForecast(page)
-  await expect(page.getByTestId('forecast-save-status')).toContainText('게이트웨이에 연결하지 못해 저장되지 않습니다')
+  await expect(page.getByTestId('forecast-save-status')).toContainText('Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다. 저장되지 않습니다.')
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   await expect(page.getByTestId('fc-save')).toBeDisabled()

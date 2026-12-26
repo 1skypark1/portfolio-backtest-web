@@ -7,12 +7,12 @@ import type { Account, Gateway, GatewayError, Plan, Position, Status } from '../
 import { StatusIcon } from '../components/controls'
 import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
-import { RESUME_ON_MAC } from '../features/account/haltMessage'
+import { HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, RESUME_ON_MAC, haltTakenDetail } from '../features/account/haltMessage'
 import { homeState } from '../features/account/HomeScreen'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar } from '../features/account/parts'
-import { CHECK_FIRST_TEXT, cutoffPassed, placingOf, rowSentences, toPlace, whichRows } from '../features/account/placing'
+import { CHECK_FIRST_TEXT, cutoffPassed, placingOf, rowSentences, toPlace, whichRows, BY_HAND_TEXT, HALTED_PLAN_TEXT, LAST_PLAN_TEXT, NO_ORDERS_TEXT } from '../features/account/placing'
 import { SlowRetry } from '../features/account/ui'
 import { useNow } from '../features/account/useNow'
 import type { Resource } from '../features/account/useResource'
@@ -23,7 +23,7 @@ import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
 import { useFlight } from './useFlight'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
-import { OPEN_TABS_TEXT, OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './PhoneHomeError'
+import { OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './PhoneHomeError'
 import { UNKNOWN, homeValues, weightVerdict, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
 import { BLOCKED_TITLE, blockedText } from '../features/account/blocked'
 import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
@@ -60,10 +60,12 @@ export interface PhoneHomeViewProps {
   onRetry?(): void
   /** The menu's target sheet, and the menu itself, for what the home only points at. */
   onOpenTarget(): void
+  /** What works without a connection, or null when nothing does (openTabs.ts). */
+  openText?: string | null
   onOpenMenu(): void
 }
 
-export function PhoneHomeView({ status, account, plan, gateway, reload, unread = {}, reading = {}, planReads = 0, onRetry, onOpenTarget, onOpenMenu, checkCode = 'OK' }: PhoneHomeViewProps) {
+export function PhoneHomeView({ status, account, plan, gateway, reload, unread = {}, reading = {}, planReads = 0, onRetry, onOpenTarget, onOpenMenu, checkCode = 'OK', openText = null }: PhoneHomeViewProps) {
   const [planOpen, setPlanOpen] = useState(false)
   const [symbol, setSymbol] = useState<string | null>(null)
   const [totalOpen, setTotalOpen] = useState(false)
@@ -80,9 +82,15 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const neverRead = data !== null && data.asOf === null
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
-  const doubt = Boolean(unread.status ?? unread.plan)
-  // With an account or a plan read again, the Mac was reached: only the status is out.
-  const answered = (data !== null && !unread.account) || (plan.status === 'ready' && !unread.plan)
+  // The answers of one round come in any order, and the card's title must not name one failure after another on the way.
+  // What it says of failed reads is kept until the status has answered, and a failure already said until all three have.
+  const [settled, setSettled] = useState(unread)
+  const pending = Boolean(reading.status || reading.account || reading.plan)
+  if (!pending && (settled.status !== unread.status || settled.account !== unread.account || settled.plan !== unread.plan)) setSettled(unread)
+  const said = reading.status || (pending && (settled.status ?? settled.account ?? settled.plan)) ? settled : unread
+  const doubt = Boolean(said.status ?? said.plan)
+  // With an account or a plan read again, the Mac was reached: only the status is out. A read on its way says nothing yet.
+  const answered = (data !== null && !said.account && !reading.account) || (plan.status === 'ready' && !said.plan && !reading.plan)
   // A status or a plan being read again may have changed already: nothing says to place an order until it has answered.
   const held = Boolean(reading.status || reading.plan)
 
@@ -199,9 +207,9 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     </div>
     )
   const todo = taken ? (
-    <HaltTaken unread={taken.unread} failure={unread.status} answered={answered} onRetry={onRetry} />
+    <HaltTaken unread={taken.unread} failure={said.status} answered={answered} onRetry={onRetry} />
   ) : (
-    <StateCard answered={answered} accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+    <StateCard answered={answered} accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={said} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
   )
   const slots = [<Fragment key="total">{total}</Fragment>, <Fragment key="todo">{todo}</Fragment>]
 
@@ -277,7 +285,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           </section>
         </>
       ) : null}
-      {account.status === 'error' ? <p className="phome__open">{OPEN_TABS_TEXT}</p> : null}
+      {account.status === 'error' && openText ? <p className="phome__open">{openText}</p> : null}
 
       <Sheet open={totalOpen && data !== null} onClose={() => setTotalOpen(false)} title="평가액" testId="total-sheet">
         {data ? (
@@ -455,8 +463,8 @@ function HaltTaken({ unread, failure, answered, onRetry }: { unread: boolean; fa
           </svg>
         </span>
         <div className="phome__head-text">
-          <span className="phome__title">정지 요청은 받아들여졌습니다.</span>{' '}
-          <span className="phome__detail">{unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</span>
+          <span className="phome__title">{HALT_TAKEN_TITLE}</span>{' '}
+          <span className="phome__detail">{haltTakenDetail(unread)}</span>
         </div>
       </div>
       {failure ? (
@@ -509,7 +517,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
   let detail: string
   switch (tone) {
     case 'halted':
-      title = '주문 정지됨'
+      title = HALTED_TITLE
       detail = RESUME_ON_MAC
       break
     case 'short':
@@ -530,7 +538,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
       break
     case 'unknown':
       if (doubt) {
-        const unsure = orders ? '아래는 마지막으로 읽은 계획입니다. 다시 읽기 전에는 내지 마세요.' : '지금 할 일이 있는지 알 수 없습니다.'
+        const unsure = orders ? `아래는 ${LAST_PLAN_TEXT}` : '지금 할 일이 있는지 알 수 없습니다.'
         title = down ? OUTAGE_TITLE : unread.status ? '상태를 다시 읽지 못했습니다' : '계획을 다시 읽지 못했습니다'
         detail = down ? OUTAGE_SOON : unsure
         break
@@ -583,8 +591,8 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
   const noOrders = (withWords: boolean) => (
     <div className="phome__nobot">
       <p data-testid="home-no-orders-note">
-        이 앱은 주문을 내지 않습니다.
-        {withWords && sentences.length === 0 ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null}
+        {NO_ORDERS_TEXT}
+        {withWords && sentences.length === 0 ? <span className={held ? 'phome__held' : undefined}> {BY_HAND_TEXT}</span> : null}
       </p>
       {withWords && sentences.length > 0 ? (
         <ul className={held ? 'phome__sentences phome__held' : 'phome__sentences'}>
@@ -625,16 +633,12 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
       </div>
       {status.halted ? (
         <div className="phome__halt" data-testid="halted-note">
-          <p>새 계획을 내지 않습니다.</p>
+          <p>{NO_NEW_PLAN_TEXT}</p>
           <p>
             정지한 쪽: {haltedByText(status.haltedBy)} · <span className="phome__nw">{kst(status.haltedAt)}</span> <span className="phome__nw">(한국 시간)</span>
           </p>
-          {status.haltCodes.length === 0 ? null : (
-            <p>
-              {status.haltCodes.map((code) => codeLabel(code)).join(' · ')}{' '}
-              <HelpTip title="정지 사유 코드" paragraphs={status.haltCodes.map((code) => `${code} — ${codeLabel(code)}`)} />
-            </p>
-          )}
+          {/* A code without words of its own stands as it is, so that it can be reported. */}
+          {status.haltCodes.length === 0 ? null : <p>{status.haltCodes.map((code) => codeLabel(code)).join(' · ')}</p>}
         </div>
       ) : null}
       {down ? (
@@ -655,7 +659,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
           ) : null}
           {current && unfolded ? (
             <div className="phome__orders">
-              <p className="phome__ref">{down ? '마지막으로 읽은 계획입니다. 다시 읽기 전에는 내지 마세요.' : '정지 전에 나온 계획입니다. 참고용입니다.'}</p>
+              <p className="phome__ref">{down ? LAST_PLAN_TEXT : HALTED_PLAN_TEXT}</p>
               {orders ? <LegRows plan={orders} tifInSheet={orders.state === 'PROPOSED'} /> : null}
               {planButton('계획 자세히 보기', '')}
             </div>

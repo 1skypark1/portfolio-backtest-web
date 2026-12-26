@@ -353,7 +353,7 @@ for (const [name, next, says] of [
 
 for (const [name, answer, says] of [
   ['is refused as malformed', (route: Route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_pending"}' }), 'invalid_pending'],
-  ['loses its connection', (route: Route) => route.abort('internetdisconnected'), '게이트웨이에 연결하지 못했습니다'],
+  ['loses its connection', (route: Route) => route.abort('internetdisconnected'), 'Mac에 연결하지 못했습니다'],
 ] as const) {
   test(`a cancel that ${name} says so and can be sent again (#168)`, async ({ page }) => {
     const gw = freshGateway()

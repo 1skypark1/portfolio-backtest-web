@@ -17,6 +17,7 @@ import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { GearIcon } from '../../components/shell/icons'
 import { BREAKPOINTS } from '../../components/shell/useAppWidth'
 import { UnavailableScreen } from '../../components/UnavailableScreen'
+import { UnreachedScreen, type Again } from '../../components/Unreached'
 import { useTheme, type ChartTheme } from '../../lib/theme'
 import type { LabPortfolios } from '../../state/types'
 import { CashflowPanels } from './CashflowPanels'
@@ -38,6 +39,7 @@ import { useScenarios, type ScenarioView } from './useScenarios'
 
 interface Props {
   load: LoadResult | null
+  again: Again
   onLoaded(data: LoadedData): void
   lab: LabPortfolios | null
   appWidth: number
@@ -64,7 +66,7 @@ export interface PlanViewProps {
   onLogin(): void
 }
 
-export function ForecastScreen({ load, onLoaded, ...rest }: Props) {
+export function ForecastScreen({ load, again, onLoaded, ...rest }: Props) {
   if (!load) {
     return (
       <div className="splash" role="status">
@@ -73,6 +75,7 @@ export function ForecastScreen({ load, onLoaded, ...rest }: Props) {
     )
   }
   if (load.status === 'unavailable') return <UnavailableScreen kind={load.kind} message={load.message} />
+  if (load.status === 'unreached') return <UnreachedScreen again={again} />
   if (load.status === 'missing') return <MissingDataScreen baseUrl={load.baseUrl} problems={load.problems} invalid={load.invalid} onLoaded={onLoaded} />
   return <Workbench data={load.data} {...rest} />
 }
@@ -104,7 +107,7 @@ const PANELS = [
 
 type PanelId = (typeof PANELS)[number]['id']
 
-function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, screen: Screen }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
+function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, screen: Screen }: Omit<Props, 'load' | 'again' | 'onLoaded'> & { data: LoadedData }) {
   const { state: saved, send } = useSavedPlan(visible)
   const { form, generation } = saved
   // Read on every render: the tab stays mounted, and an app left open over a month end must not keep the old month.

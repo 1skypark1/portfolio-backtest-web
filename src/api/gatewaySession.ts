@@ -189,14 +189,18 @@ export function createLatest(): { begin(): AbortSignal; abort(): void } {
   }
 }
 
+const NOT_REACHED_TEXT = 'Mac에 연결하지 못했습니다. Tailscale 연결과 Mac이 켜져 있는지 확인하세요.'
+
 /** What a failed read or action means to the owner, in one line. */
 export function errorText(error: unknown): string {
   if (!(error instanceof GatewayError)) return '예기치 않은 오류가 났습니다.'
+  // The answer of a proxy with nothing behind it is the Mac not reached, as the phone's home titles it.
+  if (error.status === 502) return NOT_REACHED_TEXT
   switch (error.code) {
     case 'network':
-      return '게이트웨이에 연결하지 못했습니다. Tailscale 연결과 Mac이 켜져 있는지 확인하세요.'
+      return NOT_REACHED_TEXT
     case 'bad_response':
-      return '게이트웨이의 답을 읽지 못했습니다. 이 주소가 게이트웨이를 가리키는지 확인하세요.'
+      return 'Mac의 답을 읽지 못했습니다. 이 주소가 Mac의 서비스를 가리키는지 확인하세요.'
     case 'RATE_LIMITED':
       return '요청이 많아 잠시 막혔습니다. 잠시 뒤에 다시 시도하세요.'
     case 'ORIGIN_MISMATCH':
@@ -206,7 +210,7 @@ export function errorText(error: unknown): string {
     case 'SESSION_REQUIRED':
       return SESSION_ENDED_TEXT
     default:
-      return `게이트웨이가 오류를 돌려주었습니다(${error.code}).`
+      return `Mac이 오류를 돌려주었습니다(${error.code}).`
   }
 }
 

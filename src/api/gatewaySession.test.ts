@@ -277,7 +277,14 @@ describe('error sentences', () => {
     expect(errorText(new GatewayError(0, 'network'))).toContain('Tailscale')
     expect(errorText(new GatewayError(200, 'bad_response'))).toContain('읽지 못했습니다')
     expect(errorText(new GatewayError(429, 'RATE_LIMITED'))).toContain('잠시')
-    expect(errorText(new GatewayError(500, 'INTERNAL'))).toBe('게이트웨이가 오류를 돌려주었습니다(INTERNAL).')
+    expect(errorText(new GatewayError(500, 'INTERNAL'))).toBe('Mac이 오류를 돌려주었습니다(INTERNAL).')
     expect(errorText(new Error('x'))).toBe('예기치 않은 오류가 났습니다.')
+  })
+
+  it('says Mac, and says the same of a proxy with nothing behind it as of no answer (the home titles both so)', () => {
+    const down = 'Mac에 연결하지 못했습니다. Tailscale 연결과 Mac이 켜져 있는지 확인하세요.'
+    expect(errorText(new GatewayError(0, 'network'))).toBe(down)
+    expect(errorText(new GatewayError(502, 'HTTP_502'))).toBe(down)
+    expect(errorText(new GatewayError(200, 'bad_response'))).toBe('Mac의 답을 읽지 못했습니다. 이 주소가 Mac의 서비스를 가리키는지 확인하세요.')
   })
 })

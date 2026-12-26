@@ -2,7 +2,7 @@
 // the address moves between the account tabs. On a phone the account tabs are two screens: the home (also what
 // `#/rebalance`, the notification's address, opens) and the log, with 내 메뉴 over both.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AccountScreen, AccountView } from '../features/account/AccountScreen'
 import { LogScreen } from '../features/account/LogScreen'
 import { useSession } from '../features/account/session'
@@ -10,7 +10,8 @@ import { SlowRetry } from '../features/account/ui'
 import type { AccountTabId } from '../router/tabs'
 import { checkCodeOf } from '../features/account/blocked'
 import { PhoneHomeView } from './PhoneHomeView'
-import { OPEN_TABS_TEXT, PlainScreen, ReadFailure } from './PhoneHomeError'
+import { PlainScreen, ReadFailure } from './PhoneHomeError'
+import { forecastHeld, openTabsText, subscribeForecastHeld, type Held } from './openTabs'
 import { MENU_BUTTON, MENU_CLOSED, PhoneMenu } from './PhoneMenu'
 import { KnownHaltCard } from './KnownHalt'
 import { useFlight } from './useFlight'
@@ -23,15 +24,19 @@ interface Props {
   tab: AccountTabId
   onOpenTab(tab: AccountTabId): void
   phone: boolean
+  /** The data the other tabs hold. */
+  held: Omit<Held, 'forecast'>
 }
 
-export function PhoneHome({ phone, ...props }: Props) {
+export function PhoneHome({ phone, held, ...props }: Props) {
   if (!phone) return <AccountScreen tab={props.tab} onOpenTab={props.onOpenTab} />
-  return <PhoneAccount {...props} />
+  return <PhoneAccount {...props} held={held} />
 }
 
-function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
+function PhoneAccount({ tab, onOpenTab, held }: Omit<Props, 'phone'>) {
   const log = tab === 'log'
+  const forecast = useSyncExternalStore(subscribeForecastHeld, forecastHeld, forecastHeld)
+  const openText = openTabsText({ ...held, forecast })
   // Counts the reads nothing was pressed for: the home reads again when it moves.
   const [round, setRound] = useState(0)
   // The home keeps its session through a failed read; the log screen shows the error, as it does from 768.
@@ -59,6 +64,8 @@ function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
           onState={setMenu}
           value={value}
           unavailable={unavailable}
+          // The login screen stands behind the menu on every one of the account's tabs.
+          onLogin={phase.kind === 'anon' ? () => {} : undefined}
           onOpenLog={() => {
             setMenu(MENU_CLOSED)
             onOpenTab('log')
@@ -101,19 +108,20 @@ function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
             <div className="pcard pcard--warn">
               <ReadFailure error={error} failed="status" onRetry={retry} glyph />
             </div>
-            <p className="phome__open">{OPEN_TABS_TEXT}</p>
+            {openText ? <p className="phome__open">{openText}</p> : null}
           </PlainScreen>
         ),
-        open: '시장, 백테스트, 전망은 로그인 없이도 볼 수 있습니다.',
+        // The forecast's saved plan needs the login too.
+        open: '시장과 백테스트는 로그인 없이도 볼 수 있습니다.',
       }}
       content={
-        log ? <LogScreen phone /> : <Home round={`${tab}:${round}`} onOpenTarget={() => setMenu({ menu: false, sub: 'target' })} onOpenMenu={() => setMenu({ menu: true, sub: null })} />
+        log ? <LogScreen phone /> : <Home round={`${tab}:${round}`} openText={openText} onOpenTarget={() => setMenu({ menu: false, sub: 'target' })} onOpenMenu={() => setMenu({ menu: true, sub: null })} />
       }
     />
   )
 }
 
-function Home({ round, onOpenTarget, onOpenMenu }: { round: string; onOpenTarget(): void; onOpenMenu(): void }) {
+function Home({ round, openText, onOpenTarget, onOpenMenu }: { round: string; openText: string | null; onOpenTarget(): void; onOpenMenu(): void }) {
   const { status, unread, reading, gateway, refresh } = useSession()
   // Until a status read sent after an accepted cancel is in, the waiting change on the screen is from before it.
   const { cancel } = useFlight()
@@ -147,6 +155,7 @@ function Home({ round, onOpenTarget, onOpenMenu }: { round: string; onOpenTarget
         plan.reload()
         check.reload()
       }}
+      openText={openText}
       onOpenTarget={onOpenTarget}
       onOpenMenu={onOpenMenu}
     />

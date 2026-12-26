@@ -14,13 +14,15 @@ export interface LoadedData {
 }
 
 /**
- * `missing` also covers files that arrived but failed their checks: `invalid` tells the two apart.
+ * `missing` also covers files that arrived but failed their checks: `invalid` tells the two apart. `unreached` is a file
+ * that was not received (no connection, an error of the server): nothing is known of whether it is there.
  * `unavailable` is neither: the files may be fine, but the engine could not check them (`kind: 'engine'`), or something
  * unexpected broke while reading (`kind: 'unexpected'`). `message` is Korean, ready to show.
  */
 export type LoadResult =
   | { status: 'ready'; data: LoadedData }
   | { status: 'missing'; baseUrl: string; problems: string[]; invalid: boolean }
+  | { status: 'unreached' }
   | { status: 'unavailable'; kind: 'engine' | 'unexpected'; message: string }
 
 /** The result of reading data the user picked: the data, the problems found in it, or an engine failure that says nothing about it. */
@@ -96,23 +98,23 @@ export async function parseData(datasetValue: unknown, manifestValue: unknown): 
 
 /**
  * One JSON file. `missing` marks a file that is simply not there (a 404, or a static host answering a missing path with its
- * index page and a 200), as against `corrupt`, a file that arrived and is broken.
+ * index page and a 200), `corrupt` a file that arrived and is broken, `unreached` one that was not received.
  */
-export type FetchedJson = { value: unknown } | { problem: string; corrupt?: boolean; missing?: boolean }
+export type FetchedJson = { value: unknown } | { problem: string; corrupt?: boolean; missing?: boolean; unreached?: boolean }
 
 export async function fetchJson(url: string, fetcher: typeof fetch): Promise<FetchedJson> {
   let response: Response
   try {
     response = await fetcher(url)
   } catch {
-    return { problem: `${url}에 연결하지 못했습니다.` }
+    return { problem: `${url}에 연결하지 못했습니다.`, unreached: true }
   }
-  if (!response.ok) return { problem: `${url}: 응답 코드 ${response.status}`, ...(response.status === 404 ? { missing: true } : {}) }
+  if (!response.ok) return { problem: `${url}: 응답 코드 ${response.status}`, ...(response.status === 404 ? { missing: true } : { unreached: true }) }
   let body: string
   try {
     body = await response.text()
   } catch {
-    return { problem: `${url}를 받는 중에 연결이 끊겼습니다.` }
+    return { problem: `${url}를 받는 중에 연결이 끊겼습니다.`, unreached: true }
   }
   try {
     return { value: JSON.parse(body) }
@@ -136,7 +138,11 @@ async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<L
   const problems: string[] = []
   if ('problem' in dataset) problems.push(dataset.problem)
   if ('problem' in manifest) problems.push(manifest.problem)
-  if (!('value' in dataset) || !('value' in manifest)) return { status: 'missing', baseUrl, problems, invalid: ('corrupt' in dataset && dataset.corrupt === true) || ('corrupt' in manifest && manifest.corrupt === true) }
+  if (!('value' in dataset) || !('value' in manifest)) {
+    const has = (mark: 'corrupt' | 'unreached'): boolean => [dataset, manifest].some((file) => !('value' in file) && file[mark] === true)
+    const invalid = has('corrupt')
+    return !invalid && has('unreached') ? { status: 'unreached' } : { status: 'missing', baseUrl, problems, invalid }
+  }
   const parsed = await parseData(dataset.value, manifest.value)
   if ('engineError' in parsed) return { status: 'unavailable', kind: 'engine', message: parsed.engineError }
   if ('problems' in parsed) return { status: 'missing', baseUrl, problems: parsed.problems, invalid: true }

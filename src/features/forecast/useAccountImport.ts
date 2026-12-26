@@ -4,6 +4,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { GatewayError, httpGateway, type Account, type Gateway, type Status } from '../../api/gateway'
 import { createLatest } from '../../api/gatewaySession'
+import { forgetWarnings, noteRead, warningsMark } from '../../phone/warnings'
 
 export type ImportState =
   | { kind: 'closed' }
@@ -34,13 +35,18 @@ export function createImportReader(gateway: ImportGateway) {
     open() {
       const signal = latest.begin()
       set({ kind: 'reading' })
+      // What is read here of a halt is as good as any screen's: the warnings hear it, in the order it was asked.
+      const mark = warningsMark()
       Promise.all([gateway.getStatus(signal), gateway.getAccount(signal)]).then(
         ([status, account]) => {
-          if (!signal.aborted) set({ kind: 'preview', account, status })
+          if (signal.aborted) return
+          noteRead(mark, { halted: status.halted, stale: account.stale })
+          set({ kind: 'preview', account, status })
         },
         (error: unknown) => {
           if (signal.aborted) return
           const failure = error instanceof GatewayError ? error : new GatewayError(0, 'unexpected')
+          if (failure.status === 401) forgetWarnings()
           set(failure.status === 401 ? { kind: 'login' } : { kind: 'failed', error: failure })
         },
       )

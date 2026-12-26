@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { GatewayError } from '../../api/gateway'
 import { createMemoryGateway } from '../../api/memoryGateway'
+import { forgetWarnings, knownWarnings, noteWarnings } from '../../phone/warnings'
 import { examples } from '../../test-support/gatewayExamples'
 import { createImportReader } from './useAccountImport'
 
@@ -35,6 +36,36 @@ describe('reading the account to import', () => {
     reader.open()
     await settle()
     expect(reader.getState()).toMatchObject({ kind: 'failed', error: { code: 'network' } })
+  })
+
+  it('tells the warning line what it read of the halt, so a resume is not said to be a halt any more', async () => {
+    forgetWarnings()
+    noteWarnings({ halted: true, short: true })
+    const reader = createImportReader(createMemoryGateway(examples))
+    reader.open()
+    await settle()
+    expect(knownWarnings()).toEqual(['short'])
+  })
+
+  it('does not take back a halt that was said while its read was on the way', async () => {
+    forgetWarnings()
+    const gateway = createMemoryGateway(examples)
+    const hold = gateway.holdNext('getAccount')
+    const reader = createImportReader(gateway)
+    reader.open()
+    noteWarnings({ halted: true })
+    hold.release()
+    await settle()
+    expect(knownWarnings()).toEqual(['halted'])
+  })
+
+  it('forgets the warnings when the gateway says there is no session', async () => {
+    noteWarnings({ halted: true, stale: true })
+    const gateway = createMemoryGateway(examples)
+    gateway.session = false
+    createImportReader(gateway).open()
+    await settle()
+    expect(knownWarnings()).toEqual([])
   })
 
   it('drops an answer that comes after it was closed', async () => {

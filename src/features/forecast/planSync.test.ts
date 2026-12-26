@@ -610,7 +610,7 @@ describe('a write read as not arrived, which still may', () => {
     expect(said(s)).not.toContain('지우지 못했습니다')
     s.send({ type: 'check' })
     s.got(0, null)
-    expect([cashOf(s), noteText(s.state.note)]).toEqual([100, '게이트웨이에 저장한 인생 계획을 지웠습니다. 이 화면의 입력은 남아 있습니다.'])
+    expect([cashOf(s), noteText(s.state.note)]).toEqual([100, 'Mac에 저장한 인생 계획을 지웠습니다. 이 화면의 입력은 남아 있습니다.'])
   })
 
   it('a delete read a second time still does not suggest saving', () => {

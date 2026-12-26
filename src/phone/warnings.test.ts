@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError, type Account, type Plan, type Status } from '../api/gateway'
-import { applyRead, forgetWarnings, knownWarnings, noteWarnings, readWarnings, subscribeWarnings, warningsFrom, warningsMark } from './warnings'
+import { applyRead, forgetWarnings, knownWarnings, noteRead, noteWarnings, readWarnings, shownWarnings, subscribeWarnings, warningsFrom, warningsMark } from './warnings'
 
 const status = (halted: boolean) => ({ halted }) as Status
 const plan = (state: string, funded: boolean) => ({ state, funded }) as Plan
@@ -74,5 +74,23 @@ describe('what the line knows', () => {
     expect(knownWarnings()).toEqual(['halted', 'stale'])
     applyRead(warningsMark(), [])
     expect(knownWarnings()).toEqual([])
+  })
+
+  it('takes a read of some kinds by the same order: what was said since stays, the other kinds are untouched', () => {
+    noteWarnings({ halted: true, short: true })
+    const mark = warningsMark()
+    noteRead(mark, { halted: false, stale: true })
+    expect(knownWarnings()).toEqual(['short', 'stale'])
+    const earlier = warningsMark()
+    noteWarnings({ halted: true })
+    noteRead(earlier, { halted: false, stale: false })
+    expect(knownWarnings()).toEqual(['halted', 'short'])
+  })
+})
+
+describe('what the line says', () => {
+  it('names no short of dollars while orders are halted: that plan is from before the halt', () => {
+    expect(shownWarnings(['halted', 'short', 'stale'])).toEqual(['halted', 'stale'])
+    expect(shownWarnings(['short', 'stale'])).toEqual(['short', 'stale'])
   })
 })

@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom'
 import { Bracketed } from '../components/Bracketed'
 import { focusLost } from '../components/focus'
 import { kstLong } from '../features/account/money'
-import { dismissFailed, dismissOutcome, dismissSignOutFailed, HALT_REFUSED_EARLIER, resendHalt, type Ask, type Flight } from './flight'
+import { HALT_REFUSED_EARLIER, HALT_SENDING_TEXT, HALT_TAKEN_OPEN_HOME, HALT_TAKEN_UNTIL_LOGIN, haltFailedText, haltTakenText } from '../features/account/haltMessage'
+import { dismissFailed, dismissOutcome, dismissSignOutFailed, resendHalt, type Ask, type Flight } from './flight'
 import { useFlight } from './useFlight'
 import './request.css'
 
@@ -36,7 +37,7 @@ interface Place {
 function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes, loggedOut, hearing }: Flight, { said, saysSending, resends }: Place): Line[] {
   const lines: Line[] = []
   const resend = { label: '다시 보내기', testId: 'halt-resend', onPress: resendHalt }
-  if (sending && !saysSending) lines.push({ key: 'sending', testId: 'halt-sending', text: '정지를 보내는 중입니다. 아직 답이 없습니다.', actions: sending.slow && !resends ? [resend] : [] })
+  if (sending && !saysSending) lines.push({ key: 'sending', testId: 'halt-sending', text: HALT_SENDING_TEXT, actions: sending.slow && !resends ? [resend] : [] })
   if (failed) {
     // A refusal for want of a session says to log in until a login is open again; then it can be sent from here.
     const earlier = failed.ended && !loggedOut
@@ -44,21 +45,14 @@ function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes,
       key: 'failed',
       testId: 'halt-failed',
       wrong: true,
-      text: earlier ? HALT_REFUSED_EARLIER : failed.ended ? failed.message : `주문 정지 요청이 실패했습니다. ${failed.message} 정지 상태를 확인하세요.`,
+      text: earlier ? HALT_REFUSED_EARLIER : failed.ended ? failed.message : haltFailedText(failed.message),
       // Without a session there is nothing to send it through.
       actions: [...((failed.ended && loggedOut) || resends ? [] : [resend]), { label: '확인', onPress: dismissFailed }],
     })
   }
   if (halt && !said) {
     // Nothing reads the state until a login.
-    const text = loggedOut
-      ? '정지 요청은 받아들여졌습니다. 로그인하기 전에는 상태를 알 수 없습니다.'
-      : halt.unread
-        ? '주문 정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.'
-        : hearing
-          ? '정지 요청은 받아들여졌습니다. 상태를 읽는 중입니다.'
-          : // From 768 the market, the backtest and the forecast have no session: nothing is on its way there.
-            '정지 요청은 받아들여졌습니다. 홈을 열면 상태를 읽습니다.'
+    const text = loggedOut ? HALT_TAKEN_UNTIL_LOGIN : halt.unread || hearing ? haltTakenText(halt.unread) : HALT_TAKEN_OPEN_HOME
     lines.push({ key: 'halt', testId: 'halt-accepted', text })
   }
   if (cancel?.unread) lines.push({ key: 'cancel', testId: 'cancel-accepted', text: '목표 변경 취소 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.' })

@@ -28,7 +28,7 @@ import { defaultTab, isAccountTab } from '../router/tabs'
 export { daysSince } from './shell/DataFreshness'
 
 export function AppShell() {
-  const { load, setLoad, update } = useLabData()
+  const { load, setLoad, again, update } = useLabData()
   const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
   const phone = appWidth < BREAKPOINTS.tablet
   // The address names the tab (`#/rebalance`), so a notification can open a screen and Back returns to the last tab.
@@ -64,7 +64,7 @@ export function AppShell() {
   useEffect(() => watchKeyboardClose(window), [])
   const current = TABS.find((t) => t.id === tab)!
   const marketOpen = tab === 'market' && !current.locked
-  const marketLoad = useMarketData(marketOpen)
+  const market = useMarketData(marketOpen)
   const view = useKeptScroll<HTMLElement>(tab, phone)
 
   return (
@@ -84,15 +84,15 @@ export function AppShell() {
         <main className="view" ref={view}>
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
-            <PhoneLabPast phone={phone} load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+            <PhoneLabPast phone={phone} load={load} again={again} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
           {forecastOpened ? (
             <div className="view__pane" hidden={tab !== 'forecast'}>
-              <PhoneLabFuture phone={phone} load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
+              <PhoneLabFuture phone={phone} load={load} again={again} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
             </div>
           ) : null}
-          {marketOpen ? <PhoneMarket phone={phone} state={marketLoad} /> : null}
-          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} /> : null}
+          {marketOpen ? <PhoneMarket phone={phone} state={market.load} again={market.again} /> : null}
+          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} held={{ market: market.load?.status === 'ready', lab: load?.status === 'ready' }} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
         </main>
         <p className="visually-hidden" role="status">

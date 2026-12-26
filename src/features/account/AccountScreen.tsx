@@ -37,7 +37,10 @@ export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTabId; 
   // was pressed on the screen, so a failed read keeps it (and what is typed in it) and says so.
   useReread(() => {
     if (phase.kind === 'error') check()
-    else void value?.refresh()
+    else if (value) void value.refresh()
+    // A first read still open may have been answered before the app went away (a halt made on the Mac meanwhile): the
+    // new one counts, as on the phone.
+    else if (phase.kind === 'checking') void reread()
   })
   // The home and the rebalance say a taken halt first, with the retry: this notice would stand above it.
   const { halt } = useFlight()

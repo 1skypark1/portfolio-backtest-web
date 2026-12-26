@@ -22,6 +22,7 @@ import { useTheme } from '../lib/theme'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { type NoPlan, answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, stayWords, steppedAge, taxWords, unusedFlows } from './PhoneLabFuture.model'
+import { setForecastHeld } from './openTabs'
 import { Sheet } from '../components/Sheet'
 import './lab-future.css'
 
@@ -61,6 +62,9 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
   }, [saved.wipes])
 
   const none = noPlan(saved)
+  const held = !none
+  // The home names this tab among those that work without a connection while a plan is on it.
+  useEffect(() => setForecastHeld(held), [held])
 
   return (
     <div

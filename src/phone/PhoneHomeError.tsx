@@ -1,5 +1,5 @@
 // The phone home's screens when there is nothing to show yet: reading, not read, or the gateway out of reach. They have the
-// same title and cards as the home, and say which tabs work without a connection.
+// same title and cards as the home.
 
 import type { ReactNode } from 'react'
 import { GatewayError } from '../api/gateway'
@@ -10,7 +10,6 @@ import { HelpTip } from '../components/HelpTip'
 export const outage = (error: unknown): boolean => error instanceof GatewayError && (error.code === 'network' || error.status === 502)
 
 export const OUTAGE_TITLE = 'Mac에 연결하지 못했습니다'
-export const OPEN_TABS_TEXT = '시장, 백테스트, 전망은 연결 없이도 볼 수 있습니다.'
 
 /** Which request failed. Only the status read being out says that the service is down. */
 export type Failed = 'status' | 'account' | 'plan'
@@ -54,8 +53,8 @@ export function ReadFailure({ error, failed, onRetry, titled = true, glyph = fal
           {OUTAGE_SOON} <OutageHelp />
         </p>
       ) : (
-        // the error's own words would say the Mac was not reached
-        <p>{failed === 'status' && answered ? '잠시 뒤 다시 시도하세요.' : errorText(error)}</p>
+        // One request out while another answered: the error's own words would say the Mac was not reached.
+        <p>{outage(error) || (failed === 'status' && answered) ? '잠시 뒤 다시 시도하세요.' : errorText(error)}</p>
       )}
       {onRetry ? (
         <button type="button" className="pbtn pbtn--primary" onClick={onRetry} data-testid="retry">

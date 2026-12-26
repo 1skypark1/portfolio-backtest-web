@@ -6,12 +6,12 @@ import { useState } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
 import { useFlight } from '../../phone/useFlight'
-import { RESUME_ON_MAC } from './haltMessage'
+import { haltTakenText, haltedNoteText } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, type Placing, UNFUNDED_TEXT } from './placing'
+import { AFTER_CUTOFF_TEXT, BY_HAND_TEXT, CHECK_FIRST_TEXT, CUTOFF_HELP, NO_ORDERS_TEXT, WHOLE_PLAN_TEXT, notNowText, placingOf, rowSentences, sellsFirst, sellsOnlyText, toPlace, whichRows, type Placing, UNFUNDED_TEXT } from './placing'
 import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
@@ -110,7 +110,7 @@ export function NoPlanCard({ checkCode }: { checkCode: string | null }) {
 export function HaltedNote({ planShown }: { planShown: boolean }) {
   return (
     <div className="acct-notice acct-notice--stop" data-testid="rebalance-halted">
-      정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}{RESUME_ON_MAC}
+      {haltedNoteText(planShown)}
     </div>
   )
 }
@@ -122,7 +122,7 @@ export function HaltedNote({ planShown }: { planShown: boolean }) {
 function HaltTakenNote({ unread, reading, onRetry }: { unread: boolean; reading: boolean; onRetry(): void }) {
   return (
     <div className="acct-notice" data-testid="rebalance-halt-taken" data-says="halt" role="status" tabIndex={-1}>
-      <p>정지 요청은 받아들여졌습니다. {unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</p>
+      <p>{haltTakenText(unread)}</p>
       {unread && !reading ? (
         <button type="button" className="btn" onClick={onRetry} data-testid="halt-reread">
           다시 시도
@@ -284,30 +284,6 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
   )
 }
 
-/** What becomes of the buys of a plan short of dollars. */
-
-/** Why the plan's orders are not to be placed now, where the steps to place them would be. */
-function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
-  switch (placing) {
-    case 'held':
-      return '다시 읽기 전에는 내지 마세요.'
-    case 'placed':
-      return placedText(plan)
-    case 'unfunded':
-      return `${UNFUNDED_TEXT} 할 수 있는 일은 “달러” 카드에 있습니다.`
-    case 'halted':
-      return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
-    case 'unread':
-      return '상태나 계획을 다시 읽지 못해 지금 내도 되는지 알 수 없습니다. 이 계획의 주문을 내지 마세요.'
-    case 'passed':
-      return `컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지났습니다. 지금 내지 마세요.`
-    case 'closed':
-      return plan.state === 'EXECUTING'
-        ? '이 계획의 주문은 이미 모두 묶여 있습니다. 다시 내면 같은 주문이 한 번 더 나갑니다.'
-        : `이 계획은 “${codeLabel(plan.state)}” 상태입니다. 이 계획의 주문을 내지 마세요.`
-  }
-}
-
 /** The steps to place a plan by hand, or why not to. Orders already placed, or of an ended or halted plan, could be placed twice or against the halt (#169, #191). */
 function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
   // A read, a halt or the cutoff can take the steps away while a "?" in them has the focus: the reason they went takes it,
@@ -334,7 +310,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
   const all = whichRows(plan) === 'all'
   return (
     <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
-      <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+      <p className="acct-value">{`${NO_ORDERS_TEXT} ${BY_HAND_TEXT}`}</p>
       {toPlace(plan) ? <p className="acct-value" data-testid="check-first">{CHECK_FIRST_TEXT}</p> : null}
       <ol className="acct-steps">
         {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
@@ -347,7 +323,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
         )}
         {sellsOnly ? (
           <li data-testid="manual-sells-only">
-            {sellsOnlyStart(all)}(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
+            {sellsOnlyText(all, '(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다)')}
           </li>
         ) : null}
         {rowSentences(plan).map(({ kind, text }) => (
@@ -356,7 +332,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
           </li>
         ))}
         <li>
-          컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
+          컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. {AFTER_CUTOFF_TEXT} <HelpTip title="컷오프" paragraphs={[CUTOFF_HELP]} />
         </li>
       </ol>
     </Card>

@@ -1,6 +1,7 @@
 // A phone screen's own read of the gateway. The phone reads again without being asked (the app comes back, a notification
-// is tapped), so unlike `useResource` it keeps what it last read through a failed read, and says that it did (`unread`).
-// Only the newest read counts.
+// is tapped), so it keeps what it last read through a failed read and says that it did (`unread`). `useResource` with
+// `keep` does the same, except that it lets go of a kept answer of "nothing": here that one stays too, and the reads that
+// answered are counted and told (`reads`, `onRead`). Only the newest read counts.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GatewayError, type Gateway } from '../api/gateway'

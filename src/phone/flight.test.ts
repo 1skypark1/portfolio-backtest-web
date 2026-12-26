@@ -133,7 +133,7 @@ describe('a halt made on the phone', () => {
     const done = requestHalt(gw.gateway)
     gw.sent[0]!.refuse(lost())
     await done
-    expect(readFlight().failed?.message).toContain('게이트웨이에 연결하지 못했습니다')
+    expect(readFlight().failed?.message).toContain('Mac에 연결하지 못했습니다')
     expect(readFlight().halt).toBeNull()
     dismissFailed()
     expect(readFlight().failed).toBeNull()

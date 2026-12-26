@@ -45,25 +45,13 @@ function haltedWithBothSides(): FakeGateway {
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`the halted card and its "?" can be read, in ${colorScheme}`, async ({ page }) => {
+  test(`the halted card can be read, in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     await open(page, haltedWithBothSides())
     const card = page.getByTestId('home-status')
     await unfold(page)
     await expect(card.getByTestId('leg-row')).toHaveCount(2)
     expect(await faintText(page, '[data-testid="home-status"]')).toEqual([])
-
-    await card.getByRole('button', { name: '정지 사유 코드 설명' }).click()
-    const box = card.getByRole('dialog', { name: '정지 사유 코드' })
-    expect(await faintText(page, '.tip__pop')).toEqual([])
-    // The ring round 닫기 is seen against the box it stands on.
-    const close = box.getByRole('button', { name: '닫기' })
-    await close.focus()
-    await page.keyboard.press('Shift+Tab')
-    await page.keyboard.press('Tab')
-    await expect(close).toBeFocused()
-    const [ring, ground] = await close.evaluate((el) => [getComputedStyle(el).outlineColor, getComputedStyle(el.closest('.tip__pop')!).backgroundColor])
-    expect(ring).not.toBe(ground)
   })
 }
 
@@ -210,10 +198,6 @@ test('a halt: a red card, with who, when, the codes and when the values were rea
   await page.keyboard.press('Enter')
   await expect(toggle).toBeFocused()
   await expect(card.getByTestId('leg-row')).toHaveCount(0)
-  await card.getByRole('button', { name: '정지 사유 코드 설명' }).click()
-  await expect(page.locator('.tip__pop')).toContainText('OWNER_HALT')
-  await page.keyboard.press('Escape')
-  await expect(card.getByRole('button', { name: '정지 사유 코드 설명' })).toBeFocused()
   await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
   // The danger wash, the title in the danger red, and the words beside the colour.
   await expect(card).toHaveCSS('background-color', 'rgb(255, 236, 235)')

@@ -1,7 +1,8 @@
 // What of a plan may be placed by hand now. Every width asks here before it says to place anything (#169, #191).
 
 import type { Leg, Plan } from '../../api/gateway'
-import { MATCH_LABEL } from './labels'
+import { MATCH_LABEL, codeLabel } from './labels'
+import { kst } from './money'
 
 /** After the cutoff an order is bound to no plan (docs/CONTRACT.md §8.10). The cutoff itself, and a time that cannot be read, count as passed. */
 export const cutoffPassed = (plan: Plan, now: Date): boolean => !(now.getTime() < Date.parse(plan.cutoffAt))
@@ -115,3 +116,48 @@ export const rowText = (plan: Plan): string =>
 
 /** Why nothing is left to place (`placed`). */
 export const placedText = (plan: Plan): string => `${rowText(plan)}${plan.funded ? '' : ' 매수 줄은 달러가 부족해 지금 내지 않습니다.'}`
+
+/** Said of every plan's orders: the app never places one. */
+export const NO_ORDERS_TEXT = '이 앱은 주문을 내지 않습니다.'
+export const BY_HAND_TEXT = '토스 앱에서 직접 냅니다.'
+
+/** The start of what is said of a plan short of dollars where its ways out are not drawn. */
+export const SHORT_PLAN_TEXT = '계획은 있지만 매수에 쓸 달러가 모자랍니다.'
+
+/** Where the steps to place a plan would be, or on the line over a plan that is shown for reference. */
+export const HELD_TEXT = '다시 읽기 전에는 내지 마세요.'
+export const BEING_READ_TEXT = '다시 읽는 중입니다. 읽기 전에는 내지 마세요.'
+export const CUTOFF_PASSED_TEXT = '컷오프가 지났습니다. 지금 내지 마세요.'
+export const LAST_PLAN_TEXT = `마지막으로 읽은 계획입니다. ${HELD_TEXT}`
+export const UNREAD_PLAN_TEXT = `다시 읽지 못했습니다. 마지막으로 읽은 계획이니 ${HELD_TEXT}`
+export const HALTED_PLAN_TEXT = '주문 정지 중이라 참고용입니다. 정지 전에 나온 계획입니다.'
+
+/** Why the plan's orders are not to be placed now, where the steps to place them would be. */
+export function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
+  switch (placing) {
+    case 'held':
+      return HELD_TEXT
+    case 'placed':
+      return placedText(plan)
+    case 'unfunded':
+      return `${UNFUNDED_TEXT} 할 수 있는 일은 “달러” 카드에 있습니다.`
+    case 'halted':
+      return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
+    case 'unread':
+      return '상태나 계획을 다시 읽지 못해 지금 내도 되는지 알 수 없습니다. 이 계획의 주문을 내지 마세요.'
+    case 'passed':
+      return `컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지났습니다. 지금 내지 마세요.`
+    case 'closed':
+      return plan.state === 'EXECUTING'
+        ? '이 계획의 주문은 이미 모두 묶여 있습니다. 다시 내면 같은 주문이 한 번 더 나갑니다.'
+        : `이 계획은 “${codeLabel(plan.state)}” 상태입니다. 이 계획의 주문을 내지 마세요.`
+  }
+}
+
+/** The step about the plan that binds the sells alone; `beside` is what a screen adds about its own rows. */
+export const sellsOnlyText = (all: boolean, beside = ''): string =>
+  `${sellsOnlyStart(all)}${beside}, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.`
+
+/** After the day and hour of the cutoff. */
+export const AFTER_CUTOFF_TEXT = '컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다.'
+export const CUTOFF_HELP = '컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.'

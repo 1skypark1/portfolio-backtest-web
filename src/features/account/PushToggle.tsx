@@ -7,7 +7,7 @@ import { PushError, enablePush, readPushState, type PushState } from './push'
 
 const FAILURE_TEXT = {
   blocked: '알림이 차단되어 있습니다. 기기의 설정에서 이 앱의 알림을 허용한 뒤 다시 누르세요.',
-  'no-key': '게이트웨이에 알림 키가 없습니다. 서비스를 설치한 Mac에서 키를 확인하세요.',
+  'no-key': 'Mac에 알림 키가 없습니다. 서비스를 설치한 Mac에서 키를 확인하세요.',
   unsupported: '이 기기에서는 알림을 쓸 수 없습니다. 홈 화면에 추가한 앱에서 여세요.',
   failed: '알림을 켜지 못했습니다. 다시 시도하세요.',
 } as const

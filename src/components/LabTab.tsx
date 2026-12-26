@@ -11,6 +11,7 @@ import { useBacktest } from '../state/useBacktest'
 import { MissingDataScreen } from './MissingDataScreen'
 import { RunContext } from './RunContext'
 import { UnavailableScreen } from './UnavailableScreen'
+import { UnreachedScreen, type Again } from './Unreached'
 import type { DataUpdate } from './shell/DataUpdateNotice'
 import { LabScreen } from './shell/LabScreen'
 
@@ -27,6 +28,7 @@ interface LabViewProps {
 
 interface Props extends LabViewProps {
   load: LoadResult | null
+  again: Again
   onLoaded(data: LoadedData): void
   share: ShareRequest | null
   /** The forecast copies a portfolio from here. */
@@ -35,7 +37,7 @@ interface Props extends LabViewProps {
   screen?: ComponentType<LabScreenProps>
 }
 
-export function LabTab({ load, onLoaded, share, onPortfolios, screen = LabScreen, ...viewProps }: Props) {
+export function LabTab({ load, again, onLoaded, share, onPortfolios, screen = LabScreen, ...viewProps }: Props) {
   if (!load) {
     return (
       <div className="splash" role="status">
@@ -44,6 +46,7 @@ export function LabTab({ load, onLoaded, share, onPortfolios, screen = LabScreen
     )
   }
   if (load.status === 'unavailable') return <UnavailableScreen kind={load.kind} message={load.message} />
+  if (load.status === 'unreached') return <UnreachedScreen again={again} />
   if (load.status === 'missing') return <MissingDataScreen baseUrl={load.baseUrl} problems={load.problems} invalid={load.invalid} onLoaded={onLoaded} />
   return <LabWorkbench data={load.data} share={share} onPortfolios={onPortfolios} screen={screen} {...viewProps} />
 }

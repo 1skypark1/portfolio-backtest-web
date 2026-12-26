@@ -8,10 +8,9 @@ import { pctText } from './money'
 export function HaltCodes({ codes, className }: { codes: readonly string[]; className: string }) {
   return (
     <ul className={className}>
+      {/* A code with words of its own is not shown; one without is, so that it can be reported. */}
       {codes.map((code) => (
-        <li key={code}>
-          <code>{code}</code> {codeLabel(code) === code ? '' : `— ${codeLabel(code)}`}
-        </li>
+        <li key={code}>{codeLabel(code) === code ? <code>{code}</code> : codeLabel(code)}</li>
       ))}
     </ul>
   )

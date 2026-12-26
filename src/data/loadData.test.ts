@@ -71,16 +71,25 @@ describe('loadData', () => {
     expect(fallback.status === 'missing' && fallback.invalid).toBe(false)
   })
 
-  it('reports a connection lost while reading the body', async () => {
+  it('says of a connection lost while reading the body that the files were not received', async () => {
     const dropped = () => ({ ok: true, status: 200, text: async () => { throw new TypeError('network error') } }) as unknown as Response
     const result = await loadData('/d/', fakeFetch({ '/d/dataset.json': dropped, '/d/manifest.json': dropped }))
-    expect(result.status === 'missing' && result.invalid).toBe(false)
-    if (result.status === 'missing') expect(result.problems).toHaveLength(2)
+    expect(result).toEqual({ status: 'unreached' })
   })
 
-  it('survives a network failure', async () => {
-    const result = await loadData('/d/', (async () => { throw new TypeError('offline') }) as unknown as typeof fetch)
-    expect(result.status).toBe('missing')
+  it('says the same of a network failure and of a server that answers with an error, never that there are no files', async () => {
+    expect(await loadData('/d/', (async () => { throw new TypeError('offline') }) as unknown as typeof fetch)).toEqual({ status: 'unreached' })
+    const down = () => new Response('', { status: 502 })
+    expect(await loadData('/d/', fakeFetch({ '/d/dataset.json': down, '/d/manifest.json': down }))).toEqual({ status: 'unreached' })
+    // One file there is not and one not received: whether the data is absent is not known.
+    expect(await loadData('/d/', fakeFetch({ '/d/manifest.json': down }))).toEqual({ status: 'unreached' })
+  })
+
+  it('keeps a broken file broken when the other was not received', async () => {
+    const cut = () => new Response('{"schemaVersion":1,"dates":[', { status: 200 })
+    const down = () => new Response('', { status: 502 })
+    const result = await loadData('/d/', fakeFetch({ '/d/dataset.json': cut, '/d/manifest.json': down }))
+    expect(result.status === 'missing' && result.invalid).toBe(true)
   })
 })
 

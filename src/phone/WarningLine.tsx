@@ -1,12 +1,12 @@
 // One line over every tab but home when something needs a look; pressing it goes home. It takes no room otherwise.
 
 import { useSyncExternalStore } from 'react'
-import { WARNING_TEXT, knownWarnings, subscribeWarnings } from './warnings'
+import { WARNING_TEXT, knownWarnings, shownWarnings, subscribeWarnings } from './warnings'
 import './warning.css'
 
 /** It reads nothing itself: the session behind 내 메뉴 does (useMenuSession.ts), and the home and a halt say what they saw. */
 export function WarningLine({ onOpenHome }: { onOpenHome(): void }) {
-  const warnings = useSyncExternalStore(subscribeWarnings, knownWarnings, knownWarnings)
+  const warnings = shownWarnings(useSyncExternalStore(subscribeWarnings, knownWarnings, knownWarnings))
 
   if (warnings.length === 0) return null
   return (

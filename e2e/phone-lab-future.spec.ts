@@ -323,7 +323,7 @@ test('tries again without a gateway', async ({ page }) => {
   server.status = 503
   await page.goto('/#/forecast')
   const none = page.getByTestId('phone-no-plan')
-  await expect(none).toContainText('게이트웨이에 연결하지 못해')
+  await expect(none).toContainText('Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다.')
   server.status = null
   let answer = () => {}
   await page.route('**/api/v1/life-plan*', async (route) => {

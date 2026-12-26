@@ -30,7 +30,7 @@ export function homeValues(account: Account): HomeValues {
   const fx = money(account.fxUsdKrw) && !zero(account.fxUsdKrw)
   const empty = usd && zero(account.totalUsd)
   const krw = usd && money(account.totalKrw) && (empty || (fx && !zero(account.totalKrw)))
-  const why = unpriced.length > 0 ? `${unpriced.join(', ')}의 시세나 환율을 몰라 평가액을 낼 수 없습니다.` : !usd ? '게이트웨이가 평가액을 내지 못했습니다.' : !krw ? '환율을 몰라 원화를 낼 수 없습니다.' : ''
+  const why = unpriced.length > 0 ? `${unpriced.join(', ')}의 시세나 환율을 몰라 평가액을 낼 수 없습니다.` : !usd ? 'Mac이 평가액을 내지 못했습니다.' : !krw ? '환율을 몰라 원화를 낼 수 없습니다.' : ''
   const weights = !account.positions.some((p: Position) => p.band !== 'untracked' && unpriced.includes(p.symbol))
   return { usd, krw, fx, cash: cashMoney, weights, unpriced, why }
 }

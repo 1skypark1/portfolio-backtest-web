@@ -64,7 +64,7 @@ function targetMessage(error: unknown): string {
       case 'target-unchanged':
         return '현재 목표와 같습니다. 바꾼 것이 없습니다.'
       case 'invalid_target':
-        return '게이트웨이가 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
+        return 'Mac이 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
       case 'UV_REQUIRED':
         return '방금 한 패스키 확인이 이 변경에 인정되지 않았습니다. 다시 시도하세요.'
     }

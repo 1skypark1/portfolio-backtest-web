@@ -79,7 +79,7 @@ test('says so when a halt from another tab was taken and the status cannot be re
   await page.getByTestId('halt-confirm').click()
   await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다')
   await page.keyboard.press('Escape')
-  await expect(page.getByTestId('halt-accepted')).toContainText('주문 정지 요청은 받아들여졌습니다')
+  await expect(page.getByTestId('halt-accepted')).toContainText('정지 요청은 받아들여졌습니다')
 })
 
 test('the head is a 28px title that folds to a 17px bar once the screen is scrolled', async ({ page }) => {
@@ -131,7 +131,9 @@ for (const [name, width, size] of [['at 320', 320, '100%'], ['at the doubled tex
     await open(page, gw, '#/market')
     await page.addStyleTag({ content: `html { font-size: ${size} }` })
     const line = page.getByTestId('phone-warning')
-    await expect(line).toContainText('주문 정지됨 · 달러 부족 · 오래된 데이터')
+    // The fixture's plan is short of dollars and from before the halt: the line does not call for it (#197).
+    await expect(line).toContainText('주문 정지됨 · 오래된 데이터')
+    await expect(line).not.toContainText('달러 부족')
     const cut = await line.locator('.pwarn__text').evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight])
     expect(cut.every((over) => over <= 1), `cut by ${cut}`).toBe(true)
     expect(await overflowOffenders(page)).toEqual([])

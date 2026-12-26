@@ -144,7 +144,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
 
       {confirming ? (
         <div className="forecast-save__confirm" data-testid="forecast-delete-confirm">
-          <p className="note">게이트웨이에 저장한 인생 계획을 지웁니다. 되돌릴 수 없습니다. 이 화면의 입력은 남습니다.</p>
+          <p className="note">Mac에 저장한 인생 계획을 지웁니다. 되돌릴 수 없습니다. 이 화면의 입력은 남습니다.</p>
           <div className="forecast-actions">
             <button
               type="button"

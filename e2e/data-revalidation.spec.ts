@@ -238,6 +238,7 @@ for (const width of [402, 768, 1024, 1440]) {
       await failure
       await shows('6,123.45', '+4.11%')
       await expect(page.getByTestId('market-unreadable')).toHaveCount(0)
+      await expect(page.getByTestId('market-unreached')).toHaveCount(0)
       await expect(warning(page)).toHaveCount(1)
 
       offline = false
@@ -437,6 +438,7 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(finalValue(page)).toHaveText(before)
       await expect(notice(page)).toHaveCount(1)
       await expect(page.getByTestId('missing-data')).toHaveCount(0)
+      await expect(page.getByTestId('unreached')).toHaveCount(0)
 
       offline = false
       // A same-date publish can expose the new manifest before the matching dataset.
@@ -484,8 +486,8 @@ for (const width of [402, 768, 1024, 1440]) {
         await page.route(`**/data/${file}.json`, (route) => offline ? route.abort('internetdisconnected') : route.fallback())
       }
       await page.goto('/#/market')
-      await expect(page.getByTestId('market-unreadable')).toBeVisible()
-      await expect(page.getByTestId('missing-data')).toBeAttached()
+      await expect(page.getByTestId('market-unreached')).toBeVisible()
+      await expect(page.getByTestId('unreached')).toBeAttached()
       offline = false
       await foreground(page)
       await expect(page.getByTestId(width < 768 ? 'phone-market-list' : 'market-table')).toBeVisible()

@@ -10,18 +10,24 @@ import { revalidationFetch, useForegroundRevalidation } from './useForegroundRev
 
 export function useLabData() {
   const [load, setLoad] = useState<LoadResult | null>(null)
+  // Files that were not received are asked for again by hand: the newest request is the one that counts.
+  const [attempt, setAttempt] = useState(0)
+  const [settled, setSettled] = useState(-1)
   useEffect(() => {
     let current = true
     // loadData does not reject, but the gate must never outlive a surprise: a rejection becomes a screen too.
-    void loadData()
+    void loadData(undefined, attempt === 0 ? fetch : revalidationFetch)
       .catch((error: unknown): LoadResult => ({ status: 'unavailable', kind: 'unexpected', message: `데이터를 여는 중에 예기치 않은 오류가 났습니다: ${error instanceof Error ? error.message : String(error)}` }))
       .then((result) => {
-        if (current) setLoad(result)
+        if (!current) return
+        setLoad((known) => (known?.status === 'ready' ? known : result))
+        setSettled(attempt)
       })
     return () => {
       current = false
     }
-  }, [])
+  }, [attempt])
+  const again = { reading: settled !== attempt, read: () => setAttempt((n) => n + 1) }
   const served = load?.status === 'ready' && load.data.origin === 'served' ? load.data : null
   // Newest server generation seen by a check or a reload; the notice compares it with the screen when rendering.
   const [newest, setNewest] = useState<string | null>(null)
@@ -33,7 +39,8 @@ export function useLabData() {
   useForegroundRevalidation({ enabled: canCheck, requestInProgress: load === null || reloading }, async (fetcher) => {
     if (!served) {
       const recovered = await loadData(undefined, fetcher)
-      if (recovered.status === 'ready') setLoad((current) => current?.status === 'ready' ? current : recovered)
+      // An answer also ends "not received": it may be that the files are not there.
+      setLoad((current) => (current?.status !== 'ready' && (recovered.status === 'ready' || (current?.status === 'unreached' && recovered.status !== 'unreached')) ? recovered : current))
       return
     }
     const result = await fetchJson(`${dataBaseUrl()}manifest.json`, fetcher)
@@ -63,5 +70,5 @@ export function useLabData() {
       setReloading(false)
     }
   }
-  return { load, setLoad, update: updateAvailable ? { reload, reloading } : null }
+  return { load, setLoad, again, update: updateAvailable ? { reload, reloading } : null }
 }

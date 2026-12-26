@@ -5,6 +5,7 @@ import { SLOW_MS, errorText } from '../../api/gatewaySession'
 import { Bracketed } from '../../components/Bracketed'
 import { focusIfLost } from '../../components/focus'
 import { HelpTip, type HelpTipProps } from '../../components/HelpTip'
+import { STATUS_UNREAD_TEXT } from './haltMessage'
 import type { Resource } from './useResource'
 
 export { errorText }
@@ -60,7 +61,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
 export function StatusUnread({ onRetry }: { onRetry(): void }) {
   return (
     <div className="acct-error" role="alert" data-testid="status-unread">
-      <p className="acct-error__text">상태를 다시 읽지 못했습니다. 정지 상태와 장부는 마지막으로 읽은 값입니다. 다시 읽기 전에는 주문을 내지 마세요.</p>
+      <p className="acct-error__text">{STATUS_UNREAD_TEXT}</p>
       <button type="button" className="btn" onClick={onRetry} data-testid="status-retry">
         다시 시도
       </button>

@@ -3,6 +3,7 @@ import { newStay } from '../features/forecast/housingModel'
 import { DEFAULT_TAX, EMPTY_FORM, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { initialState, step, type SyncEvent, type SyncState } from '../features/forecast/planSync'
 import { documentText } from '../features/forecast/planDocument'
+import { saveStatus } from '../features/forecast/saveText'
 import { answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
 
 const work = EMPTY_FORM.incomes[0]!
@@ -94,12 +95,23 @@ describe('noPlan', () => {
 
   it('offers a login without a session, and another try without a gateway', () => {
     expect(noPlan(after(check, failed(401)))).toEqual({ text: '로그인하면 저장한 인생 계획을 불러옵니다.', action: 'login' })
-    expect(noPlan(after(check, failed(0)))).toEqual({ text: '게이트웨이에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.', action: 'recheck' })
+    expect(noPlan(after(check, failed(0)))).toEqual({ text: 'Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다.', action: 'recheck' })
+  })
+
+  it('does not say that input and calculation work when the saved plan was never read', () => {
+    expect(saveStatus(after(check, failed(0))).text).toBe('Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다. 저장되지 않습니다.')
+    const readOnce = after(check, nothingSaved, check, { type: 'failed', id: 2, failure: { status: 0, code: 'network' } })
+    expect(saveStatus(readOnce).text).toBe('Mac에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.')
+  })
+
+  it('speaks of no input on the phone when a session ended with nothing on the screen', () => {
+    const ended = after(check, nothingSaved, check, { type: 'failed', id: 2, failure: { status: 401, code: 'unauthorized' } })
+    expect(noPlan(ended)).toEqual({ text: '로그인이 끝났습니다. 로그인하면 저장한 인생 계획을 불러옵니다.', action: 'login' })
   })
 
   it('says why a saved document is not opened', () => {
     const state = after(check, { type: 'got', id: 1, snapshot: { version: 2, plan: { kind: 'note' } } })
-    expect(noPlan(state)).toEqual({ text: '게이트웨이에 저장된 것은 인생 계획이 아닙니다. 덮어쓰지 않습니다.', action: null })
+    expect(noPlan(state)).toEqual({ text: 'Mac에 저장된 것은 인생 계획이 아닙니다. 덮어쓰지 않습니다.', action: null })
   })
 })
 

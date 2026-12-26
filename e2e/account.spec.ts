@@ -240,8 +240,10 @@ test.describe('home', () => {
     await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'halted')
     await expect(page.getByTestId('home-status')).toContainText('정지')
     await expect(page.getByTestId('halted-note')).toContainText('Mac')
-    await expect(page.getByTestId('halted-note')).toContainText('OWNER_HALT')
-    await expect(page.getByTestId('halted-note')).toContainText('UNKNOWN_ORDER')
+    // The codes are said in words; a code without words of its own would stand as it is.
+    await expect(page.getByTestId('halted-note')).toContainText('폰이나 Mac에서 정지함')
+    await expect(page.getByTestId('halted-note')).toContainText('구별할 수 없는 주문')
+    await expect(page.getByTestId('halted-note')).not.toContainText('OWNER_HALT')
     await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
     await expect(page.getByTestId('halt-button')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /재개/ })).toHaveCount(0)
@@ -308,7 +310,7 @@ test.describe('home', () => {
 
   for (const [name, answer, says] of [
     ['is refused as malformed', (route: Route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_pending"}' }), 'invalid_pending'],
-    ['loses its connection', (route: Route) => route.abort('internetdisconnected'), '게이트웨이에 연결하지 못했습니다'],
+    ['loses its connection', (route: Route) => route.abort('internetdisconnected'), 'Mac에 연결하지 못했습니다'],
   ] as const) {
     test(`a cancel that ${name} says so and can be sent again (#168)`, async ({ page }) => {
       const gw = freshGateway()

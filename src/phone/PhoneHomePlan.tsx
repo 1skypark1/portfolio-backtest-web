@@ -7,7 +7,7 @@ import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
-import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, UNFUNDED_TEXT } from '../features/account/placing'
+import { AFTER_CUTOFF_TEXT, BEING_READ_TEXT, BY_HAND_TEXT, CHECK_FIRST_TEXT, CUTOFF_HELP, CUTOFF_PASSED_TEXT, HALTED_PLAN_TEXT, NO_ORDERS_TEXT, UNREAD_PLAN_TEXT, WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyText, toPlace, whichRows, UNFUNDED_TEXT } from '../features/account/placing'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
 import { SlowRetry } from '../features/account/ui'
 import { focusIfLost } from '../components/focus'
@@ -190,20 +190,20 @@ function PlanDetails({ open, plan, read, halted, doubt, unread, held, onRetry, n
     <div className="phome__plan" ref={box} data-testid="plan" data-state={plan.state} data-funded={String(plan.funded)}>
       {halted ? (
         <p className="phome__ref" data-testid="plan-reference">
-          주문 정지 중이라 참고용입니다. 정지 전에 나온 계획입니다.
+          {HALTED_PLAN_TEXT}
         </p>
       ) : doubt ? (
         <p className="phome__ref" data-testid="plan-reference">
-          다시 읽지 못했습니다. 마지막으로 읽은 계획이니 다시 읽기 전에는 내지 마세요.
+          {UNREAD_PLAN_TEXT}
         </p>
       ) : placing === 'passed' ? (
         <p className="phome__ref" data-testid="plan-reference">
-          컷오프가 지났습니다. 지금 내지 마세요.
+          {CUTOFF_PASSED_TEXT}
         </p>
       ) : held && (mayPlace || placing === 'placed') ? (
         <>
           <p className="phome__ref" data-testid="plan-reference">
-            다시 읽는 중입니다. 읽기 전에는 내지 마세요.
+            {BEING_READ_TEXT}
           </p>
           {open && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
         </>
@@ -280,7 +280,7 @@ function PlanDetails({ open, plan, read, halted, doubt, unread, held, onRetry, n
             <h3 className="phome__subtitle">토스 앱에서 직접 내기</h3>
             {plan.funded ? <HelpTip title="낸 뒤에 일어나는 일" paragraphs={AFTER_PLACING_HELP} /> : null}
           </div>
-          <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+          <p className="acct-value">{`${NO_ORDERS_TEXT} ${BY_HAND_TEXT}`}</p>
           {toPlace(plan) ? (
             <p className="acct-value phome__check" data-testid="check-first">
               {CHECK_FIRST_TEXT}
@@ -290,16 +290,16 @@ function PlanDetails({ open, plan, read, halted, doubt, unread, held, onRetry, n
             {plan.funded ? (
               all ? <li>{WHOLE_PLAN_TEXT}</li> : null
             ) : (
-              <li data-testid="manual-unfunded">이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.</li>
+              <li data-testid="manual-unfunded">{UNFUNDED_TEXT}</li>
             )}
             {sellsOnly ? (
-              <li data-testid="manual-sells-only">{sellsOnlyStart(all)}, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
+              <li data-testid="manual-sells-only">{sellsOnlyText(all)}</li>
             ) : null}
             {rowSentences(plan).map(({ kind, text }) => (
               <li key={kind}>{text}</li>
             ))}
             <li>
-              컷오프 <span className="phome__nw">{kst(plan.cutoffAt)}</span><span className="phome__nw">(한국 시간)</span> 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
+              컷오프 <span className="phome__nw">{kst(plan.cutoffAt)}</span><span className="phome__nw">(한국 시간)</span> 전에 냅니다. {AFTER_CUTOFF_TEXT} <HelpTip title="컷오프" paragraphs={[CUTOFF_HELP]} />
             </li>
           </ol>
         </section>

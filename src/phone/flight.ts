@@ -13,6 +13,7 @@ import { SLOW_MS, errorText } from '../api/gatewaySession'
 import { nextOrdinal, onStatusRead } from '../api/reads'
 import { onSessionEnd } from '../api/sessionEnd'
 import { noteWarnings } from './warnings'
+import { HALT_REFUSED } from '../features/account/haltMessage'
 
 /** The other requests the menu's sheet waits for. */
 export type Ask = 'logout' | 'cancel' | 'proposal'
@@ -47,10 +48,6 @@ export interface Outcome {
   /** The day an accepted proposal takes effect: account data, so it is not shown without a session. */
   when?: string
 }
-
-export const HALT_REFUSED = '정지하지 못했습니다. 로그인이 끝났습니다. 다시 로그인한 뒤 정지하세요.'
-/** The refusal once another login is open: it was an earlier one's, and this one can send it. */
-export const HALT_REFUSED_EARLIER = '앞선 로그인에서 보낸 정지는 되지 않았습니다.'
 
 const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false, hearing: false }
 let flight: Flight = NOTHING

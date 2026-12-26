@@ -5,18 +5,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { focusIfLost } from '../../components/focus'
 import { TrendChart } from '../../components/charts/TrendChart'
 import { HelpTip } from '../../components/HelpTip'
+import { requestHalt } from '../../phone/flight'
 import { useFlight } from '../../phone/useFlight'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { askedAfter } from '../../api/reads'
 import { cancelChange, changeMoved } from './accountActions'
-import { RESUME_ON_MAC } from './haltMessage'
+import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenDetail } from './haltMessage'
 import { UNKNOWN, homeValues, priceKnown, weightKnown, weightVerdict, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { PushToggle } from './PushToggle'
 import { HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
-import { CHECK_FIRST_TEXT, placingOf, rowText, toPlace, whichRows } from './placing'
+import { CHECK_FIRST_TEXT, CUTOFF_PASSED_TEXT, SHORT_PLAN_TEXT, placingOf, rowText, toPlace, whichRows } from './placing'
 import { TargetDialog } from './TargetDialog'
 import { Card, Columns, ErrorBox, Loaded, SlowRetry, errorText, useFocusKept } from './ui'
 import { useResource, type Resource } from './useResource'
@@ -37,8 +38,8 @@ export function homeState(status: Status, plan: Plan | null | undefined): HomeSt
 
 /** `help` is the part of the line that explains how it ends (not a fact about now): it opens from a "?" after the line. */
 const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: string; help?: readonly string[] }> = {
-  halted: { glyph: '■', title: '정지 중', detail: `새 계획을 내지 않습니다. ${RESUME_ON_MAC}` },
-  short: { glyph: '!', title: '달러 부족', detail: '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 두 가지 길을 확인하세요.' },
+  halted: { glyph: '■', title: HALTED_TITLE, detail: `${NO_NEW_PLAN_TEXT} ${RESUME_ON_MAC}` },
+  short: { glyph: '!', title: '달러 부족', detail: `${SHORT_PLAN_TEXT} 리밸런스 탭에서 두 가지 길을 확인하세요.` },
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
   executing: { glyph: '◐', title: '실행 중', detail: '모든 다리가 묶였습니다.', help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
   idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
@@ -55,19 +56,19 @@ function neutralDetail(account: Resource<Account>['status'], weights: { known: b
 /** What an open plan asks for now, where the line of its state would say more than may be done; null when that line holds. */
 function planDetail(plan: Plan, now: Date): string | null {
   const placing = placingOf(plan, { halted: false, doubt: false, held: false }, now)
-  if (placing === 'passed') return '계획의 컷오프가 지났습니다. 지금 내지 마세요.'
-  if (placing === 'unfunded') return '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 환전하는 길을 확인하세요.'
+  if (placing === 'passed') return `계획의 ${CUTOFF_PASSED_TEXT}`
+  if (placing === 'unfunded') return `${SHORT_PLAN_TEXT} 리밸런스 탭에서 환전하는 길을 확인하세요.`
   const check = placing === 'may' && toPlace(plan) ? ` ${CHECK_FIRST_TEXT}` : ''
   if (whichRows(plan) === 'all') return check ? `${STATE_TEXT[plan.funded ? 'plan' : 'short'].detail}${check}` : null
-  const what = plan.funded ? '검토할 계획이 있습니다.' : '계획은 있지만 매수에 쓸 달러가 모자랍니다.'
+  const what = plan.funded ? '검토할 계획이 있습니다.' : SHORT_PLAN_TEXT
   return `${what} 리밸런스 탭에서 줄마다 확인하세요. ${rowText(plan)}${check}`
 }
 
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
   const session = useSession()
   const { status, gateway } = session
-  // A halt the gateway took and the status on the screen does not have yet.
-  const { halt } = useFlight()
+  // A halt on its way, and one the gateway took that the status on the screen does not have yet (flight.ts).
+  const { halt, sending } = useFlight()
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Why there is no plan is in the last check's log row (#190).
@@ -84,6 +85,10 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   useReread(readAgain)
   const now = useNow()
   const [confirmHalt, setConfirmHalt] = useState(false)
+  // A taken halt answers the question: it is not open again if the state is read as not halted later.
+  useEffect(() => {
+    if (halt || status.halted) setConfirmHalt(false)
+  }, [halt, status.halted])
   // The confirmation belongs to the waiting change it was opened for, which the cancel then names.
   const [cancelFor, setCancelFor] = useState<TargetView | null>(null)
   const [targetOpen, setTargetOpen] = useState(false)
@@ -120,6 +125,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
     <HomeView
       status={status}
       taken={status.halted ? null : halt}
+      sending={sending}
       account={account.state}
       plan={plan.state}
       checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null}
@@ -141,11 +147,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         setConfirmHalt,
         setCancelFor,
         setTargetOpen,
-        halt: () =>
-          act(async () => {
-            await gateway.postHalt()
-            setConfirmHalt(false)
-          }),
+        // The same way as on the phone: what becomes of it is kept and said by `flight.ts`, wherever the owner goes.
+        halt: () => requestHalt(gateway),
         cancelTarget: async (shown) => {
           setBusy(true)
           setProblem('')
@@ -175,6 +178,8 @@ export interface HomeViewProps {
   status: Status
   /** A halt taken and not read back: nothing says what there is to do until it is. */
   taken?: { unread: boolean } | null
+  /** A halt on its way; `slow` once it may be sent again. */
+  sending?: { slow: boolean } | null
   account: Resource<Account>
   plan: Resource<Plan | null>
   /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
@@ -207,7 +212,7 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, taken = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, targetNewer = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, taken = null, sending = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, targetNewer = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   // A taken halt leaves the plan unused, so no word to place, no refusal and no "nothing to do" comes before it.
   const current = plan.status === 'ready' && !unsure && !taken ? plan.data : undefined
   const state = homeState(status, current)
@@ -218,7 +223,7 @@ export function HomeView({ status, taken = null, account, plan, checkCode = 'OK'
   // Green only when the last check was read and every weight is known and inside its range.
   const neutral = state === 'idle' && !blocked && (checkCode === null || !weights.inside)
   const text = taken
-    ? { glyph: STATE_TEXT.unknown.glyph, title: '정지 요청은 받아들여졌습니다.', detail: taken.unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.', help: undefined }
+    ? { glyph: STATE_TEXT.unknown.glyph, title: HALT_TAKEN_TITLE, detail: haltTakenDetail(taken.unread), help: undefined }
     : blocked
     ? { glyph: '!', title: BLOCKED_TITLE, detail: blocked }
     : neutral
@@ -234,6 +239,9 @@ export function HomeView({ status, taken = null, account, plan, checkCode = 'OK'
   const pendingView = answer || status.targetPending ? (targetState?.pending ?? null) : null
   const waitsFrom = answer ? answer.pending?.effectiveAt : status.targetPending ? (pendingView?.effectiveAt ?? status.targetPending.effectiveAt) : undefined
   const healthy = ledgerOk(status)
+  // Gone only where it is known that there is nothing to halt, as in the phone's menu (docs/CONTRACT.md §8.10 H2).
+  const haltable = !taken && !(status.halted && !unread)
+  const waiting = sending !== null && !sending.slow
 
   return (
     <div className="acct-stack" data-testid="home" {...kept}>
@@ -354,7 +362,7 @@ export function HomeView({ status, taken = null, account, plan, checkCode = 'OK'
                 </div>
                 <div>
                   <dt>다음 점검</dt>
-                  <dd>{status.halted ? '정지 중' : kst(status.nextCheckAt)}</dd>
+                  <dd>{status.halted ? HALTED_TITLE : kst(status.nextCheckAt)}</dd>
                 </div>
                 <div>
                   <dt>미체결 주문</dt>
@@ -408,27 +416,53 @@ export function HomeView({ status, taken = null, account, plan, checkCode = 'OK'
                   {ui.problem}
                 </p>
               ) : null}
-              {!status.halted ? (
+              {haltable ? (
                 ui.confirmHalt ? (
-                  <div className="acct-confirm" role="group" aria-label="주문 정지 확인">
-                    <p>주문을 정지하면 새 계획을 내지 않습니다. {RESUME_ON_MAC} 정지할까요?</p>
+                  // The question takes the focus, not its button: Enter pressed twice on 주문 정지… must not halt.
+                  <div className="acct-confirm" role="group" aria-label="주문 정지 확인" tabIndex={-1}>
+                    <p>{HALT_QUESTION}</p>
+                    <p>
+                      {ORDERS_STAY_TEXT} {RESUME_ON_MAC}
+                    </p>
+                    {sending ? (
+                      <p role="status" data-testid="halt-state" data-says="halt-sending">
+                        {HALT_SENDING_TEXT}
+                      </p>
+                    ) : null}
                     <div className="acct-actions">
+                      {/* Kept focusable while it waits, so that the focus stays where the press was. */}
                       <button
                         type="button"
                         className="btn btn--strong btn--danger acct-btn"
-                        disabled={ui.busy}
-                        onClick={() => void on.halt()}
+                        aria-disabled={waiting}
+                        onClick={() => (waiting ? undefined : void on.halt())}
                         data-testid="halt-confirm"
+                        data-resends=""
                       >
-                        지금 정지
+                        {sending && !waiting ? '다시 보내기' : '지금 정지'}
                       </button>
-                      <button type="button" className="btn acct-btn" onClick={() => on.setConfirmHalt(false)}>
-                        취소
+                      <button
+                        type="button"
+                        className="btn acct-btn"
+                        onClick={() => {
+                          on.setConfirmHalt(false)
+                          focusIfLost('[data-testid="halt-button"]')
+                        }}
+                      >
+                        {sending ? '닫기' : '취소'}
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <button type="button" className="btn btn--danger acct-btn acct-btn--block" onClick={() => on.setConfirmHalt(true)} data-testid="halt-button">
+                  <button
+                    type="button"
+                    className="btn btn--danger acct-btn acct-btn--block"
+                    onClick={() => {
+                      on.setConfirmHalt(true)
+                      focusIfLost('[aria-label="주문 정지 확인"]')
+                    }}
+                    data-testid="halt-button"
+                  >
                     주문 정지…
                   </button>
                 )

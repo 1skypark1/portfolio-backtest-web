@@ -115,9 +115,9 @@ const BASIS_TEXT =
 function unknownText(valuation: Extract<Valuation, { kind: 'unknown' }>): string {
   switch (valuation.reason) {
     case 'never-read':
-      return '게이트웨이가 아직 계좌를 읽지 못해 평가액을 모릅니다. 잠시 뒤에 다시 시도하세요.'
+      return 'Mac이 아직 계좌를 읽지 못해 평가액을 모릅니다. 잠시 뒤에 다시 시도하세요.'
     case 'no-value':
-      return '평가액을 알 수 없습니다(시세나 환율이 빠졌거나 게이트웨이가 값을 내지 못했습니다). 잠시 뒤에 다시 시도하세요.'
+      return '평가액을 알 수 없습니다(시세나 환율이 빠졌거나 Mac이 값을 내지 못했습니다). 잠시 뒤에 다시 시도하세요.'
     case 'too-large':
       return '평가액이 인생 계획이 담을 수 있는 금액(10조 원)을 넘습니다.'
   }
@@ -250,7 +250,7 @@ export function ImportPreview({ account, status, form, planMonth, choices, takeW
         투자자산에 넣을 금액 <b data-testid="fc-account-amount">{shown}</b>
       </p>
       <p className="note" data-testid="fc-account-asof">
-        {kstLong(account.asOf)} (한국 시간) 기준 · 평가액 {usd(account.totalUsd)}, 환율 {account.fxUsdKrw}로 게이트웨이가 원화로 바꾼 값 {krw(account.totalKrw)}
+        {kstLong(account.asOf)} (한국 시간) 기준 · 평가액 {usd(account.totalUsd)}, 환율 {account.fxUsdKrw}로 Mac이 원화로 바꾼 값 {krw(account.totalKrw)}
         {rounded ? '(1원 미만은 반올림해 넣습니다)' : ''}
       </p>
       <AccountState account={account} status={status} shown />

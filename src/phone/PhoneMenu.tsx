@@ -10,7 +10,7 @@ import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
 import { SettingsBody } from '../components/shell/SettingsDialog'
 import { cancelChange, changeMoved } from '../features/account/accountActions'
-import { RESUME_ON_MAC } from '../features/account/haltMessage'
+import { HALT_KNOWN_AFTER_LOGIN, HALT_QUESTION, HALT_SENDING_TEXT, HALT_UNKNOWN_UNREAD, HALTED_TITLE, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenText } from '../features/account/haltMessage'
 import { bpText, ruleText } from '../features/account/HomeScreen'
 import { codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong } from '../features/account/money'
@@ -55,9 +55,11 @@ interface Props {
    */
   unavailable?: { error: GatewayError | null; reading: boolean; onRetry(): void; gateway: Gateway }
   onOpenLog(): void
+  /** Given when there is no session: the menu then says so and leads to the login. */
+  onLogin?(): void
 }
 
-export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Props) {
+export function PhoneMenu({ state, onState, value, unavailable, onOpenLog, onLogin }: Props) {
   const { sub } = state
   const open = state.menu || sub !== null
   const settings = useContext(SettingsData)
@@ -190,6 +192,27 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
               </CardList>
             )}
           </>
+        ) : onLogin ? (
+          <div className="pcard phmenu__state" data-testid="menu-anon">
+            {/* What was known of the account is forgotten with the session: it is not said to be running. */}
+            <p>
+              로그인이 필요합니다. {HALT_KNOWN_AFTER_LOGIN}
+            </p>
+            <button
+              type="button"
+              className="pbtn pbtn--primary"
+              data-testid="menu-login"
+              onClick={() => {
+                onState(MENU_CLOSED)
+                onLogin()
+                // Where the login is already drawn, its button; on the other tabs the screen is not there yet, and the focus
+                // goes to the tab it is on, as from the forecast's own login button.
+                requestAnimationFrame(() => (document.querySelector<HTMLElement>('[data-testid="login-button"]') ?? document.querySelector<HTMLElement>('[data-testid="tab-home"]'))?.focus())
+              }}
+            >
+              로그인
+            </button>
+          </div>
         ) : null}
         <CardList label="설정">
           <CardRow title="설정" onOpen={() => enter('settings')} testId="phone-menu-settings" />
@@ -294,7 +317,7 @@ function Unavailable({ error, reading, onRetry }: NonNullable<Props['unavailable
               !
             </span>
             <p>
-              <Bracketed>{errorText(error)}</Bracketed> 상태를 읽기 전에는 주문 정지 여부를 알 수 없습니다. 정지 요청은 지금도 보낼 수 있습니다.
+              <Bracketed>{errorText(error)}</Bracketed> {HALT_UNKNOWN_UNREAD}
             </p>
           </div>
           {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
@@ -327,7 +350,7 @@ interface Reread {
 function HaltAccepted({ unread, reading, onRead }: Reread & { unread: boolean }) {
   return (
     <div className="phmenu__card phmenu__accepted" data-says="halt" data-testid="menu-halt-accepted">
-      <p role="status">정지 요청은 받아들여졌습니다. {unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</p>
+      <p role="status">{haltTakenText(unread)}</p>
       {unread ? (
         <button type="button" className="pbtn" aria-disabled={reading} onClick={() => (reading ? undefined : onRead())} data-testid="accepted-retry">
           {reading ? '다시 읽는 중' : '다시 시도'}
@@ -381,7 +404,7 @@ function MenuList({ onEnter, onOpenLog }: ListProps) {
       </div>
       {status.halted ? (
         <div className="phmenu__card phmenu__halted" data-testid="menu-halted" tabIndex={-1}>
-          <p className="phmenu__halted-title">주문 정지됨</p>
+          <p className="phmenu__halted-title">{HALTED_TITLE}</p>
           {session.unread !== null ? <p>마지막으로 읽은 값</p> : null}
           <p>
             정지한 쪽: {haltedByText(status.haltedBy)} · <span className="acct-when">{kst(status.haltedAt)}</span> <span className="acct-when">(한국 시간)</span>
@@ -413,7 +436,6 @@ function HaltQuestion({ gateway, reading, onRead }: Reread & { gateway: Gateway 
   // Taken and not read back: the question is not asked again.
   if (halt) return <HaltAccepted unread={halt.unread} reading={reading} onRead={onRead} />
   const waiting = sending !== null && !sending.slow
-  const sendingText = '정지를 보내는 중입니다. 아직 답이 없습니다.'
 
   return (
     <>
@@ -421,13 +443,15 @@ function HaltQuestion({ gateway, reading, onRead }: Reread & { gateway: Gateway 
         {/* The question and, while a halt is on its way, what is known of it, in one room that is as tall as the taller of
             the two: the button under the card stays where it was pressed. */}
         <div className="phmenu__swap">
-          <p aria-hidden={sending !== null}>주문을 정지할까요? 새 계획을 내지 않습니다.</p>
-          <p aria-hidden="true">{sendingText}</p>
+          <p aria-hidden={sending !== null}>{HALT_QUESTION}</p>
+          <p aria-hidden="true">{HALT_SENDING_TEXT}</p>
           <p role="status" data-testid="halt-state" data-says={sending ? 'halt-sending' : undefined}>
-            {sending ? sendingText : ''}
+            {sending ? HALT_SENDING_TEXT : ''}
           </p>
         </div>
-        <p>이미 낸 주문은 토스에 그대로 남습니다. {RESUME_ON_MAC}</p>
+        <p>
+          {ORDERS_STAY_TEXT} {RESUME_ON_MAC}
+        </p>
       </div>
       {/* Kept focusable while it waits, so that the focus stays where the press was. */}
       <button type="button" className="pbtn pbtn--danger" aria-disabled={waiting} onClick={() => (waiting ? undefined : void requestHalt(gateway))} data-testid="halt-confirm" data-resends="">
@@ -462,7 +486,7 @@ function LedgerFacts({ status, ok, unread }: { status: Status; ok: boolean; unre
         </div>
         <div>
           <dt>다음 점검</dt>
-          <dd><span className="acct-when">{status.halted ? '정지 중' : kst(status.nextCheckAt)}</span></dd>
+          <dd><span className="acct-when">{status.halted ? HALTED_TITLE : kst(status.nextCheckAt)}</span></dd>
         </div>
         <div>
           <dt>미체결 주문</dt>

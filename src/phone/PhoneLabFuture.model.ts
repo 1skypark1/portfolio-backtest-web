@@ -6,7 +6,7 @@ import { compactAmount } from '../lib/format'
 import { TAX_FIELDS, appliesAtAnotherAge, neverApplies, type AssetDraft, type BoundDraft, type FlowDraft, type ForecastForm, type TaxDraft } from '../features/forecast/planModel'
 import type { SyncState } from '../features/forecast/planSync'
 import { searchedText } from '../features/forecast/resultModel'
-import { saveStatus } from '../features/forecast/saveText'
+import { PLAN_UNREAD_TEXT, saveStatus } from '../features/forecast/saveText'
 
 /** The retirement age a step away, or `null` where the plan allows no further one. */
 export function steppedAge({ currentAge, retirementAge, endAge }: ForecastForm, delta: -1 | 1): number | null {
@@ -79,8 +79,10 @@ export function noPlan(state: SyncState): NoPlan | null {
   const waiting = (): NoPlan => ({ ...say(null), busy: true })
   if (op) return waiting()
   if (link === 'anon') return say('login', '로그인하면 저장한 인생 계획을 불러옵니다.')
-  if (link === 'expired') return say('login')
-  if (link === 'offline' || link === 'broken') return say('recheck')
+  // There is no input on a phone without a plan, so the save area's words about it do not fit.
+  if (link === 'expired') return state.wipes > 0 ? say('login') : say('login', '로그인이 끝났습니다. 로그인하면 저장한 인생 계획을 불러옵니다.')
+  if (link === 'offline') return say('recheck', base === null ? PLAN_UNREAD_TEXT : 'Mac에 연결하지 못했습니다.')
+  if (link === 'broken') return say('recheck')
   if (link === 'unchecked') return waiting()
   if (locked) return say(null)
   return base?.text ? null : say(null, '저장한 인생 계획이 없습니다.')

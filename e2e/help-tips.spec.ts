@@ -103,7 +103,9 @@ for (const { name, width, height } of WIDTHS) {
       await openTab(page, 'home')
       await page.getByTestId('halt-button').click()
       // The confirmation asks a question: it is not an explanation.
-      await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText(`${RESUME_ON_MAC} 정지할까요?`)
+      await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText('주문을 정지할까요? 새 계획을 내지 않습니다.')
+      // What is left standing is said before the press, as on the phone.
+      await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText(`이미 낸 주문은 토스에 그대로 남습니다. ${RESUME_ON_MAC}`)
       await page.getByTestId('halt-confirm').click()
       await expect(page.getByTestId('halted-note')).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
       await expect(page.getByTestId('home-status')).toContainText(`새 계획을 내지 않습니다. ${RESUME_ON_MAC}`)
@@ -519,7 +521,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
           await openTab(page, 'home')
           const note = page.getByTestId('halted-note')
           await expect(note).toBeVisible()
-          await expect(note).toContainText('OWNER_HALT')
+          await expect(note).toContainText('폰이나 Mac에서 정지함')
           await expect(page.locator('.tip__pop')).toHaveCount(0)
           expect(placeWordsIn(await note.innerText())).toEqual([])
           const home = page.getByTestId('home')

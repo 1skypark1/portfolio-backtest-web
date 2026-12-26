@@ -582,7 +582,7 @@ for (const [what, funded] of [
         await expect(card).not.toContainText('토스')
       } else {
         await reads.open()
-        await expect(card).toContainText('정지 중')
+        await expect(card).toContainText('주문 정지됨')
       }
     })
   }
@@ -1055,13 +1055,13 @@ for (const width of [844, 1180]) {
       await saysTakenOnPhone(page)
       await page.setViewportSize({ width, height: width === 844 ? 390 : 820 })
       const line = page.getByTestId('halt-accepted')
-      await expect(line).toContainText('주문 정지 요청은 받아들여졌습니다')
+      await expect(line).toContainText('정지 요청은 받아들여졌습니다')
       await expect(line).toBeInViewport()
       await expect(page.getByTestId('account')).not.toContainText(PLACING)
       await connect()
       await page.getByTestId('account').getByRole('button', { name: '다시 시도' }).click()
       const card = page.locator('.acct-state[data-testid="home-status"]')
-      await expect(card).toContainText('정지 중')
+      await expect(card).toContainText('주문 정지됨')
       await expect(card).not.toContainText(PLACING)
     })
 
@@ -1098,7 +1098,7 @@ for (const width of [844, 1180]) {
         await connect()
         await said.getByRole('button', { name: '다시 시도' }).click()
         if (screen === 'home') {
-          await expect(card).toContainText('정지 중')
+          await expect(card).toContainText('주문 정지됨')
           await expect(card).not.toContainText('정지 요청은')
           await expect(card).toBeFocused()
         } else {
@@ -1187,7 +1187,7 @@ test('from 768 a halt that was read stands first when a tab of the account canno
   setHalted(gw)
   await page.setViewportSize({ width: 1180, height: 820 })
   await open(page, gw, '#/home')
-  await expect(page.getByTestId('home-status')).toContainText('정지 중')
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
   const connect = await loseReads(page)
   await page.evaluate(() => void (window.location.hash = '#/rebalance'))
   await knownStandsFirst(page)
@@ -1222,7 +1222,7 @@ for (const width of [844, 1180]) {
     await expect(line).not.toContainText('읽는 중')
     reads.pass()
     await tab(page, 'home')
-    await expect(page.locator('.acct-state[data-testid="home-status"]')).toContainText('정지 중')
+    await expect(page.locator('.acct-state[data-testid="home-status"]')).toContainText('주문 정지됨')
     await expect(line).toHaveCount(0)
   })
 }

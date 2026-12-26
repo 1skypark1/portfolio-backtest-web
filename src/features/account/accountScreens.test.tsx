@@ -185,7 +185,7 @@ describe('Log feed', () => {
     memory.failNext('getLog', new GatewayError(0, 'network'))
     await feed.load()
     expect(feed.state.phase).toBe('error')
-    expect(renderToString(<ErrorBox error={feed.state.error} />)).toContain('게이트웨이에 연결하지 못했습니다')
+    expect(renderToString(<ErrorBox error={feed.state.error} />)).toContain('Mac에 연결하지 못했습니다')
   })
 })
 

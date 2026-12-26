@@ -15,8 +15,8 @@ describe('who halted', () => {
 })
 
 describe('the halt codes', () => {
-  it('lists each code with its words, and a code without words as itself', () => {
+  it('says a code in its words only, and shows a code without words as it is', () => {
     const html = renderToString(<HaltCodes codes={['OWNER_HALT', 'NEW_CODE']} className="list" />)
-    expect(html.replace(/<!-- -->/g, '')).toBe('<ul class="list"><li><code>OWNER_HALT</code> — 폰이나 Mac에서 정지함</li><li><code>NEW_CODE</code> </li></ul>')
+    expect(html.replace(/<!-- -->/g, '')).toBe('<ul class="list"><li>폰이나 Mac에서 정지함</li><li><code>NEW_CODE</code></li></ul>')
   })
 })

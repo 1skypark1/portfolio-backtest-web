@@ -33,10 +33,16 @@ describe('loadMarket', () => {
   })
 
   it.each([
+    ['no connection', (() => Promise.reject(new TypeError('offline'))) as unknown as typeof fetch],
     ['a server error', answer('boom', 500)],
+    ['a connection lost on the way', (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.reject(new TypeError('cut')) })) as unknown as typeof fetch],
+  ])('says of %s that the file was not received', async (_name, fetcher) => {
+    expect(await loadMarket('/data/', fetcher)).toEqual({ status: 'unreached' })
+  })
+
+  it.each([
     ['a cut-off file', answer('{"schemaVersion": 1, "assets": [')],
     ['a file of another shape', answer(JSON.stringify({ ...GOOD, schemaVersion: 2 }))],
-    ['no connection', (() => Promise.reject(new TypeError('offline'))) as unknown as typeof fetch],
   ])('says %s could not be used, with a reason', async (_name, fetcher) => {
     const result = await loadMarket('/data/', fetcher)
     expect(result).toEqual({ status: 'unreadable', message: expect.any(String) })

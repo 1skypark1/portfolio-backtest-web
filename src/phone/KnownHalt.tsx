@@ -2,10 +2,9 @@
 // connection went. Without it those screens say nothing of a halt the app knows (knownWarnings()).
 
 import { useSyncExternalStore } from 'react'
+import { KNOWN_HALT_TEXT } from '../features/account/haltMessage'
 import { useFlight } from './useFlight'
 import { knownWarnings, subscribeWarnings } from './warnings'
-
-const TEXT = '주문 정지됨 · 마지막으로 읽은 값'
 
 function useKnownHalt(): boolean {
   const known = useSyncExternalStore(subscribeWarnings, knownWarnings, knownWarnings)
@@ -23,7 +22,7 @@ export function KnownHaltCard() {
         <span className="phome__glyph" aria-hidden="true">
           ■
         </span>
-        <p className="phome__title">{TEXT}</p>
+        <p className="phome__title">{KNOWN_HALT_TEXT}</p>
       </div>
     </section>
   )
@@ -37,7 +36,7 @@ export function KnownHaltBox() {
       <span className="acct-state__glyph" aria-hidden="true">
         ■
       </span>
-      <p className="acct-state__title">{TEXT}</p>
+      <p className="acct-state__title">{KNOWN_HALT_TEXT}</p>
     </div>
   )
 }

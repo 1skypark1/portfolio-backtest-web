@@ -19,15 +19,16 @@ async function openEachTab(page: Page, failure: string): Promise<void> {
     // The lab has failed by now (its screen is in the page), and it is behind the other tab, not on it.
     await expect(page.getByTestId(failure)).toBeAttached({ timeout: 20_000 })
     await expect(page.getByTestId(hash === '#/market' ? 'market-table' : 'account')).toBeVisible()
-    await expect(page.locator('[data-testid="missing-data"]:visible, [data-testid="unavailable"]:visible')).toHaveCount(0)
+    await expect(page.locator('[data-testid="missing-data"]:visible, [data-testid="unreached"]:visible, [data-testid="unavailable"]:visible')).toHaveCount(0)
   }
 }
 
 test('a dataset that cannot be read fails only the lab tab', async ({ page }) => {
   await page.route('**/data/dataset.json', (route) => route.fulfill({ status: 500, body: 'down' }))
-  await openEachTab(page, 'missing-data')
+  // An error of the server is a file that was not received, not a file that is not there.
+  await openEachTab(page, 'unreached')
   await page.goto('/#/lab')
-  await expect(page.getByTestId('missing-data')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('unreached')).toBeVisible({ timeout: 20_000 })
 })
 
 test('a wasm engine that cannot start fails only the lab tab', async ({ page }) => {

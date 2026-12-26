@@ -7,12 +7,12 @@ import { useMenuSession } from './useMenuSession'
 
 interface Props {
   tab: TabId
-  onOpenTab(tab: 'log'): void
+  onOpenTab(tab: 'home' | 'log'): void
 }
 
 export function TabMenu({ tab, onOpenTab }: Props) {
   // These screens have no retry of their own: the menu button leads to the one in the menu.
-  const { value, menu, setMenu, unavailable } = useMenuSession(tab, { keep: true, retry: MENU_BUTTON })
+  const { phase, value, menu, setMenu, unavailable } = useMenuSession(tab, { keep: true, retry: MENU_BUTTON })
 
   return (
     <PhoneMenu
@@ -20,6 +20,8 @@ export function TabMenu({ tab, onOpenTab }: Props) {
         onState={setMenu}
         value={value}
         unavailable={unavailable}
+        // The login is the home's.
+        onLogin={phase.kind === 'anon' ? () => onOpenTab('home') : undefined}
         onOpenLog={() => {
           setMenu(MENU_CLOSED)
           onOpenTab('log')

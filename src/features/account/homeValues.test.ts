@@ -36,7 +36,7 @@ describe('what the home may write as a number', () => {
   })
 
   it('calls a total of zero with cash unknown, and a missing rate takes the won only', () => {
-    expect(homeValues(account({ totalUsd: '0.00', totalKrw: '0.00' }))).toMatchObject({ usd: false, krw: false, why: '게이트웨이가 평가액을 내지 못했습니다.' })
+    expect(homeValues(account({ totalUsd: '0.00', totalKrw: '0.00' }))).toMatchObject({ usd: false, krw: false, why: 'Mac이 평가액을 내지 못했습니다.' })
     expect(homeValues(account({ fxUsdKrw: '0.00', totalKrw: '0.00' }))).toMatchObject({ usd: true, krw: false, fx: false, why: '환율을 몰라 원화를 낼 수 없습니다.' })
   })
 })

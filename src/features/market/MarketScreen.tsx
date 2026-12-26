@@ -7,6 +7,8 @@ import '../account/account.css'
 import './look.css'
 import './market.css'
 import type { MarketLoad } from '../../data/loadMarket'
+import { UnreachedRest, type Again } from '../../components/Unreached'
+import { OUTAGE_TITLE } from '../../phone/PhoneHomeError'
 import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { HelpTip } from '../../components/HelpTip'
 import { StatusIcon } from '../../components/controls'
@@ -30,17 +32,17 @@ const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 /** Today as the screen counts it: the UTC date, like the freshness line of the lab, so the viewer's time zone cannot move a day. */
 const utcToday = () => new Date().toISOString().slice(0, 10)
 
-export function MarketView({ state, today = utcToday() }: { state: MarketLoad | null; today?: string }) {
+export function MarketView({ state, again, today = utcToday() }: { state: MarketLoad | null; again: Again; today?: string }) {
   const rows = useMemo(() => (state?.status === 'ready' ? state.file.assets.map(summarizeMarketAsset) : []), [state])
   return (
-    <MarketFrame state={state} today={today}>
+    <MarketFrame state={state} again={again} today={today}>
       {(file) => <MarketBody rows={rows} series={file.assets} today={today} staleAfter={file.staleAfterTradingDays} />}
     </MarketFrame>
   )
 }
 
 /** The title, the warnings and the reading/absent/unreadable states around the screen's body, the same at every width. */
-export function MarketFrame({ state, today = utcToday(), className, phone, children }: { state: MarketLoad | null; today?: string; className?: string; /** The phone's: its head shows the title, its warning has an icon and no file is named. */ phone?: boolean; children(file: MarketFile): ReactNode }) {
+export function MarketFrame({ state, again, today = utcToday(), className, phone, children }: { state: MarketLoad | null; again: Again; today?: string; className?: string; /** The phone's: its head shows the title, its warning has an icon and no file is named. */ phone?: boolean; children(file: MarketFile): ReactNode }) {
   const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null
   return (
     <div className={className ? `acct mkt ${className}` : 'acct mkt'} data-testid="market">
@@ -70,6 +72,11 @@ export function MarketFrame({ state, today = utcToday(), className, phone, child
                 </>
               )}
             </p>
+          </section>
+        ) : state.status === 'unreached' ? (
+          <section className="mkt__notice mkt__notice--bad" role="alert" data-testid="market-unreached">
+            <p className="mkt__notice-title">{OUTAGE_TITLE}</p>
+            <UnreachedRest again={again} />
           </section>
         ) : state.status === 'unreadable' ? (
           <section className="mkt__notice mkt__notice--bad" role="alert" data-testid="market-unreadable">
