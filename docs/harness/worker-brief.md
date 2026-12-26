@@ -27,7 +27,7 @@
 1. 고치는 동안 대상 테스트를 돌린다. 워크트리는 실제 데이터 시험을 건너뛴 채 통과하니 건너뛴 수를 적는다. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`. Playwright의 파일 필터는 `e2e/`를 붙여 쓴다(`npx playwright test e2e/phone-`). 필터는 전체 경로에 맞춰 보므로 `phone-`만 쓰면 이름에 그 말이 든 워크트리의 시험이 모두 돈다.
 2. <데이터·엔진·계산·게이트웨이·장부·주문·키 경로면 `data-auditor` 역할, 가드나 훅이면 독립 검토>를 받고 고친다.
 3. 기록을 커밋한다: `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 검사 결과와 건너뛴 수, 검토 결과, 보지 못한 것).
-4. `ops/land.sh`로 병합한다(process.md "구현 세션의 병합"). 필요한 검사와 `check:data`를 돌리고 `develop`에 push한다. 오래 걸리면 백그라운드로 돌린다. 그 뒤 병합 커밋의 `develop` CI를 본다. `macos`가 러너를 기다리면 기다리지 않고 그 상태를 보고한다.
+4. `ops/land.sh`로 병합한다(process.md "구현 세션의 병합"). 필요한 검사와 `check:data`를 돌리고 `develop`에 push한다. 오래 걸리면 백그라운드로 돌린다. 그 뒤 병합 커밋의 `develop` CI를 본다. Rust 시험과 e2e는 CI에 없고 `ops/land.sh`만 돌린다.
 
 실패하거나 승인 항목에 걸리면 병합하지 않고 보고한다.
 
