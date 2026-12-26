@@ -236,7 +236,7 @@
 
 ## Paradev 워크스페이스 수명주기 (2026-11-11, #33)
 
-소유자 결정은 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)에 있다(`/grill-with-docs`의 18개). 아래 1~3은 그중 #33에 해당하는 것이고, 4~8은 구현하며 정한 것이다. 문서는 [프로세스](harness/process.md#paradev-워크스페이스)에 있다.
+소유자 결정은 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)에 있다(`/grill-with-docs`의 18개). 아래 1~3은 그중 #33에 해당하는 것이고, 4~8은 구현하며 정한 것이다. 문서는 [프로세스](harness/process.md#orca-세션)에 있다.
 
 | # | 결정 | 이유 |
 |---|---|---|

@@ -1,6 +1,8 @@
 # 라우팅 기록
 
-구현 티켓마다 한 줄을 남겨 난이도 분류와 effort가 맞았는지 본다. 규칙은 [프로세스의 effort 적응 규칙](process.md#effort-적응-규칙)의 B에 있다. 라우팅 표(분류별 모델과 effort)는 [프로세스](process.md#모델과-effort-라우팅)에 있고, 이 파일에는 값을 두지 않는다.
+> 2026-12-26부터 더 적지 않는다([ADR 0006](../adr/0006-agents-choose-the-method.md)). 아래는 그때까지의 기록이다.
+
+구현 티켓마다 한 줄을 남겨 난이도 분류와 effort가 맞았는지 본다. 규칙은 옛 프로세스의 effort 적응 규칙 B에 있다. 라우팅 표(분류별 모델과 effort)는 옛 프로세스에 있었고, 이 파일에는 값을 두지 않는다.
 
 2026-11-19에 단위(엔진·Rust·UI·문서)별 현재 effort 표와 연속 횟수를 없앴다(소유자 결정). 마지막 단위 표는 git 이력 `96eee30`의 이 파일에 있고, 초기값 근거는 [routing-state-backfill.md](routing-state-backfill.md)에 남아 있다(더 쓰이지 않는다).
 
