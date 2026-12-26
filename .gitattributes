@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.parquet binary
 *.png binary
+# Every landing adds its entry at the top of this file and edits no old one: keep both sides.
+docs/history.md merge=union
