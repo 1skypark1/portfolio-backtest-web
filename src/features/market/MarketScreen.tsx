@@ -40,17 +40,17 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
 }
 
 /** The title, the warnings and the reading/absent/unreadable states around the screen's body, the same at every width. */
-export function MarketFrame({ state, today = utcToday(), className, staleIcon, titleInHead, children }: { state: MarketLoad | null; today?: string; className?: string; /** The phone's one-line warning. */ staleIcon?: boolean; titleInHead?: boolean; children(file: MarketFile): ReactNode }) {
+export function MarketFrame({ state, today = utcToday(), className, phone, children }: { state: MarketLoad | null; today?: string; className?: string; /** The phone's: its head shows the title, its warning has an icon and no file is named. */ phone?: boolean; children(file: MarketFile): ReactNode }) {
   const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null
   return (
     <div className={className ? `acct mkt ${className}` : 'acct mkt'} data-testid="market">
       <div className="acct__in">
         {/* A phone's head shows the title (src/phone/PhoneHead). */}
-        <h1 className={titleInHead ? 'visually-hidden' : 'acct-h1'}>시장</h1>
+        <h1 className={phone ? 'visually-hidden' : 'acct-h1'}>시장</h1>
         {state?.status === 'ready' ? <StaleDataWarning generatedAt={state.file.generatedAt} /> : null}
         {stale === null ? null : (
           <p className="mkt__stale" role="status" data-testid="market-stale">
-            {staleIcon ? <StatusIcon kind="warning" /> : null}
+            {phone ? <StatusIcon kind="warning" /> : null}
             {`가장 최근 기준일 ${stale.asOf}, ${stale.behind}거래일 지남(기준 ${stale.limit}거래일)`}
           </p>
         )}
@@ -62,13 +62,20 @@ export function MarketFrame({ state, today = utcToday(), className, staleIcon, t
           <section className="mkt__notice" data-testid="market-empty">
             <p className="mkt__notice-title">시장 시계열 파일이 없습니다.</p>
             <p className="acct-muted">
-              원본 체크아웃에서 <code>{UPDATE_COMMAND}</code>를 돌리면 <code>public/data/market.json</code>이 만들어집니다. 공개 빌드에는 이 파일이 들어 있지 않습니다.
+              {phone ? (
+                'Mac에서 시장 자료를 갱신하면 여기에 보입니다. 공개 빌드에는 이 자료가 들어 있지 않습니다.'
+              ) : (
+                <>
+                  원본 체크아웃에서 <code>{UPDATE_COMMAND}</code>를 돌리면 <code>public/data/market.json</code>이 만들어집니다. 공개 빌드에는 이 파일이 들어 있지 않습니다.
+                </>
+              )}
             </p>
           </section>
         ) : state.status === 'unreadable' ? (
           <section className="mkt__notice mkt__notice--bad" role="alert" data-testid="market-unreadable">
             <p className="mkt__notice-title">시장 시계열 파일을 읽지 못했습니다.</p>
-            <p className="acct-muted">{state.message}</p>
+            {/* The phone says no more: the message names files, fields and codes. */}
+            {phone ? null : <p className="acct-muted">{state.message}</p>}
           </section>
         ) : (
           children(state.file)
@@ -265,7 +272,7 @@ function FromHigh({ value, date }: { value: number | null; date: string | null }
 }
 
 /** The close's place between the 52-week low and high. A mark on a rule: no colour says good or bad. */
-export function RangeBar({ row }: { row: MarketRow }) {
+function RangeBar({ row }: { row: MarketRow }) {
   const unit = row.kind === 'rate' ? '%' : ''
   if (row.rangePosition === null || row.low52 === null || row.high52 === null) return <span className="mkt__none" title="52주 범위를 만들 종가가 모자랍니다">—</span>
   return (
