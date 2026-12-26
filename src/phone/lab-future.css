@@ -38,13 +38,17 @@
 }
 
 /* The name, its "?" and the age with its threshold; the lowered answer has the line under them, held while it is found. */
+/* The age grows with the reader's text as its threshold does; a large size breaks between the two, not inside one. */
 .pfut__figures .forecast-answer__value {
-  white-space: nowrap;
+  font-size: var(--text-xl);
+  line-height: 1.27;
+  word-break: keep-all;
 }
 
 .pfut__figures .forecast-answer__basis {
   /* Smaller letters on the age's baseline must not make its line taller when they arrive. */
   line-height: 1;
+  white-space: nowrap;
   font-size: var(--text-sm);
   font-weight: 400;
   color: var(--ink-2);
@@ -222,8 +226,12 @@
   gap: var(--space-3);
 }
 
+/* A name keeps its words whole beside a long value, up to under half of the row. */
 .pfut__facts dt {
+  max-width: 45%;
   color: var(--ink-2);
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .pfut__facts dd {

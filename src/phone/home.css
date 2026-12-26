@@ -69,6 +69,7 @@
     --box-warning: var(--status-warning);
     --box-up: var(--up);
     --box-down: var(--down);
+    --box-rule: var(--rule);
   }
 
   /* A halt is inverted ink (red means a rising price). */
@@ -85,6 +86,7 @@
     --status-warning: var(--inverse-warning);
     --up: var(--inverse-up);
     --down: var(--inverse-down);
+    --rule: color-mix(in srgb, var(--inverse-ink) 20%, transparent);
   }
 
   /* A box on the card, the "?" explanation among them, keeps its own surface and inks, not the card's. */
@@ -94,6 +96,7 @@
     --status-warning: var(--box-warning);
     --up: var(--box-up);
     --down: var(--box-down);
+    --rule: var(--box-rule);
   }
 
   .phome__state[data-state='halted'] :is(.acct-error, .acct-notice) {
@@ -183,7 +186,7 @@
   }
 
   .phome__halt {
-    border-top: 1px solid color-mix(in srgb, var(--inverse-ink) 20%, transparent);
+    border-top: 1px solid var(--rule);
   }
 
   .phome__unread p {

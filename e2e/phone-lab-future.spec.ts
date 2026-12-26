@@ -695,3 +695,34 @@ for (const [name, width, size] of [['at 320', 320, '100%'], ['with doubled text'
     expect(during.y).toBeCloseTo(before.y, 0)
   })
 }
+
+test('keeps the age larger than its threshold when the text is doubled', async ({ page }) => {
+  await gateway(page)
+  await page.goto('/#/forecast')
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await settled(page)
+  const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize)
+  const age = await page.getByTestId('forecast-earliest').evaluate(size)
+  expect(age).toBeGreaterThan(await page.getByTestId('forecast-earliest').locator('.forecast-answer__basis').evaluate(size))
+  expect(await overflowOffenders(page)).toEqual([])
+})
+
+for (const width of [320, 390]) {
+  test(`writes each assumption's name whole beside a long value at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await gateway(page, { ...PLAN, tax: { ...PLAN.tax, on: true } })
+    await open(page)
+    await row(page, 'assumptions').click()
+    const sheet = page.getByTestId('phone-assumptions')
+    for (const name of ['투자자산', '세금']) {
+      const term = sheet.locator('.pfut__facts dt', { hasText: new RegExp(`^${name}$`) })
+      const lines = await term.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return range.getClientRects().length
+      })
+      expect(lines, name).toBe(1)
+    }
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+}
