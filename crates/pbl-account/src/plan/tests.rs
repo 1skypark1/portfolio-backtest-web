@@ -1003,3 +1003,48 @@ proptest! {
         }
     }
 }
+
+/// Issue #190: a Korean stock at 70,000 won in the target.
+fn won_case() -> (Target, Snapshot) {
+    (
+        target(&[("005930", 2000), ("SPY", 8000)], Policy::Full, 500),
+        snapshot(&[("005930", 3, "70000"), ("SPY", 10, "500")], "1000"),
+    )
+}
+
+#[test]
+fn a_target_with_a_korean_symbol_is_blocked_for_every_reason() {
+    let (t, snap) = won_case();
+    for (reason, usd) in [
+        (Reason::Band, None),
+        (Reason::Calendar, None),
+        (Reason::Contribution, None),
+        (Reason::Contribution, Some(d("2000"))),
+    ] {
+        let out = run(&t, &snap, reason, usd).unwrap();
+        assert_eq!(out, Outcome::Blocked(vec![Code::ConfigInvalid]));
+    }
+}
+
+/// The hash is the one `make_plan` gave for this input before the rule.
+#[test]
+fn the_replay_still_derives_the_hash_an_older_binary_recorded() {
+    let (t, snap) = won_case();
+    let (cfg, ctx) = (Config::default(), ctx_ok(&snap));
+    let out = replay_plan(
+        &PlanInput {
+            target: &t,
+            snapshot: &snap,
+            config: &cfg,
+            reason: Reason::Band,
+            contribution_usd: None,
+            now: t_now(),
+            context: &ctx,
+        },
+        &mut || "P".into(),
+    );
+    assert_eq!(
+        plans(out.unwrap())[0].plan_hash,
+        "def2034c8632d85c68b0b6cc8511bfa987e2dc7afe1a0baa3c7dee088cb89f16"
+    );
+}

@@ -573,7 +573,8 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 ### 8.4 목표
 
-- **T1.** 유효한 목표는 하나다. 비중 합은 10000bp이고, 상하한은 §4의 종목별 규칙을 따른다.
+- **T1.** 유효한 목표는 하나다. 비중 합은 10000bp이고, 상하한은 §4의 종목별 규칙을 따른다. 종목은 미국 종목만 넣는다. 국내 종목(§8.3 "시세의 통화"의 규칙)이 든 새 목표는 거절하고(`POST /api/v1/target`은 400 `invalid_target`) 장부에 아무것도 남기지 않는다. 계획이 미국 장 시간, 달러 매수 가능액, 미국 수수료율, LOC를 전제로 하기 때문이다.
+  - 이 규칙이 없던 때 장부에 들어간 국내 종목 목표는 그대로 읽고, 대기 중이던 것은 T2대로 유효해진다. 그런 목표로는 계획을 만들지 않고(P2) 납입 미리보기도 내지 않는다(§8.12). 장부의 재생은 옛 기록을 만든 규칙으로 계산하므로 그때 기록한 계획 해시가 차이로 나오지 않는다.
 - **T2.** 목표를 바꾸면 `TARGET_PROPOSED`로 기록하고, 제안 시각에 대기 시간(기본 72시간)을 더한 시각이 `effectiveAt`이다. 변경은 관측 시각이 그 시각 이후이고 브로커 읽기를 마친 첫 점검이 `TARGET_EFFECTIVE`를 기록할 때 유효해지고, 그 전에는 시각이 지났어도 취소할 수 있다. 대기는 Mac에서만 끌 수 있다. 첫 목표는 대기 없이 유효하다. 대기 중인 변경은 폰에서 취소할 수 있다(`TARGET_CANCELED`). 취소 요청은 화면이 보여 준 변경을 `targetHashPrefix`와 `effectiveAt`으로 가리키고, 게이트웨이는 지금 대기 중인 변경이 그것일 때만 취소한다. 해시는 내용의 해시라서 취소했다가 같은 내용으로 다시 제안한 변경과 구별되지 않으므로 시각을 함께 본다. 비교와 기록은 한 잠금 안에서 하므로 그 사이에 새 제안이 끼어들지 못한다. 다르면 409 `pending-changed`, 대기 중인 변경이 없으면 409 `nothing-pending`이고 장부에 아무것도 남기지 않는다. 화면은 이때 다시 읽고 확인을 닫은 뒤 바뀌었다고 알린다(#168).
 - **T3.** 목표 변경 요청은 로그인 세션만으로 받지 않는다. 그 요청을 위한 새 패스키 서명(UV=1)이 있어야 한다.
 - **T4.** 계획은 지금 유효한 목표만 쓴다. 대기 중인 목표로는 계획을 만들지 않는다.
@@ -589,6 +590,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - 계획에 든 종목에 미체결 주문이 없다.
   - 마지막 대사가 OK이고 `maxReconcileAgeSec`(기본 600) 안에 했다.
   - UNKNOWN 주문이 없고 정지 상태가 아니다.
+  - 목표에 국내 종목이 없다(T1). 있으면 이 절의 다른 막음 코드는 판정하지 않고 `CONFIG_INVALID` 하나만 낸다. 다음 점검에서 풀리는 코드와 섞이면 기록 화면이 진짜 이유를 가린다. 정지 중이면 정지 코드만 낸다. 대사가 목록을 기다린다는 `RECONCILE_STALE`(§8.9 R7)은 계획 판정 전에 적으므로 함께 남을 수 있다.
 - **P3. 컷오프.** 컷오프 `cutoffAt`은 정규장 마감에서 `leadMin`(기본 60분)을 뺀 시각이다. 마감은 브로커 장 캘린더 값을 쓰고, 조기 마감일도 그 값을 따른다(가정 A11·A19). 컷오프는 계획을 만들 수 있는 시한(P2)이고, 계획의 모든 다리가 묶여야 하는 시한(P13)이다. 계획의 수명이 끝나는 시각이 아니다. 컷오프에 만료되는 것은 `PROPOSED` 계획뿐이다(P11).
 - **P4. 판정과 크기.** 언제 하고 목표를 어디로 맞추는지는 §4가 정한다. 아래는 실계좌에서 §4와 다르거나 §4가 정하지 않은 곳이다.
   - **대상 종목.** 계획은 목표의 종목만 다룬다. 목표 밖 보유는 판정 분모와 T0에서 빼고 화면에 따로 보여 준다. 계획을 막지 않고, 계획이 사거나 팔지 않는다.
@@ -858,7 +860,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `GET /api/v1/account` | 세션 | `asOf`, `stale`, `totalUsd`, `totalKrw`, `fxUsdKrw`, `cashUsd`, `cashKrw`, `positions[{symbol, qty, priceUsd, valueUsd, weightPct, targetPct, lowerPct, upperPct, band}]`, `curve[{date, totalUsd}]` |
 | `GET /api/v1/plans/current` | 세션 | `plan`: null 또는 `{planId, planHashPrefix, state, variant, funded, reason, createdAt, cutoffAt, legs[{legNo, symbol, side, qty, orderType, timeInForce, limitPriceUsd, estNotionalUsd, match}], totals{sellUsd, buyUsd, feeUsd, slippageUsd}, dollars{haveUsd, needUsd, shortUsd}, after[{symbol, weightPct}], alternatives[{variant, planId, funded}]}`. `match`는 `matched`, `different`, `none`(P11). `alternatives`는 같은 관측에서 같은 이유로 나온 다른 계획 가운데 열린(`PROPOSED`) 것만이다 |
 | `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
-| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd` |
+| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd`. 유효한 목표에 국내 종목이 있으면 409 `invalid_target`(T1). 정지 중이거나 관측이 없으면 목표와 관계없이 빈 `legs`다 |
 | `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next`. 체결 행은 `side`를 갖고, `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도 (기준−평균)/기준). `meanDiffPct`와 같은 부호다 |
 | `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `meanCloseDiffPct?`, `assumedSlipPct`. `meanCloseDiffPct`는 종가 대비 차이가 있는 체결만의 평균이고 없으면 빠진다. `/log` 체결 행도 `closeDiffPct?`를 갖는다. 부호는 `diffPct`와 같다(불리한 쪽이 양수) |
 | `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |
@@ -952,7 +954,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `RATE_LIMITED`, `BROKER_UNAVAILABLE` | 미룸 | 읽기의 429, 5xx, 시간 초과 | 자동. 점검 창을 넘기면 놓친 점검으로 기록한다 | M6 |
 | `SESSION_REQUIRED`, `UV_REQUIRED`, `ORIGIN_MISMATCH`, `CREDENTIAL_REVOKED`, `ENROLL_CODE_INVALID` | 거부 | W3~W5 | | M6 |
 | `APPROVAL_EXPIRED`, `APPROVAL_REPLAYED`, `PLAN_NOT_APPROVABLE` | 거부 | A3, A6 | | M7 |
-| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함 | §8.2, L8, `slipBp`·`feeReserveUsd` 범위(P6, P8) | 원인을 없앤다 | M6 |
+| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함. 유효한 목표에 국내 종목이 있어서 난 `CONFIG_INVALID`는 막음 | §8.2, L8, `slipBp`·`feeReserveUsd` 범위(P6, P8), 국내 종목이 든 목표(T1, P2) | 원인을 없앤다. 목표 때문이면 미국 종목만 든 목표로 바꾼다 | M6 |
 
 ### 8.15 위험 대응표 (로드맵 "주문 안전장치")
 

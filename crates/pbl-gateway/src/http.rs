@@ -196,7 +196,13 @@ async fn get_contribution(
 ) -> Result<Response, ApiErr> {
     require_session(&app, &h)?;
     let usd = q.get("usd").ok_or_else(|| bad("invalid_amount"))?;
-    api::contribution(&app.gw, usd).map(json_ok).map_err(bad)
+    api::contribution(&app.gw, usd)
+        .map(json_ok)
+        .map_err(|word| match word {
+            // the request is sound; the target in effect is not
+            "invalid_target" => ApiErr(StatusCode::CONFLICT, word),
+            _ => bad(word),
+        })
 }
 
 async fn get_log(
