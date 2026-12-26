@@ -1,18 +1,21 @@
 #!/bin/bash
 # Verify a gateway installation and its Serve response from the owner's terminal.
-#   pblx status --redacted 2>/dev/null | ops/verify-install.sh --serve-origin URL [--bin-dir DIR]
+#   pblx status --redacted 2>/dev/null | ops/verify-install.sh --serve-origin URL [--bin-dir DIR] [--without-keeper]
 #
 # --serve-origin is the owner's HTTPS origin from tailscale serve status.
 # --bin-dir defaults to target/release in this checkout, as in ops/install.sh.
+# --without-keeper leaves the keeper out: a tag from before it, or ops/upgrade.sh, which reports a keeper that did not work.
 # Test only: --test-root DIR prefixes the install path, as in ops/install.sh.
 set -euo pipefail
 
 LIB="/usr/local/lib/pbl"
+LABEL="local.pbl.gateway"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 bin_dir="$REPO_DIR/target/release"
 serve_origin=""
 test_root=""
+keeper=1
 
 fail() { printf 'FAIL  %s\n' "$*" >&2; }
 die() { fail "$@"; exit 1; }
@@ -23,7 +26,8 @@ while [ $# -gt 0 ]; do
     --serve-origin) [ -n "${2:-}" ] || die "--serve-origin needs a value"; serve_origin="$2"; shift 2 ;;
     --bin-dir) [ -n "${2:-}" ] || die "--bin-dir needs a value"; bin_dir="$2"; shift 2 ;;
     --test-root) [ -n "${2:-}" ] || die "--test-root needs a value"; test_root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
+    --without-keeper) keeper=""; shift ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) die "unknown argument (see --help)" ;;
   esac
 done
@@ -54,6 +58,25 @@ if ! { [ -d "$lib/dist" ] && [ -f "$lib/dist/index.html" ] && [ -r "$lib/dist/in
   die "app: installed dist/index.html is missing or unreadable"
 fi
 pass "app: installed dist/index.html is readable"
+
+# Root's cron runs the keeper, so nobody else may change what it reads, nor replace a folder on the way there.
+if [ -n "$keeper" ]; then
+  owner=0
+  if [ -n "$test_root" ]; then owner="$(id -u)"; fi
+  crontab="$test_root/etc/crontab"
+  for path in "$lib/pbl-keeper.sh" "$lib/$LABEL.plist" "$crontab" "$test_root/var/db/pbl-keeper"; do
+    [ -e "$path" ] || die "keeper: not installed (${path##*/} is missing)"
+  done
+  line='^\* \* \* \* \* root [^#]*/usr/local/lib/pbl/pbl-keeper\.sh run [a-z0-9_-]+ '
+  [ "$(grep -cE "$line" "$crontab" 2>/dev/null)" = 1 ] || die "keeper: /etc/crontab does not show its one line"
+  for path in /usr /usr/local /usr/local/lib "$LIB" "$LIB/pbl-keeper.sh" "$LIB/$LABEL.plist" /private/etc /etc/crontab /private/var/db /var/db/pbl-keeper; do
+    # In a test root only what is there; on the Mac the list is complete (the loop above and macOS itself).
+    if [ -n "$test_root" ] && [ ! -e "$test_root$path" ]; then continue; fi
+    [ -n "$(find "$test_root$path" -maxdepth 0 ! -type l -user "$owner" ! -perm -020 ! -perm -002 2>/dev/null)" ] ||
+      die "keeper: ${path##*/} is not root's alone; the root job must not use it"
+  done
+  pass "keeper: installed, in /etc/crontab, and only root can change it"
+fi
 
 # Match only the top-level boolean in the CLI's pretty-printed status object.
 # Never read from an interactive terminal or pass through any input text.
