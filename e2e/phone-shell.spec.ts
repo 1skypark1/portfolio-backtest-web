@@ -1,0 +1,210 @@
+// The phone frame (#157): three tabs, the lab's past and future, the warning line on every tab but home, and the sheets.
+// A phone is an app container narrower than 768; from 768 the six tabs stay.
+
+import type { Page } from '@playwright/test'
+import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { setHalted } from './fixtures/account/halted'
+import { expect, test } from './fixtures'
+import { overflowOffenders } from './overflow'
+
+const PHONE = { width: 390, height: 844 }
+test.use({ viewport: PHONE, hasTouch: true })
+
+async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
+  await useGateway(page, gw)
+  await page.goto(`/${hash}`)
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
+}
+
+const phoneTabs = (page: Page) => page.locator('.nav__list button')
+const hash = (page: Page) => page.evaluate(() => window.location.hash)
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName)
+
+test('has three tabs, starts at home and keeps the lab current on the future', async ({ page }) => {
+  await open(page, freshGateway())
+  await expect(phoneTabs(page)).toHaveText(['홈', '시장', '실험실'])
+  await expect(page.getByTestId('home')).toBeVisible()
+  await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page')
+  await page.getByTestId('tab-lab').click()
+  await expect(page.getByTestId('display')).toBeVisible()
+  await expect(page.getByTestId('lab-switch-lab')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId('lab-switch-forecast').focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => hash(page)).toBe('#/forecast')
+  await expect(page.getByTestId('tab-lab')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByTestId('lab-switch-forecast')).toHaveAttribute('aria-pressed', 'true')
+  expect(await focused(page)).toBe('lab-switch-forecast')
+})
+
+test('opens on the login screen without a session, while the market and the lab need none', async ({ page }) => {
+  const gw = freshGateway()
+  gw.session = false
+  await open(page, gw)
+  await expect(page.getByTestId('login')).toBeVisible()
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-warning')).toHaveCount(0)
+  await page.getByTestId('tab-lab').click()
+  await expect(page.getByTestId('display')).toBeVisible()
+})
+
+test('a rebalance notification shows the orders, and the log address still opens', async ({ page }) => {
+  await open(page, freshGateway(), '#/rebalance')
+  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+  await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page')
+  await page.getByTestId('phone-menu-log').click()
+  await expect(page.getByTestId('log')).toBeVisible()
+  expect(await focused(page)).toBe('phone-menu-log')
+  await page.goto('/#/log')
+  await page.reload()
+  await expect(page.getByTestId('log')).toBeVisible()
+  await page.getByTestId('phone-menu-home').click()
+  await page.getByRole('button', { name: '기록 보기' }).click()
+  await expect(page.getByTestId('log')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('phone-menu-log')
+})
+
+test('says a halt and a short on every tab but home, and the line leads home', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  gw.account = { ...gw.account, stale: true }
+  await open(page, gw)
+  await expect(page.getByTestId('home')).toBeVisible()
+  await expect(page.getByTestId('phone-warning')).toHaveCount(0)
+  for (const tab of ['market', 'lab']) {
+    await page.getByTestId(`tab-${tab}`).click()
+    await expect(page.getByTestId('phone-warning')).toContainText('주문 정지됨')
+    await expect(page.getByTestId('phone-warning')).toContainText('오래된 데이터')
+  }
+  await page.getByTestId('phone-warning').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('tab-home')
+
+  gw.status = freshGateway().status
+  gw.account = freshGateway().account
+  // The plan of the examples is open and unfunded.
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('phone-warning')).toContainText('달러 부족')
+})
+
+test('takes no room when nothing is wrong', async ({ page }) => {
+  const gw = freshGateway()
+  gw.plan.plan.funded = true
+  await open(page, gw, '#/market')
+  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect.poll(() => gw.calls.filter((c) => c.path === '/api/v1/account').length).toBeGreaterThan(0)
+  await expect(page.getByTestId('phone-warning')).toHaveCount(0)
+  expect(await page.locator('.view').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(0)
+})
+
+/** Pulls the element's middle down by `distance` with a mouse, which raises the pointer events a finger does. */
+async function pull(page: Page, selector: string, distance: number): Promise<void> {
+  const box = (await page.locator(selector).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + distance, { steps: 5 })
+  await page.mouse.up()
+}
+
+test('the settings are a sheet that closes four ways and gives the focus back', async ({ page }) => {
+  await open(page, freshGateway())
+  const sheet = page.getByTestId('settings')
+  const openIt = async () => {
+    await page.getByTestId('phone-menu-settings').click()
+    await expect(sheet).toBeVisible()
+    // Wait out the slide up.
+    await expect.poll(() => sheet.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
+  }
+  const closed = async () => {
+    await expect(sheet).toBeHidden()
+    expect(await focused(page)).toBe('phone-menu-settings')
+  }
+  await openIt()
+  const box = (await sheet.boundingBox())!
+  expect([Math.round(box.x), Math.round(box.width)]).toEqual([0, PHONE.width])
+  await sheet.getByRole('button', { name: '닫기', exact: true }).click()
+  await closed()
+  await openIt()
+  await page.keyboard.press('Escape')
+  await closed()
+  await openIt()
+  await page.mouse.click(PHONE.width / 2, 20)
+  await closed()
+  await openIt()
+  await pull(page, '[data-testid="settings"] .sheet-grab', 30)
+  await expect(sheet, 'a short pull snaps back').toBeVisible()
+  await pull(page, '[data-testid="settings"] .sheet-grab', 140)
+  await closed()
+})
+
+test('the target dialog and the "?" sheet close by a pull as well', async ({ page }) => {
+  await open(page, freshGateway())
+  await expect(page.getByTestId('logout'), 'signing out stays reachable on the phone').toBeAttached()
+  await page.getByTestId('target-open').focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByTestId('target-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  expect(await focused(page)).toBe('target-open')
+  await page.getByTestId('target-open').click()
+  await expect.poll(() => dialog.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
+  await pull(page, '[data-testid="target-dialog"] .sheet-grab', 140)
+  await expect(dialog).toBeHidden()
+  expect(await focused(page)).toBe('target-open')
+
+  await page.goto('/#/rebalance')
+  const mark = page.getByRole('button', { name: '추가 자금 계산 설명' })
+  await mark.click()
+  await expect(page.locator('.tip__pop')).toBeVisible()
+  await pull(page, '.tip__title', 140)
+  await expect(page.locator('.tip__pop')).toHaveCount(0)
+  await expect(mark).toBeFocused()
+})
+
+test('a sheet does not slide when motion is reduced', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page, freshGateway())
+  await page.getByTestId('phone-menu-settings').click()
+  expect(await page.getByTestId('settings').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+})
+
+test('keeps the six tabs from 768, with no warning line', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await open(page, gw)
+  await expect(phoneTabs(page)).toHaveText(['홈', '시장', '리밸런스', '실험실', '전망', '기록'])
+  await expect(page.getByTestId('tab-lab')).toHaveAttribute('aria-current', 'page')
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-warning')).toHaveCount(0)
+  await expect(page.getByTestId('lab-switch')).toHaveCount(0)
+  expect(gw.calls).toEqual([])
+})
+
+for (const width of [320, 390, 402]) {
+  test(`does not overflow sideways and every press area of the frame is 44px at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const gw = freshGateway()
+    setHalted(gw)
+    gw.account = { ...gw.account, stale: true }
+    await open(page, gw)
+    for (const at of ['home', 'rebalance', 'log', 'market', 'lab', 'forecast']) {
+      await page.goto(`/#/${at}`)
+      await expect(page.getByTestId(`tab-${at === 'market' ? 'market' : at === 'lab' || at === 'forecast' ? 'lab' : 'home'}`)).toHaveAttribute('aria-current', 'page')
+      if (at !== 'home') await expect(page.getByTestId('phone-warning')).toBeVisible()
+      expect(await overflowOffenders(page), at).toEqual([])
+      const small = await page.locator('.nav__list button, .psub__btn, .pwarn').evaluateAll((els) =>
+        els.filter((el) => el.getBoundingClientRect().height < 44 || el.getBoundingClientRect().width < 44).map((el) => el.textContent),
+      )
+      expect(small, at).toEqual([])
+    }
+    await page.getByTestId('lab-switch-lab').click()
+    await page.getByTestId('open-settings-phone').click()
+    const low = await page.getByTestId('settings').locator('button, label').evaluateAll((els) =>
+      els.filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44 && !el.classList.contains('tip__btn')).map((el) => el.textContent),
+    )
+    expect(low).toEqual([])
+  })
+}

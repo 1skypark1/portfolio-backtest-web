@@ -12,7 +12,7 @@ export interface Route {
   tab: TabId | null
   /** The share link as `#config=...` (what `decodeShareHash` reads), or null. */
   share: string | null
-  /** True for the bare address, which is the lab, where the app starts. */
+  /** True for the bare address, where the app starts (which tab that is depends on the width, `defaultTab`). */
   empty: boolean
 }
 
@@ -33,8 +33,11 @@ export function routeFromHash(hash: string): Route {
 /** The address of a tab; no tab is the bare address. */
 export const hashForRoute = (tab: TabId | null): string => (tab === null ? '' : `#/${tab}`)
 
-/** The tab the page opens on: the one the address names, else the lab. */
-export const initialTab = (): TabId => routeFromHash(window.location.hash).tab ?? DEFAULT_TAB
+/** The tab the page opens on: the one the address names, else `fallback`. A share link alone belongs to the lab. */
+export function initialTab(fallback: TabId = DEFAULT_TAB): TabId {
+  const route = routeFromHash(window.location.hash)
+  return route.tab ?? (route.share !== null ? DEFAULT_TAB : fallback)
+}
 
 /** Writes a chosen tab into the address (the one place the shell does), so Back returns to the last tab. */
 export function openTab(tab: TabId): void {
@@ -50,8 +53,10 @@ function replaceAddress(tab: TabId | null): void {
 }
 
 interface RouterHandlers {
-  /** The address names a tab, or is the bare address (the lab). */
+  /** The address names a tab, or is the bare address (`defaultTab`). */
   onTab(tab: TabId): void
+  /** The tab of the bare address right now; the lab when not given. */
+  defaultTab?(): TabId
   /** The address carries a share link, to be applied by whoever owns the configuration. */
   onShare(hash: string): void
 }
@@ -66,13 +71,14 @@ export function startRouter(handlers: RouterHandlers): () => void {
   let current: TabId | null = null
   const read = (): void => {
     const route = routeFromHash(location.hash)
+    const bare = handlers.defaultTab?.() ?? DEFAULT_TAB
     if (route.share !== null) {
       handlers.onShare(route.share)
       // A link with no tab path leaves the screen where it is, so the address keeps naming that screen.
-      const keep = route.tab ?? (current === DEFAULT_TAB ? null : current)
+      const keep = route.tab ?? (current === bare ? null : current)
       replaceAddress(keep)
     }
-    const tab = route.tab ?? (route.empty ? DEFAULT_TAB : null)
+    const tab = route.tab ?? (route.empty ? bare : null)
     if (tab !== null) {
       current = tab
       handlers.onTab(tab)
@@ -87,5 +93,8 @@ export function startRouter(handlers: RouterHandlers): () => void {
 export function useRouter(handlers: RouterHandlers): void {
   const latest = useRef(handlers)
   latest.current = handlers
-  useEffect(() => startRouter({ onTab: (t) => latest.current.onTab(t), onShare: (h) => latest.current.onShare(h) }), [])
+  useEffect(
+    () => startRouter({ onTab: (t) => latest.current.onTab(t), onShare: (h) => latest.current.onShare(h), defaultTab: () => latest.current.defaultTab?.() ?? DEFAULT_TAB }),
+    [],
+  )
 }

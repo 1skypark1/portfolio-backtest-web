@@ -1,0 +1,40 @@
+/* The row under the phone's top edge: the lab's past and future switch, and the account screens' temporary links. */
+
+.psub {
+  grid-area: sub;
+  display: flex;
+  gap: var(--space-1);
+  padding: 4px calc(var(--gutter) + var(--safe-r)) 4px calc(var(--gutter) + var(--safe-l));
+  border-bottom: 1px solid var(--rule);
+  background: var(--plate);
+}
+
+.psub__btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.psub__btn[aria-pressed='true'],
+.psub__btn[aria-current='page'] {
+  background: var(--control);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+/* A short, narrow phone has no height to spare (the forecast's input pane): the row is just its buttons. */
+@media (max-height: 740px) {
+  @container app (max-width: 359px) {
+    .psub {
+      padding-block: 0;
+    }
+  }
+}

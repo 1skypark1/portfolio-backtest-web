@@ -1,0 +1,35 @@
+/* The phone's warning line. A halt is inverted ink (red means a rising price); the others are the warning wash. */
+
+.pwarn {
+  grid-area: warn;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l));
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--status-warning-wash);
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pwarn[data-halted='true'] {
+  background: var(--ink);
+  color: var(--inverse-ink);
+}
+
+.pwarn:focus-visible {
+  outline-offset: -3px;
+}
+
+.pwarn__text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

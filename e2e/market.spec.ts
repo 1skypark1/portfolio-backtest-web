@@ -69,11 +69,11 @@ for (const width of [320, 390, 820, 1024, 1399, 1400, 1440, 1920]) {
 }
 
 for (const width of [320, 390]) {
-  test(`the five bottom tabs share one row at ${width}`, async ({ page }) => {
+  test(`the three phone tabs share one row at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    const tops = await Promise.all(['home', 'market', 'rebalance', 'lab', 'log'].map(async (id) => (await page.getByTestId(`tab-${id}`).boundingBox())!.y))
+    const tops = await Promise.all(['home', 'market', 'lab'].map(async (id) => (await page.getByTestId(`tab-${id}`).boundingBox())!.y))
     expect(new Set(tops.map((y) => Math.round(y))).size).toBe(1)
   })
 }

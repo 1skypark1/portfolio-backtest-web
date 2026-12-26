@@ -1,7 +1,7 @@
 // The tabs come from src/router/tabs.ts (one list for the router and this navigation); this file adds their icons.
 
 import type { ReactNode } from 'react'
-import { TAB_DEFS, type TabId } from '../../router/tabs'
+import { TAB_DEFS, phoneTabOf, type TabId } from '../../router/tabs'
 import { ForecastIcon, GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon } from './icons'
 
 export type { TabId }
@@ -22,20 +22,24 @@ interface NavProps {
   tab: TabId
   onSelect(tab: TabId): void
   onOpenSettings(): void
+  /** A phone-width app shows only the tabs of the phone bar, and marks the one the screen belongs to. */
+  phone: boolean
 }
 
 /** Bottom tabs on a phone, an icon rail from 768, a labelled sidebar from 1440. The container query in shell.css picks. */
-export function Nav({ tab, onSelect, onOpenSettings }: NavProps) {
+export function Nav({ tab, onSelect, onOpenSettings, phone }: NavProps) {
+  const shown = phone ? TABS.filter((t) => phoneTabOf(t.id) === t.id) : TABS
+  const currentTab = phone ? phoneTabOf(tab) : tab
   return (
     <nav className="nav" aria-label="주 메뉴" data-testid="nav">
       <p className="nav__brand">포트폴리오 백테스트 랩</p>
       <ul className="nav__list">
-        {TABS.map((t) => (
+        {shown.map((t) => (
           <li key={t.id} className="nav__item">
             <button
               type="button"
               className="tab"
-              aria-current={tab === t.id ? 'page' : undefined}
+              aria-current={currentTab === t.id ? 'page' : undefined}
               data-locked={t.locked}
               data-testid={`tab-${t.id}`}
               onClick={() => onSelect(t.id)}

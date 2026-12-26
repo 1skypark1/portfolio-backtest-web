@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 async function openResults(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })

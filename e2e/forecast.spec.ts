@@ -1,7 +1,7 @@
 // The 전망 tab (issue #129) on the synthetic dataset: it sits right after 실험실, computes a plan from the typed fields and a
 // copy of a lab portfolio, keeps both forecasts on screen, and stores nothing of what was typed.
 
-import { expect, test } from './fixtures'
+import { expect, test, goTab } from './fixtures'
 import type { Page } from '@playwright/test'
 import { overflowOffenders } from './overflow'
 
@@ -21,9 +21,9 @@ const INCOME = '7654321'
 const LIVING = '3333333'
 
 async function openForecast(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await expect(page.getByTestId('forecast')).toBeVisible()
 }
 
@@ -99,13 +99,13 @@ test('keeps its copy of the portfolio when the lab changes, and the lab keeps co
   await expect.poll(async () => Number(await page.getByTestId('lab').getAttribute('data-runs'))).toBeGreaterThan(runs)
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
 
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await expect(page.getByTestId('fc-asset-a1-portfolio-copy')).toHaveText(copy!)
   await expect(page.getByTestId('forecast-success')).toHaveText(success!)
 })
 
 test('the lab computes while a forecast is still running', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   // Holds the forecast's own worker back, so its answer is certainly still pending while the lab is used.
   let release = () => {}
@@ -114,7 +114,7 @@ test('the lab computes while a forecast is still running', async ({ page }) => {
     await held
     await route.fallback()
   })
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await fillPlan(page)
   await page.getByTestId('tab-lab').click()
   const lab = page.getByTestId('lab')
@@ -123,7 +123,7 @@ test('the lab computes while a forecast is still running', async ({ page }) => {
   await expect.poll(async () => Number(await lab.getAttribute('data-runs'))).toBeGreaterThan(runs)
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-computing', 'true')
   release()
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
 })
 
@@ -177,7 +177,7 @@ test('leaves nothing typed in storage, the address, the share link or the settin
 
   await page.reload()
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await expect(page.getByTestId('fc-asset-a1-amount')).toHaveValue('')
 })
 
@@ -286,11 +286,11 @@ test('says why when the data is missing', async ({ page }) => {
 })
 
 test('says why when the calculation cannot run', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   // The lab's engine is up; the forecast's own worker is created on the first calculation and cannot load its module.
   await page.route('**/*.wasm', (route) => route.abort())
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await fillPlan(page)
   await expect(page.getByTestId('forecast-error')).toContainText(/\S/, { timeout: 30_000 })
 })
@@ -302,13 +302,14 @@ test('says why when the engine cannot be loaded at all', async ({ page }) => {
 })
 
 for (const viewport of VIEWPORTS) {
-  test(`fits six tabs and both panels at ${viewport.width}px`, async ({ page }) => {
+  test(`fits the tabs and both panels at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await openForecast(page)
     await fillPlan(page)
     await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
     const nav = page.getByTestId('nav')
-    await expect(nav.locator('ul .tab__label')).toHaveCount(6)
+    // A phone has the three tabs of its bar (#157).
+    await expect(nav.locator('ul .tab__label')).toHaveCount(viewport.width < 768 ? 3 : 6)
     const clipped = await nav.locator('ul .tab__label').evaluateAll((labels) =>
       labels.filter((el) => {
         const box = el.getBoundingClientRect()
@@ -501,7 +502,7 @@ test('says that a monthly investment has nowhere to go, and that a pension past 
 })
 
 test('shows the first result while the retirement search is still running, and dims an earlier answer while the next one is found', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   // The forecast's worker asks for the engine first; the search's worker is held back, so its answer stays pending.
   let release = () => {}
@@ -512,7 +513,7 @@ test('shows the first result while the retirement search is still running, and d
     if (asked > 1) await held
     await route.fallback()
   })
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false')
@@ -557,7 +558,7 @@ test('says on the first line that the search failed, and drops that once the pla
 for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
   test(`does not move the chart when the retirement answer arrives at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
-    await page.goto('/')
+    await page.goto('/#/lab')
     await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
@@ -567,7 +568,7 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
       if (asked > 1) await held
       await route.fallback()
     })
-    await page.getByTestId('tab-forecast').click()
+    await goTab(page, 'forecast')
     await fillPlan(page)
     await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
     await expect(earliest(page)).toHaveText('찾는 중')

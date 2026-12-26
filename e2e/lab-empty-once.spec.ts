@@ -21,7 +21,7 @@ type Case = 'no portfolio' | 'engine error' | 'failed portfolio'
 
 async function openLab(page: Page, kind: Case): Promise<void> {
   if (kind === 'engine error') await page.route('**/assets/worker-*.js', (route) => route.fulfill({ contentType: 'text/javascript', body: FAILING_WORKER }))
-  await page.goto('/')
+  await page.goto('/#/lab')
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
   if (kind === 'engine error') {

@@ -1,6 +1,7 @@
 // The three account tabs. One screen owns the session check and shows, in turn: a short wait, the login screen, the
 // gateway being unreachable, or the tab that was chosen. It is mounted only while an account tab is showing, so the
-// lab never talks to the gateway and never needs a login (docs/CONTRACT.md §8.12 W6).
+// lab never needs a login (docs/CONTRACT.md §8.12 W6). From 768 nothing but these tabs and the forecast's import reads
+// the gateway; a phone also reads it on the other tabs for the warning line (src/phone/WarningLine.tsx).
 
 import './account.css'
 import type { Gateway } from '../../api/gateway'

@@ -4,7 +4,7 @@ import { encodeShareHash } from '../state/config'
 import { defaultState } from '../state/defaults'
 import { configFrom } from '../state/store'
 import { hashForRoute, initialTab, openTab, routeFromHash, startRouter } from './router'
-import { ACCOUNT_TAB_IDS, DEFAULT_TAB, TAB_DEFS, TAB_IDS, isAccountTab } from './tabs'
+import { ACCOUNT_TAB_IDS, DEFAULT_TAB, PHONE_DEFAULT_TAB, TAB_DEFS, TAB_IDS, defaultTab, isAccountTab, phoneTabOf } from './tabs'
 
 const share = encodeShareHash(configFrom(defaultState())) // '#config=...'
 const body = share.slice('#config='.length)
@@ -136,5 +136,41 @@ describe('the address as the shell uses it (#26)', () => {
     Object.defineProperty(loc, 'hash', { get: () => '#/log', set: () => (writes += 1) })
     openTab('log')
     expect(writes).toBe(0)
+  })
+})
+
+describe('the phone (#157)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('has a bar of three tabs, and every screen belongs to one of them', () => {
+    expect(TAB_IDS.filter((id) => phoneTabOf(id) === id)).toEqual(['home', 'market', 'lab'])
+    expect(Object.fromEntries(TAB_IDS.map((id) => [id, phoneTabOf(id)]))).toEqual({ home: 'home', market: 'market', rebalance: 'home', lab: 'lab', forecast: 'lab', log: 'home' })
+  })
+
+  it('starts at home for the bare address, and in the lab from 768', () => {
+    expect(defaultTab(true)).toBe(PHONE_DEFAULT_TAB)
+    expect(defaultTab(false)).toBe(DEFAULT_TAB)
+    vi.stubGlobal('window', { location: { hash: '' } })
+    expect(initialTab(PHONE_DEFAULT_TAB)).toBe('home')
+    vi.stubGlobal('window', { location: { hash: '#/rebalance' } })
+    expect(initialTab(PHONE_DEFAULT_TAB)).toBe('rebalance')
+    vi.stubGlobal('window', { location: { hash: share } })
+    expect(initialTab(PHONE_DEFAULT_TAB), 'a share link is for the lab').toBe('lab')
+  })
+
+  it('opens home for the bare address, and keeps the lab named when a share link is opened on it', () => {
+    const listeners: Array<() => void> = []
+    const loc = { hash: '', pathname: '/', search: '' }
+    vi.stubGlobal('location', loc)
+    vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => (loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '') })
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => {} })
+    const tabs: string[] = []
+    startRouter({ onTab: (t) => tabs.push(t), onShare: () => {}, defaultTab: () => PHONE_DEFAULT_TAB })
+    expect(tabs).toEqual(['home'])
+    loc.hash = '#/lab'
+    listeners.forEach((f) => f())
+    loc.hash = share
+    listeners.forEach((f) => f())
+    expect(loc.hash).toBe('#/lab')
   })
 })

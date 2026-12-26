@@ -1,32 +1,38 @@
 // Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. It owns the
-// address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx).
+// address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx). A phone-width app has
+// three tabs, a warning line and its own screen components (src/phone); from 768 nothing of that is drawn.
 
 import { useEffect, useState } from 'react'
 import { useLabData } from '../data/useLabData'
 import { useMarketData } from '../data/useMarketData'
 import type { ShareRequest } from '../state/store'
-import { LabTab } from './LabTab'
 import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
 import { watchKeyboardClose } from './shell/scrollReset'
 import { SettingsDialog } from './shell/SettingsDialog'
-import { useAppWidth } from './shell/useAppWidth'
-import { AccountScreen } from '../features/account/AccountScreen'
-import { MarketView } from '../features/market/MarketScreen'
-import { ForecastScreen } from '../features/forecast/ForecastScreen'
+import { BREAKPOINTS, useAppWidth } from './shell/useAppWidth'
+import { LabSwitch } from '../phone/LabSwitch'
+import { PhoneHome } from '../phone/PhoneHome'
+import { PhoneLabFuture } from '../phone/PhoneLabFuture'
+import { PhoneLabPast } from '../phone/PhoneLabPast'
+import { PhoneMarket } from '../phone/PhoneMarket'
+import { PhoneMenuBar } from '../phone/PhoneMenu'
+import { WarningLine } from '../phone/WarningLine'
 import type { LabPortfolios } from '../state/types'
 import { initialTab, openTab, useRouter } from '../router/router'
-import { isAccountTab } from '../router/tabs'
+import { defaultTab, isAccountTab, phoneTabOf, type AccountTabId } from '../router/tabs'
 
 export { daysSince } from './shell/DataFreshness'
 
 export function AppShell() {
   const { load, setLoad, update } = useLabData()
+  const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
+  const phone = appWidth < BREAKPOINTS.tablet
   // The address names the tab (`#/rebalance`), so a notification can open a screen and Back returns to the last tab.
-  const [tab, setTab] = useState<TabId>(initialTab)
+  const [tab, setTab] = useState<TabId>(() => initialTab(defaultTab(phone)))
   // A share link waits here until the lab, which owns the configuration, is open to take it.
   const [share, setShare] = useState<ShareRequest | null>(null)
   // One listener for the whole address: it names the tab and may carry a share link.
-  useRouter({ onTab: setTab, onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
+  useRouter({ onTab: setTab, defaultTab: () => defaultTab(phone), onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [labPortfolios, setLabPortfolios] = useState<LabPortfolios | null>(null)
   // Once the forecast has been opened it stays mounted, so what was typed is still there on the way back.
@@ -40,7 +46,17 @@ export function AppShell() {
     const info = TABS.find((t) => t.id === next)!
     setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
   }
-  const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
+  // A button of a screen that goes away with the move would leave the focus nowhere, so it goes to the phone's link to
+  // where it landed.
+  const openFromScreen = (next: AccountTabId): void => {
+    select(next)
+    if (phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="phone-menu-${next}"]`)?.focus())
+  }
+  const openHome = (): void => {
+    select('home')
+    // The warning line that was pressed is not on the home screen.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-home"]')?.focus())
+  }
   // If iOS scrolls the document for the keyboard, put it back once the keyboard is gone (see scrollReset.ts).
   useEffect(() => watchKeyboardClose(window), [])
   const current = TABS.find((t) => t.id === tab)!
@@ -50,19 +66,22 @@ export function AppShell() {
   return (
     <div className="app" ref={appRef} data-testid="app">
       <div className="shell">
-        <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} />
+        <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
+        {phone && tab !== 'home' ? <WarningLine screen={tab} onOpenHome={openHome} /> : null}
+        {phone && phoneTabOf(tab) === 'lab' ? <LabSwitch tab={tab} onSelect={select} /> : null}
+        {phone && isAccountTab(tab) ? <PhoneMenuBar tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
         <main className="view">
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
-            <LabTab load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+            <PhoneLabPast phone={phone} load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
           {forecastOpened ? (
             <div className="view__pane" hidden={tab !== 'forecast'}>
-              <ForecastScreen load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
+              <PhoneLabFuture phone={phone} load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
             </div>
           ) : null}
-          {marketOpen ? <MarketView state={marketLoad} /> : null}
-          {isAccountTab(tab) && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
+          {marketOpen ? <PhoneMarket phone={phone} state={marketLoad} /> : null}
+          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={openFromScreen} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
         </main>
         <p className="visually-hidden" role="status">

@@ -1,7 +1,7 @@
 // Changing the target (docs/CONTRACT.md §8.4 T2, T3). The session alone is not enough: a fresh passkey signature
 // (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TargetState } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
 import { proposeTarget } from './accountActions'
@@ -10,6 +10,8 @@ import { useSession } from './session'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
 import { ErrorBox } from './ui'
+import { useSheetDrag } from '../../phone/useSheetDrag'
+import '../../phone/sheet.css'
 import { passkeysSupported, signWithPasskey } from './webauthn'
 
 const PERIODS: readonly { id: FormRule['period']; label: string }[] = [
@@ -40,7 +42,15 @@ interface Props {
  */
 export function TargetDialog({ open, onClose, onProposed }: Props) {
   const { gateway } = useSession()
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useRef<HTMLDialogElement | null>(null)
+  const drag = useSheetDrag(onClose)
+  const attach = useCallback(
+    (node: HTMLDialogElement | null) => {
+      ref.current = node
+      return drag(node)
+    },
+    [drag],
+  )
   const latest = useRef(createLatest())
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
@@ -113,8 +123,9 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
 
   return (
     <dialog
-      ref={ref}
-      className="settings acct-dialog"
+      ref={attach}
+      className="settings acct-dialog sheet-dialog"
+      data-sheet=""
       aria-labelledby="target-title"
       data-testid="target-dialog"
       onClose={onClose}
@@ -129,7 +140,8 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
           void submit()
         }}
       >
-        <div className="title-tip">
+        <span className="sheet-grab" data-sheet-handle="" aria-hidden="true" />
+        <div className="title-tip" data-sheet-handle="">
           <h2 className="settings__title" id="target-title">
             목표 변경
           </h2>

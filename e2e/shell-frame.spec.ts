@@ -5,14 +5,18 @@
 // (docs/harness/friction-log.md F37), and the standalone rule here is only checked for what it sets.
 
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, goTab } from './fixtures'
 
 const STATUS_BAR = 47
 
 async function ready(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
 }
+
+/** Where the content starts: the phone has a row (the lab's switch, the account links) above the view. */
+const contentTop = (page: Page) =>
+  page.locator('.shell > .pwarn, .shell > .psub, .shell > .view').evaluateAll((els) => Math.round(Math.min(...els.map((el) => el.getBoundingClientRect().top))))
 
 async function withStatusBar(page: Page): Promise<void> {
   await page.addStyleTag({ content: `:root { --safe-t: ${STATUS_BAR}px; }` })
@@ -95,12 +99,12 @@ for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, {
     expect(found!.afterBase, 'the standalone .shell rule comes after the base one, or it loses on source order').toBe(true)
     await page.addStyleTag({ content: found!.cssText })
     for (const tab of ['market', 'home', 'rebalance', 'log', 'lab']) {
-      await page.getByTestId(`tab-${tab}`).click()
-      expect(await topOf(page, '.view'), tab).toBe(STATUS_BAR + EDGE_CLEARANCE)
+      await goTab(page, tab as 'home')
+      expect(await contentTop(page), tab).toBe(STATUS_BAR + EDGE_CLEARANCE)
     }
     // An installed desktop app is standalone too and has no status bar: nothing is added there.
     await page.addStyleTag({ content: ':root { --safe-t: 0px; }' })
-    expect(await topOf(page, '.view'), 'no safe area, no clearance').toBe(0)
+    expect(await contentTop(page), 'no safe area, no clearance').toBe(0)
     await page.addStyleTag({ content: `:root { --safe-t: ${STATUS_BAR}px; }` })
     if (size.width >= 768) {
       expect(await topOf(page, '.nav'), 'the rail starts below the clearance too').toBe(STATUS_BAR + EDGE_CLEARANCE)
@@ -125,8 +129,8 @@ for (const size of SIZES) {
     await ready(page)
     await withStatusBar(page)
     // Wide layouts have the rail in the first column; the content (.view) is what must clear the status bar.
-    expect(await topOf(page, '.view'), 'lab view').toBe(STATUS_BAR)
-    expect(await topOf(page, '.display'), 'lab display is not padded a second time').toBe(STATUS_BAR)
+    expect(await contentTop(page), 'lab').toBe(STATUS_BAR)
+    expect(await topOf(page, '.display'), 'lab display is not padded a second time').toBe(await topOf(page, '.view'))
     if (size.width >= 768) {
       expect(await topOf(page, '.nav'), 'the rail starts below the status bar too').toBe(STATUS_BAR)
     } else {
@@ -134,10 +138,10 @@ for (const size of SIZES) {
       expect(navBottom, 'the tab bar stays on the bottom edge').toBe(size.height)
     }
     for (const tab of ['market', 'home', 'rebalance', 'log']) {
-      await page.getByTestId(`tab-${tab}`).click()
-      expect(await topOf(page, '.view'), tab).toBe(STATUS_BAR)
-      // The account screens' own padding starts under the status bar, not over it.
-      if (tab !== 'market') expect(await topOf(page, '.acct'), `${tab} screen`).toBe(STATUS_BAR)
+      await goTab(page, tab as 'home')
+      expect(await contentTop(page), tab).toBe(STATUS_BAR)
+      // The account screens' own padding starts where the view does, not over the status bar.
+      if (tab !== 'market') expect(await topOf(page, '.acct'), `${tab} screen`).toBe(await topOf(page, '.view'))
     }
   })
 }

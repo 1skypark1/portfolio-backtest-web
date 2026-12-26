@@ -1,11 +1,13 @@
 // A "?" beside a name: the explanation stays hidden until it is pressed (owner, 2026-11-11: long sentences spread on the screen are not tidy).
 // A bottom sheet with a 닫기 button on a phone-width app, a popover beside the "?" from 768. One is open at a time; a press outside, the
-// Escape key or 닫기 closes it and Escape/닫기 give the focus back to the "?". Any tab can use it: pass the name and the paragraphs.
+// Escape key or 닫기 closes it and Escape/닫기 give the focus back to the "?"; the phone sheet also closes when its title is pulled
+// down. Any tab can use it: pass the name and the paragraphs.
 //
 // The body is phrasing content only (`<span>`), so the "?" may sit inside a heading, a paragraph, a table cell or a button's row.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { fitInView, placeAcross, visibleAcross, type Across } from './helpTipPlacement'
+import { useSheetDrag } from '../phone/useSheetDrag'
 import './helpTip.css'
 
 // Which "?" is open. Module-level so opening one closes another without the callers knowing about each other.
@@ -47,6 +49,8 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
     },
     [id],
   )
+  // On a phone the box is a sheet: pulling its title down closes it too.
+  const drag = useSheetDrag(() => close(true))
   // A "?" that unmounts while open (the tab changes, the row goes) must not leave the module believing it is open.
   useEffect(() => () => (openId === id ? setOpenId(null) : undefined), [id])
   useEffect(() => {
@@ -96,8 +100,8 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
       {open ? (
         <>
           <span className="tip__scrim" onClick={() => close(true)} />
-          <span id={panel} className="tip__pop" role="dialog" aria-label={title} style={across.shift ? ({ '--tip-shift': `${across.shift}px` } as CSSProperties) : undefined}>
-            <span className="tip__title">{title}</span>
+          <span ref={drag} data-sheet="" id={panel} className="tip__pop" role="dialog" aria-label={title} style={across.shift ? ({ '--tip-shift': `${across.shift}px` } as CSSProperties) : undefined}>
+            <span className="tip__title" data-sheet-handle="">{title}</span>
             {/* Only the paragraphs scroll in a capped box (#54): the title and 닫기 stay in sight. */}
             <span className="tip__body">
               {paragraphs.map((paragraph, i) => (

@@ -55,7 +55,8 @@
      under it (black-translucent), so every tab and the rail start below it without each knowing about it. */
   padding-top: var(--safe-t);
   display: grid;
-  grid-template: "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
+  /* "warn" and "sub" are phone rows (src/phone): empty, so zero high, unless something is drawn in them. */
+  grid-template: "warn" auto "sub" auto "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
 }
 
 /*
@@ -96,8 +97,9 @@
 .nav {
   grid-area: nav;
   display: grid;
-  /* One column per tab (홈, 시장, 리밸런스, 실험실, 전망, 기록). */
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* One column per tab of the phone bar. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   background: var(--panel);
   border-top: 1px solid var(--rule);
   padding: 0 var(--safe-r) var(--safe-b) var(--safe-l);

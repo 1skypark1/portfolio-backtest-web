@@ -144,6 +144,7 @@
   }
 
   .tip__pop {
+    --sheet: 1;
     position: fixed;
     top: auto;
     right: 0;
@@ -166,6 +167,7 @@
   }
 
   .tip__title {
+    touch-action: none;
     font-size: var(--text-lg);
   }
 

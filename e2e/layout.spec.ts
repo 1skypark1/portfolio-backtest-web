@@ -4,7 +4,7 @@
 
 import type { Page } from '@playwright/test'
 import { freshGateway, useGateway } from './fixtures/account/gateway'
-import { expect, test } from './fixtures'
+import { expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 const VIEWPORTS = [
@@ -18,7 +18,7 @@ const VIEWPORTS = [
 ] as const
 
 async function open(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the real dataset is not in public/data')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
@@ -130,7 +130,7 @@ test.describe('navigation by width', () => {
     await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"SESSION_REQUIRED"}' }))
     await open(page)
     for (const id of ['home', 'rebalance', 'log']) {
-      await page.getByTestId(`tab-${id}`).click()
+      await goTab(page, id as 'home')
       await expect(page.getByTestId('login')).toBeVisible()
     }
     await page.getByTestId('tab-lab').click()
@@ -316,7 +316,7 @@ test.describe('wide desktop', () => {
     await useGateway(page, freshGateway())
     await page.setViewportSize({ width, height: 1000 })
     await open(page)
-    await page.getByTestId(`tab-${tab}`).click()
+    await goTab(page, tab as 'home')
     await expect(page.locator('.acct-col--side')).toBeVisible()
     // A card still being read is a loading line that the answer replaces: measured while it is being replaced, it is a
     // detached element at 0,0 (friction log F57).
@@ -367,7 +367,7 @@ test.describe('wide desktop', () => {
       })
       await page.setViewportSize({ width, height: 1000 })
       await open(page)
-      await page.getByTestId('tab-rebalance').click()
+      await goTab(page, 'rebalance')
       for (const id of ['plan', 'plan-dollars', 'plan-after', 'manual-guide', 'skip-button', 'contribution-form']) {
         await expect(page.getByTestId(id)).toBeVisible()
       }

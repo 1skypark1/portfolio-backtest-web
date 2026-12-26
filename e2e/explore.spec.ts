@@ -6,7 +6,7 @@ import { expect, test } from './fixtures'
 test.use({ viewport: { width: 1440, height: 1000 } })
 
 async function openExplore(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await page.locator('.panelbar [data-p="exp"]').click()
   await expect(page.getByTestId('explore-panel')).toBeVisible()

@@ -36,7 +36,7 @@ async function settled(page: Page): Promise<void> {
 
 async function open(page: Page, engineFails = false): Promise<void> {
   if (engineFails) await page.route('**/assets/worker-*.js', (route) => route.fulfill({ contentType: 'text/javascript', body: FAILING_WORKER }))
-  await page.goto('/')
+  await page.goto('/#/lab')
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
   if (!engineFails) await settled(page)

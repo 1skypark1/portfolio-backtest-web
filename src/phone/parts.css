@@ -1,0 +1,74 @@
+/* The shared pieces of the phone screens (BigNumber, CardList). Colours come from tokens.css only. */
+
+.pbig p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pbig__label,
+.pbig__note {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.pbig__value {
+  font-size: 34px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.plist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.plist__item + .plist__item {
+  border-top: 1px solid var(--rule);
+}
+
+.plist__row {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+button.plist__row {
+  cursor: pointer;
+}
+
+button.plist__row:focus-visible {
+  outline-offset: -2px;
+}
+
+.plist__text {
+  min-width: 0;
+  display: grid;
+}
+
+.plist__title {
+  font-weight: 600;
+}
+
+.plist__detail {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.plist__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

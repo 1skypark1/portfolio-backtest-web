@@ -1,14 +1,14 @@
 // What the review of the whole forecast spec (#127) found on the screen: states that never ended, the error of a scenario's
 // probability, the estimates and the dividends that were not named, and the sentences said twice. Synthetic data only.
 
-import { expect, test } from './fixtures'
+import { expect, test, goTab } from './fixtures'
 import type { Page } from '@playwright/test'
 import { overflowOffenders } from './overflow'
 
 async function openForecast(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-  await page.getByTestId('tab-forecast').click()
+  await goTab(page, 'forecast')
   await expect(page.getByTestId('forecast')).toBeVisible()
 }
 

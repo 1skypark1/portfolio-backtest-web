@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
-import { expect, test } from './fixtures'
+import { expect, test, goTab } from './fixtures'
 import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
 import { RESUME_ON_MAC } from '../src/features/account/haltMessage'
@@ -17,13 +17,13 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
 async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await useGateway(page, gw)
-  await page.goto(`/${hash}`)
+  await page.goto(`/${hash || '#/lab'}`)
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
 }
 
 async function openTab(page: Page, id: 'home' | 'rebalance' | 'log'): Promise<void> {
-  await page.getByTestId(`tab-${id}`).click()
+  await goTab(page, id)
 }
 
 const pop = (page: Page): Locator => page.locator('.tip__pop')
@@ -309,7 +309,7 @@ test.describe('the shared "?" on the account screens', () => {
 // ------------------------------------------------------------------------------------------------------------- the lab and settings
 
 async function openLab(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')

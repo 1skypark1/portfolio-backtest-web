@@ -1,0 +1,12 @@
+/* The phone's lab future screen (#162). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+
+/* The lab's switch takes a row from the forecast. On a short, narrow phone the line with the data's date and the settings
+   button gives it back, so the pinned display still leaves room for an input (forecast.css has the same case). The
+   warning about old data is its own line and stays; the settings open from the home tab. */
+@media (max-height: 740px) {
+  @container app (max-width: 359px) {
+    .view__pane .lab.forecast .display__bar {
+      display: none;
+    }
+  }
+}

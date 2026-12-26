@@ -6,21 +6,21 @@ import type { Page } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
-import { expect, test } from './fixtures'
+import { expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 const ZERO_PLAN_ID = '00000000000000000000000000'
 
 async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await useGateway(page, gw)
-  await page.goto(`/${hash}`)
+  await page.goto(`/${hash || '#/lab'}`)
   // The lab can be behind another tab (a notification link), so "attached" is what is waited for.
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
 }
 
 async function openTab(page: Page, id: 'home' | 'rebalance' | 'log'): Promise<void> {
-  await page.getByTestId(`tab-${id}`).click()
+  await goTab(page, id)
 }
 
 /**

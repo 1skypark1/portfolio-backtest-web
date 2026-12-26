@@ -17,7 +17,7 @@ const VIEWPORTS = [
 ] as const
 
 async function open(page: Page): Promise<void> {
-  await page.goto('/')
+  await page.goto('/#/lab')
   const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the real dataset is not in public/data')
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
