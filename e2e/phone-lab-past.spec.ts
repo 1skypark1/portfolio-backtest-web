@@ -1220,7 +1220,8 @@ test('drops the words about a refused weight when that field is typed right, or 
   await field.focus()
   await field.blur()
   await expect(message).toContainText('100 이하여야 합니다.')
-  await field.fill('30')
+  // Another figure than the one the share-out left there, so that it is an input.
+  await field.fill('20')
   await expect(message).toHaveCount(0)
   await field.fill('200')
   await field.blur()
