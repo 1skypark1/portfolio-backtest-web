@@ -41,6 +41,12 @@
     cursor: pointer;
   }
 
+  /* The menu button sits over the top right corner when the row above has no height of its own. */
+  .phhead__notice {
+    margin: 0 0 var(--space-2);
+    padding-right: 52px;
+  }
+
   .phmenu__card {
     min-width: 0;
     padding: var(--space-3) var(--space-4);

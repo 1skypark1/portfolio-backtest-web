@@ -195,3 +195,113 @@ test('a halted menu keeps no halt row', async ({ page }) => {
   await expect(page.getByTestId('menu-halted')).toContainText('정지한 쪽: Mac')
   await expect(page.getByTestId('phone-menu-halt')).toHaveCount(0)
 })
+
+const NEW_PENDING = () => {
+  const gw = freshGateway()
+  return { ...gw.target.pending, targetHashPrefix: 'feedfeed', assets: [{ symbol: 'NEW', weightBp: 10000 }] }
+}
+
+test('the target sheet reads the status and the target again when it opens', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await expect(page.getByTestId('home-target-pending')).toBeVisible()
+  await openMenu(page)
+  gw.target = { ...gw.target, pending: NEW_PENDING() }
+  const statusReads = callsTo(gw, 'GET', '/api/v1/status').length
+  await row(page, 'phone-menu-target').click()
+  await expect(page.getByTestId('target-pending')).toContainText('NEW')
+  await expect.poll(() => callsTo(gw, 'GET', '/api/v1/status').length).toBeGreaterThan(statusReads)
+})
+
+for (const [name, next] of [
+  ['another change', () => NEW_PENDING()],
+  ['no change any more', () => null],
+] as const) {
+  test(`confirming a cancel when ${name} is waiting sends no cancel and shows that`, async ({ page }) => {
+    const gw = freshGateway()
+    await open(page, gw)
+    await page.getByTestId('home-target-pending').click()
+    await page.getByTestId('target-cancel').click()
+    await expect.poll(() => focused(page)).toBe('target-keep')
+    gw.target = { ...gw.target, pending: next() }
+    if (!next()) gw.status = { ...gw.status, targetPending: null }
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('target-sheet').getByTestId('action-error')).toBeVisible()
+    expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(0)
+    await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+    if (next()) {
+      await expect(page.getByTestId('target-pending')).toContainText('NEW')
+      await expect.poll(() => focused(page)).toBe('target-cancel')
+    } else {
+      await expect(page.getByTestId('target-pending')).toHaveCount(0)
+      await expect.poll(() => focused(page)).toBe('target-open')
+    }
+  })
+}
+
+test('a halt that was accepted while the status cannot be read closes the menu and says so', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-accepted')).toContainText('정지 요청은 받아들여졌습니다')
+  await expect(menu(page)).toBeHidden()
+  await expect(page.getByTestId('halt-sheet')).toHaveCount(0)
+  await expect(page.getByTestId('gateway-error')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('retry')
+  gw.force.clear()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
+})
+
+const warning = (page: Page) => page.getByTestId('phone-warning')
+
+test('the warning line knows a halt made in the menu, also while its own read fails', async ({ page }) => {
+  const gw = freshGateway()
+  gw.plan.plan.funded = true
+  await open(page, gw, '#/log')
+  await expect(page.getByTestId('log')).toBeVisible()
+  await expect(warning(page)).toHaveCount(0)
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-sheet')).toBeHidden()
+  await expect(warning(page)).toContainText('주문 정지됨')
+})
+
+test('the warning line knows what the home saw: a halt, and its release', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  await open(page, gw)
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.evaluate(() => void (window.location.hash = '#/market'))
+  await expect(warning(page)).toContainText('주문 정지됨')
+  gw.force.clear()
+  gw.status = freshGateway().status
+  await page.getByTestId('tab-home').click()
+  await expect(page.getByTestId('home-status')).not.toContainText('주문 정지됨')
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
+  await expect(page.getByText('주문 정지됨')).toHaveCount(0)
+})
+
+test('after signing out the warning line says nothing it knew', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  await open(page, gw, '#/market')
+  await expect(warning(page)).toContainText('주문 정지됨')
+  await page.getByTestId('tab-home').click()
+  await openMenu(page)
+  await row(page, 'phone-menu-logout').click()
+  await expect(page.getByTestId('login')).toBeVisible()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
+  await expect(warning(page)).toHaveCount(0)
+})

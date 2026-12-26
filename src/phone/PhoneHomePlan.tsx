@@ -3,9 +3,8 @@
 // order off: what is matched is what the gateway says.
 
 import { useRef, useState } from 'react'
-import type { Gateway, Leg, Plan } from '../api/gateway'
+import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
-import { skipPlan } from '../features/account/accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
@@ -71,45 +70,50 @@ export function ShortNote({ plan }: { plan: Plan }) {
   )
 }
 
-/** `onSkipped` closes the sheet and takes the focus to the card, which says something else by then. */
-export function PlanSheet({ open, onClose, onSkipped, plan, halted, gateway, onChanged }: { open: boolean; onClose(): void; onSkipped(): void; plan: Plan | null; halted: boolean; gateway: Gateway; onChanged(): void }) {
+interface SheetProps {
+  open: boolean
+  plan: Plan | null
+  halted: boolean
+  /** The plan shown could not be read again. */
+  doubt: boolean
+  skipping: Skipping
+}
+
+/** The skip of a plan, held by the home so that it outlives the closed sheet. `run` resolves true when the plan was skipped. */
+export interface Skipping {
+  busy: boolean
+  error: string
+  run(planId: string): Promise<boolean>
+}
+
+/** A plan that a later read no longer has leaves the sheet open and says so. */
+export function PlanSheet({ onClose, ...props }: SheetProps & { onClose(): void }) {
   return (
-    <Sheet open={open && plan !== null} onClose={onClose} title="주문 계획" testId="plan-sheet">
-      {plan ? <PlanDetails plan={plan} halted={halted} gateway={gateway} onChanged={onChanged} onSkipped={onSkipped} open={open} /> : null}
+    <Sheet open={props.open} onClose={onClose} title="주문 계획" testId="plan-sheet">
+      {props.plan ? <PlanDetails {...props} plan={props.plan} /> : <p className="acct-value">지금은 계획이 없습니다.</p>}
     </Sheet>
   )
 }
 
-function PlanDetails({ plan, halted, gateway, onChanged, onSkipped, open }: { plan: Plan; halted: boolean; gateway: Gateway; onChanged(): void; onSkipped(): void; open: boolean }) {
+function PlanDetails({ open, plan, halted, doubt, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const box = useRef<HTMLDivElement>(null)
-  if (!open && (confirmFor !== null || error !== '')) {
-    setConfirmFor(null)
-    setError('')
-  }
+  if (!open && confirmFor !== null) setConfirmFor(null)
   const confirm = confirmFor === plan.planId
   const skippable = plan.state === 'PROPOSED' && !halted
+  // The steps to place it by hand are for a plan that is still open and known to be: a matched, ended or halted plan's
+  // orders could be placed a second time or against the halt (docs/CONTRACT.md §8.10 H3).
+  const toPlace = plan.state === 'PROPOSED' && !halted && !doubt
   const sellsOnly = sellsOnlyOf(plan)
   const onCard = plan.state === 'PROPOSED' || plan.state === 'EXECUTING'
   // The button that had the focus is replaced by the next step, which takes it.
   const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
 
   const skip = async (): Promise<void> => {
-    setBusy(true)
-    setError('')
-    const outcome = await skipPlan(gateway, plan.planId)
-    setBusy(false)
-    if (outcome.ok) {
-      setConfirmFor(null)
-      onChanged()
-      onSkipped()
-    } else {
-      setError(outcome.message)
-      setConfirmFor(null)
-      if (outcome.refresh) onChanged()
+    const skipped = await skipping.run(plan.planId)
+    setConfirmFor(null)
+    if (!skipped) {
       focusOn('skip-button')
       focusIfLost('[data-testid="plan-sheet"] button')
     }
@@ -117,6 +121,15 @@ function PlanDetails({ plan, halted, gateway, onChanged, onSkipped, open }: { pl
 
   return (
     <div className="phome__plan" ref={box} data-testid="plan" data-state={plan.state} data-funded={String(plan.funded)}>
+      {halted ? (
+        <p className="phome__ref" data-testid="plan-reference">
+          주문 정지 중이라 참고용입니다. 정지 전에 나온 계획입니다.
+        </p>
+      ) : doubt ? (
+        <p className="phome__ref" data-testid="plan-reference">
+          다시 읽지 못했습니다. 마지막으로 읽은 계획이니 다시 읽기 전에는 내지 마세요.
+        </p>
+      ) : null}
       <div className="title-tip">
         <p className="phome__plan-state" data-testid="plan-state">
           {codeLabel(plan.state)}
@@ -143,6 +156,20 @@ function PlanDetails({ plan, halted, gateway, onChanged, onSkipped, open }: { pl
         {plan.funded ? null : <Fact term="부족" value={usd(plan.dollars.shortUsd)} short />}
       </dl>
 
+      <section data-testid="plan-amounts">
+        <h3 className="phome__subtitle">주문별 예상 금액</h3>
+        <ul className="acct-list">
+          {plan.legs.map((leg) => (
+            <li className="acct-after" key={leg.legNo}>
+              <span className="acct-after__symbol">
+                {sideLabel(leg.side)} {leg.symbol} {leg.qty}주
+              </span>
+              <span className="acct-value">{usd(leg.estNotionalUsd)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {plan.after.length > 0 ? (
         <section className="phome__after" data-testid="plan-after">
           <div className="title-tip">
@@ -160,30 +187,32 @@ function PlanDetails({ plan, halted, gateway, onChanged, onSkipped, open }: { pl
         </section>
       ) : null}
 
-      <section data-testid="manual-guide">
-        <div className="title-tip">
-          <h3 className="phome__subtitle">토스 앱에서 직접 내기</h3>
-          {plan.funded ? <HelpTip title="낸 뒤에 일어나는 일" paragraphs={AFTER_PLACING_HELP} /> : null}
-        </div>
-        <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
-        <ol className="acct-steps">
-          {plan.funded ? (
-            <li>이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
-          ) : (
-            <li data-testid="manual-unfunded">이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.</li>
-          )}
-          {!plan.funded && sellsOnly ? (
-            <li data-testid="manual-sells-only">매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
-          ) : null}
-          <li>
-            컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
-          </li>
-        </ol>
-      </section>
+      {toPlace ? (
+        <section data-testid="manual-guide">
+          <div className="title-tip">
+            <h3 className="phome__subtitle">토스 앱에서 직접 내기</h3>
+            {plan.funded ? <HelpTip title="낸 뒤에 일어나는 일" paragraphs={AFTER_PLACING_HELP} /> : null}
+          </div>
+          <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+          <ol className="acct-steps">
+            {plan.funded ? (
+              <li>이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+            ) : (
+              <li data-testid="manual-unfunded">이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.</li>
+            )}
+            {!plan.funded && sellsOnly ? (
+              <li data-testid="manual-sells-only">매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
+            ) : null}
+            <li>
+              컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
+            </li>
+          </ol>
+        </section>
+      ) : null}
 
-      {error ? (
+      {open && skipping.error ? (
         <p className="acct-notice" role="alert" data-testid="skip-error">
-          {error}
+          {skipping.error}
         </p>
       ) : null}
       {skippable ? (
@@ -196,7 +225,7 @@ function PlanDetails({ plan, halted, gateway, onChanged, onSkipped, open }: { pl
         confirm ? (
           <div className="phome__confirm" role="group" aria-label="건너뛰기 확인">
             <p className="acct-value">이번 계획을 건너뛸까요?</p>
-            <button type="button" className="btn btn--strong acct-btn acct-btn--block" disabled={busy} onClick={() => void skip()} data-testid="skip-confirm">
+            <button type="button" className="btn btn--strong acct-btn acct-btn--block" disabled={skipping.busy} onClick={() => void skip()} data-testid="skip-confirm">
               이번 계획 건너뛰기
             </button>
             <button

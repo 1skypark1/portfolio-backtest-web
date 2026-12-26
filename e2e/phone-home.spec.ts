@@ -228,3 +228,275 @@ for (const width of [320, 390, 402]) {
     expect(await small(), 'plan sheet').toEqual([])
   })
 }
+
+/** The app coming back to the front, as iOS reports it. */
+const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+const accountReads = (gw: FakeGateway) => callsTo(gw, 'GET', '/api/v1/account').length
+
+/** Holds the answers of one path until released. */
+async function hold(page: Page, path: string): Promise<() => void> {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(`**${path}`, async (route) => {
+    await held
+    await route.fallback()
+  })
+  return release
+}
+
+test('the notification moving an open app from the home to the rebalance address reads the plan again', async ({ page }) => {
+  const gw = quiet()
+  await open(page, gw)
+  await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+  gw.plan = freshGateway().plan
+  await page.evaluate(() => void (window.location.hash = '#/rebalance'))
+  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+  await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
+})
+
+test('the same notification tapped again on the rebalance address shows the new plan, through the service worker', async ({ page, context }) => {
+  const gw = quiet()
+  await open(page, gw, '#/rebalance')
+  await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js')
+    await navigator.serviceWorker.ready
+  })
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+  gw.plan = freshGateway().plan
+  await worker.evaluate(() => {
+    // A made-up click (headless Chromium shows no notification): the app's own handler runs on the real window client.
+    // The focus is refused without a real tap, so nothing navigates and only the word to the window arrives.
+    const event = new Event('notificationclick')
+    Object.assign(event, { notification: { data: { path: '/#/rebalance' }, close: () => {} }, waitUntil: () => {} })
+    ;(self as unknown as EventTarget).dispatchEvent(event)
+  })
+  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+})
+
+test('coming back to the front reads the status, the account and the plan again, keeping what is shown until then', async ({ page }) => {
+  const gw = quiet()
+  await open(page, gw)
+  await expect(page.getByTestId('home-total')).toBeVisible()
+  const before = await page.getByTestId('home-total').innerText()
+  gw.account = { ...gw.account, totalUsd: '4321.00' }
+  gw.plan = freshGateway().plan
+  setHalted(gw)
+  const release = await hold(page, '/api/v1/account')
+  await comeBack(page)
+  await expect(page.getByTestId('home-asof')).toContainText('다시 읽는 중')
+  await expect(page.getByTestId('home-total')).toContainText(before.split('\n')[1]!)
+  release()
+  await expect(page.getByTestId('home-total')).toContainText('$4,321.00')
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+})
+
+test('a late old answer does not cover a newer one', async ({ page }) => {
+  const gw = quiet()
+  await open(page, gw)
+  await expect(page.getByTestId('home-total')).toBeVisible()
+  const old = JSON.stringify({ ...gw.account, totalUsd: '1111.00' })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route('**/api/v1/account', async (route) => {
+    if (!first) return route.fallback()
+    first = false
+    await held
+    await route.fulfill({ contentType: 'application/json', body: old }).catch(() => {})
+  })
+  await comeBack(page)
+  await expect.poll(() => first).toBe(false)
+  gw.account = { ...gw.account, totalUsd: '2222.00' }
+  await comeBack(page)
+  await expect(page.getByTestId('home-total')).toContainText('$2,222.00')
+  release()
+  await page.waitForTimeout(200)
+  await expect(page.getByTestId('home-total')).toContainText('$2,222.00')
+})
+
+test('a failed reread does not pass old values off as new, and trying again gives the focus to the card', async ({ page }) => {
+  const gw = quiet()
+  await open(page, gw)
+  await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+  for (const path of ['status', 'account', 'plans/current']) gw.force.set(`GET /api/v1/${path}`, { status: 500 })
+  await comeBack(page)
+  await expect(page.getByTestId('home-unread')).toContainText('다시 읽지 못했습니다')
+  await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
+  await expect(page.getByTestId('home-total')).toBeVisible()
+  await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
+  gw.force.clear()
+  await page.getByTestId('retry').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('home-unread')).toHaveCount(0)
+  await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+  await expect.poll(() => focused(page)).toBe('home-status')
+})
+
+test('a failed reread of an open plan stops saying to place it, and the sheet and the focus stay', async ({ page }) => {
+  const gw = freshGateway()
+  gw.plan.plan.funded = true
+  await open(page, gw)
+  await page.getByTestId('plan-open').click()
+  const sheet = page.getByTestId('plan-sheet')
+  await expect(sheet.getByTestId('manual-guide')).toBeVisible()
+  await page.getByTestId('skip-button').focus()
+  for (const path of ['status', 'account', 'plans/current']) gw.force.set(`GET /api/v1/${path}`, { status: 500 })
+  await comeBack(page)
+  await expect(sheet).toContainText('다시 읽지 못했습니다')
+  await expect(sheet.getByTestId('manual-guide')).toHaveCount(0)
+  await expect(page.getByTestId('skip-button')).toBeFocused()
+  await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접 냅니다')
+  await expect(page.getByTestId('home-status')).not.toContainText('낼 수 있습니다')
+})
+
+test('a reread leaves the open sheet and what was being typed alone (F66)', async ({ page }) => {
+  const gw = quiet()
+  await open(page, gw)
+  await page.getByTestId('phone-menu-open').click()
+  await page.getByTestId('phone-menu-contribution').getByRole('button').click()
+  const input = page.getByTestId('contribution-usd')
+  await input.click()
+  await page.keyboard.type('12')
+  const before = accountReads(gw)
+  await comeBack(page)
+  await expect.poll(() => accountReads(gw)).toBeGreaterThan(before)
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await comeBack(page)
+  await expect(page.getByTestId('home-unread')).toBeAttached()
+  await page.keyboard.type('3')
+  await expect(input).toHaveValue('123')
+  await expect(input).toBeFocused()
+})
+
+test('a plan that is gone after a reread leaves its sheet open, with the focus inside', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await page.getByTestId('plan-open').click()
+  await page.getByTestId('skip-button').focus()
+  gw.plan = JSON.parse(JSON.stringify(examples.plansNone))
+  await comeBack(page)
+  const sheet = page.getByTestId('plan-sheet')
+  await expect(sheet).toContainText('지금은 계획이 없습니다')
+  await expect(sheet.getByRole('button', { name: '닫기', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(sheet).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('home-status')
+})
+
+test('during a halt the sheet says first that it is for reference, and nothing says to place it', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  await open(page, gw)
+  await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접 냅니다')
+  await expect(page.getByTestId('home-status')).toContainText('이 앱은 주문을 내지 않습니다')
+  await expect(page.getByTestId('plan-funding')).toHaveCount(0)
+  await page.getByTestId('plan-open').click()
+  const sheet = page.getByTestId('plan-sheet')
+  await expect(sheet.locator('.phome__plan > :first-child')).toContainText('참고용')
+  await expect(sheet.locator('.phome__plan > :first-child')).toContainText('정지 중')
+  await expect(sheet.getByTestId('manual-guide')).toHaveCount(0)
+  await expect(sheet).not.toContainText('토스 앱에서 냅니다')
+})
+
+for (const state of ['EXECUTING', 'DONE', 'SKIPPED', 'EXPIRED']) {
+  test(`a ${state} plan does not say to place it`, async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan.plan.state = state
+    await open(page, gw)
+    await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접')
+    await expect(page.getByTestId('plan-funding')).toHaveCount(0)
+    await page.getByTestId('plan-open').click()
+    const sheet = page.getByTestId('plan-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByTestId('manual-guide')).toHaveCount(0)
+    await expect(sheet).not.toContainText('토스 앱에서 냅니다')
+  })
+}
+
+test('the sheet has the expected amount of each order, and the card does not', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await expect(page.getByTestId('home-status')).not.toContainText('예상 금액')
+  await page.getByTestId('plan-open').click()
+  const amounts = page.getByTestId('plan-sheet').getByTestId('plan-amounts')
+  await expect(amounts).toContainText('예상 금액')
+  await expect(amounts.getByRole('listitem')).toHaveCount(gw.plan.plan.legs.length)
+  await expect(amounts).toContainText(`$${gw.plan.plan.legs[0].estNotionalUsd}`)
+})
+
+test('a skip that fails after the sheet was closed is still said', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  const release = await hold(page, '/skip')
+  gw.force.set(`POST /api/v1/plans/${PLAN}/skip`, { status: 500 })
+  await page.getByTestId('plan-open').click()
+  await page.getByTestId('skip-button').click()
+  await page.getByTestId('skip-confirm').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('plan-sheet')).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('plan-open')
+  release()
+  await expect(page.getByTestId('home-status').getByTestId('skip-error')).toContainText('건너뛰지 못했습니다')
+  expect(await focused(page)).toBe('plan-open')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('plan-sheet').getByTestId('skip-error')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('skip-error')).toHaveCount(0)
+})
+
+for (const [name, change] of [
+  ['halted', (gw: FakeGateway) => setHalted(gw)],
+  ['old', (gw: FakeGateway) => void (gw.account = { ...gw.account, stale: true })],
+] as const) {
+  test(`a position of ${name} values says when they were read`, async ({ page }) => {
+    const gw = quiet()
+    change(gw)
+    await open(page, gw)
+    await page.getByTestId('position-row').first().getByRole('button').click()
+    await expect(page.getByTestId('position-sheet')).toContainText('마지막으로 읽은 값')
+  })
+}
+
+test('a holding that is gone after a reread: its sheet says so, and closing puts the focus on the card', async ({ page }) => {
+  const gw = quiet()
+  await open(page, gw)
+  await page.getByTestId('position-row').first().getByRole('button').click()
+  gw.account = { ...gw.account, positions: gw.account.positions.slice(1) }
+  await comeBack(page)
+  const sheet = page.getByTestId('position-sheet')
+  await expect(sheet).toContainText('이제 보유 목록에 없습니다')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('home-status')
+})
+
+test('a focused row or notice that a reread removes hands the focus to the card', async ({ page }) => {
+  const gw = quiet()
+  gw.status = { ...gw.status, targetPending: freshGateway().status.targetPending }
+  await open(page, gw)
+  await page.getByTestId('home-target-pending').focus()
+  gw.status = { ...gw.status, targetPending: null }
+  await comeBack(page)
+  await expect(page.getByTestId('home-target-pending')).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('home-status')
+  await page.getByTestId('position-row').first().getByRole('button').focus()
+  gw.account = { ...gw.account, positions: gw.account.positions.slice(1) }
+  await comeBack(page)
+  await expect.poll(() => focused(page)).toBe('home-status')
+})
+
+test('a first open that cannot reach the gateway moves no focus', async ({ page }) => {
+  const gw = quiet()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await open(page, gw)
+  await expect(page.getByTestId('gateway-error')).toBeVisible()
+  await page.waitForTimeout(100)
+  expect(await focused(page)).toBe('BODY')
+  gw.force.clear()
+  await page.getByTestId('retry').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('home-total')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
+})

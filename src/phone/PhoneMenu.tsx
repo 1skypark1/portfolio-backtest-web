@@ -2,7 +2,7 @@
 // halting orders and signing out. It opens from the button at the top right of the home screen. The sheets that stack on the
 // menu are its siblings, not its children, so each gives the focus back to the row that opened it.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Status, TargetView } from '../api/gateway'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { TargetSummary } from '../features/account/HomeScreen'
@@ -35,11 +35,13 @@ interface Props {
   value: SessionValue | null
   onOpenLog(): void
   onOpenSettings(): void
+  /** The gateway accepted a halt made here, whether or not the status can be read after it. */
+  onHalted(): void
 }
 
 const QUIET_CLOSE = 'btn acct-btn settings__close'
 
-export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings }: Props) {
+export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, onHalted }: Props) {
   const close = (): void => onState(MENU_CLOSED)
   return (
     <>
@@ -51,7 +53,7 @@ export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings }: 
       </button>
       {value ? (
         <SessionContext.Provider value={value}>
-          <SignedInMenu state={state} onState={onState} onOpenLog={onOpenLog} onOpenSettings={onOpenSettings} />
+          <SignedInMenu state={state} onState={onState} onOpenLog={onOpenLog} onOpenSettings={onOpenSettings} onHalted={onHalted} />
         </SessionContext.Provider>
       ) : (
         <Sheet open={state.menu} onClose={close} title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
@@ -64,7 +66,7 @@ export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings }: 
   )
 }
 
-function SignedInMenu({ state, onState, onOpenLog, onOpenSettings }: Omit<Props, 'value'>) {
+function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted }: Omit<Props, 'value'>) {
   const session = useSession()
   const { status, gateway } = session
   const [busy, setBusy] = useState(false)
@@ -94,6 +96,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings }: Omit<Props,
     setProblem('')
     try {
       await gateway.postHalt()
+      onHalted()
       justHalted.current = true
       await session.reload()
     } catch (e) {
@@ -130,7 +133,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings }: Omit<Props,
         <CardList label="설정">
           <CardRow title="설정" onOpen={onOpenSettings} testId="phone-menu-settings" />
         </CardList>
-        <LedgerFacts status={status} ok={ledgerOk} />
+        <LedgerFacts status={status} ok={ledgerOk} unread={session.unread !== null} />
         {status.halted ? (
           <div className="phmenu__card phmenu__halted" data-testid="menu-halted" tabIndex={-1}>
             <p className="phmenu__halted-title">주문 정지됨</p>
@@ -174,9 +177,10 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings }: Omit<Props,
   )
 }
 
-function LedgerFacts({ status, ok }: { status: Status; ok: boolean }) {
+function LedgerFacts({ status, ok, unread }: { status: Status; ok: boolean; unread: boolean }) {
   return (
     <section className="phmenu__card" aria-label="장부 상태">
+      {unread ? <p className="acct-muted">상태를 다시 읽지 못했습니다. 마지막으로 읽은 값입니다.</p> : null}
       <dl className="acct-facts">
         <div>
           <dt>장부</dt>
@@ -226,19 +230,50 @@ function TargetSheet({ open, onClose }: { open: boolean; onClose(): void }) {
     setProblem('')
   }
   const data = target.state.status === 'ready' ? target.state.data : null
-  const pending: TargetView | null = status.targetPending ? (data?.pending ?? null) : null
+  const pending: TargetView | null = data?.pending ?? null
+  const effectiveAt = pending?.effectiveAt ?? status.targetPending?.effectiveAt
   const confirm = pending !== null && confirmFor === pending.targetHashPrefix
   const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
+
+  // A sheet opened on a screen read long ago reads both again.
+  const readAgain = useEffectEvent(() => {
+    void session.refresh()
+    target.reload()
+  })
+  useEffect(() => {
+    if (open) readAgain()
+  }, [open])
+
+  /** What is waiting is not what the confirmation was opened for: the confirmation closes and says so. */
+  const moved = (next: TargetView | null): void => {
+    setConfirmFor(null)
+    setProblem(next ? '대기 중인 변경이 바뀌었습니다. 취소를 보내지 않았습니다. 새 변경을 확인하세요.' : '대기 중인 변경이 더 이상 없습니다. 취소를 보내지 않았습니다.')
+  }
+  useEffect(() => {
+    if (busy || !data || confirmFor === null || data.pending?.targetHashPrefix === confirmFor) return
+    moved(data.pending)
+    focusIfLost(data.pending ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data])
 
   const cancel = async (): Promise<void> => {
     setBusy(true)
     setProblem('')
     try {
-      await gateway.deletePendingTarget()
-      await session.reload()
-      target.reload()
-      setConfirmFor(null)
-      focusOn('target-open')
+      // The gateway cancels whatever is waiting, so what is waiting is read once more before asking it to.
+      const now = (await gateway.getTarget()).pending
+      if (now?.targetHashPrefix !== confirmFor) {
+        moved(now)
+        focusOn(now ? 'target-cancel' : 'target-open')
+        await session.refresh()
+        target.reload()
+      } else {
+        await gateway.deletePendingTarget()
+        await session.reload()
+        target.reload()
+        setConfirmFor(null)
+        focusOn('target-open')
+      }
     } catch (e) {
       setProblem(errorText(e))
     }
@@ -270,9 +305,9 @@ function TargetSheet({ open, onClose }: { open: boolean; onClose(): void }) {
               <p className="acct-muted">아직 목표가 없습니다.</p>
             )
           ) : null}
-          {status.targetPending ? (
+          {effectiveAt !== undefined ? (
             <div className="acct-pending" data-testid="target-pending">
-              <p>목표 변경이 대기 중입니다. {kstLong(pending?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.</p>
+              <p>목표 변경이 대기 중입니다. {kstLong(effectiveAt)} (한국 시간)부터 적용됩니다.</p>
               {pending ? <TargetSummary view={pending} /> : null}
               {pending === null ? null : confirm ? (
                 <>

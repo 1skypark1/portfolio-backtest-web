@@ -88,8 +88,24 @@
 
   .phome__halt,
   .phome__orders,
-  .phome__stale-note {
+  .phome__stale-note,
+  .phome__unread {
     padding: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  .phome__unread p {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .phome__skip-error {
+    margin: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  .phome__ref {
+    font-weight: 700;
+    color: var(--status-warning);
   }
 
   .phome__halt p,
