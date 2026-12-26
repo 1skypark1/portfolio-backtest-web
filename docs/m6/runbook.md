@@ -296,6 +296,19 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 ## 6-1. 업그레이드
 
+이미 돌고 있는 설치를 새 태그로 올리거나 이전 태그로 되돌릴 때는 명령 하나로 한다. [별도 Terminal.app 창](#먼저-읽는다)에서 실행한다.
+
+```bash
+cd ~/Projects/portfolio-backtest-web && ops/upgrade.sh <태그>
+```
+
+- `yes`를 한 번 입력하고, 3단계에서 Mac 비밀번호를 입력한다. 빌드, 설치, 서비스 재시작, 네 항목 확인, `develop`으로 돌아오기, `sudo -k`까지 스크립트가 한다. 서비스 사용자가 `pblsvc`가 아니면 `--service-user <SVC>`를 붙인다.
+- **마지막 줄만 보면 된다.** ✅는 성공, ⚠️는 설치는 됐지만 거래 정지나 장부 확인이 필요한 것, ❌는 끝내지 못한 것이다. 중간에 나온 도구의 메시지는 로그(`.runtime/upgrade/log.txt`)에만 남긴다. 서비스가 이미 꺼져 있던 것은 실패가 아니며 그렇게 적어 준다.
+- 결과는 "여기부터 복사" 블록으로 나오고 클립보드에도 들어간다. 그대로 에이전트에게 붙여 넣는다. 계좌 값과 주소는 들어 있지 않다.
+- 설정 예시가 설치된 것과 다르면 아무것도 바꾸기 전에 멈춘다. 에이전트가 고칠 키를 알려 주면 아래 1번대로 설정을 맞춘 뒤 `--settings-checked`를 붙여 다시 실행한다.
+
+`ops/upgrade.sh`를 쓸 수 없을 때(다른 포트나 출력 폴더를 쓰는 설치)는 손으로 한다.
+
 1. [3절](#3-빌드와-설치)대로 대상 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한 뒤, 재시작 전에 기존 `settings.json`을 대상 태그의 설정 예시(`ops/settings.example.json`, 설치본 `/usr/local/lib/pbl/settings.example.json`)와 대조한다. [기존 설정 편집](#settingsjson) 절차로 지원하는 키와 필수 항목을 맞춘다. 기존 비공개 설정값은 지원되는 항목에 그대로 두고 Keychain의 키는 보존한다. `dataDir`을 모르는 이전 태그로 롤백할 때는 `dataDir` 항목을 제거한다. 해당 태그는 `appDir/data`를 사용하므로 설치한 앱에 필요한 데이터가 있는지 확인한다.
 2. [6절](#6-정지와-재개)의 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있다. `bootstrap`은 새 plist도 다시 읽는다.
 3. [설치·재시작 후 확인](#설치재시작-후-확인)으로 설치본, 상태, Serve 응답을 확인한다. `bootstrap` 뒤 게이트웨이가 시작을 거부하면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다.
