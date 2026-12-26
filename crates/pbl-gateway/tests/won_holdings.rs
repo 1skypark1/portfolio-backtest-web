@@ -1,5 +1,5 @@
 //! Issue #150: a Korean holding is quoted in won. The observation keeps the quote as the broker gave it, and every reader values
-//! it in dollars at the rate of the same observation. Every symbol, price and quantity here is made up.
+//! it in dollars at the rate of the same observation. Issue #192: a fill has no rate, so the log leaves its won price out. Every symbol, price and quantity here is made up.
 
 mod common;
 
@@ -148,4 +148,53 @@ async fn without_a_rate_a_korean_holding_and_the_total_are_unknown() {
     assert_eq!(position(&a, "005930")["priceUsd"], "0.00");
     assert_eq!(position(&a, "SPY")["valueUsd"], "5000.00");
     assert_eq!(a["curve"], serde_json::json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_never_shows_a_won_price_as_dollars() {
+    let h = mixed_account().await;
+    h.check(CheckKind::Regular).await;
+    // the owner buys and sells by hand: two Korean orders and a US one, seen first while they are still open
+    let orders = [
+        ("005930", "BUY", 1, "70000"),
+        ("0126Z0", "SELL", 2, "10000"),
+        ("SPY", "BUY", 1, "500"),
+    ];
+    let ids = orders.map(|(symbol, side, qty, price)| {
+        let id = h.ctl.inject_manual_order(symbol, side, qty, price);
+        (id, qty, price)
+    });
+    assert_eq!(h.ctl.order(&ids[0].0).unwrap().currency, "KRW");
+    assert_eq!(h.ctl.order(&ids[2].0).unwrap().currency, "USD");
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    for (id, qty, price) in &ids {
+        h.ctl.fill_order(id, *qty, price);
+    }
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+
+    for kind in ["ORDER_OBSERVED", "FILL_OBSERVED"] {
+        let log = api::log(&h.gw, Some(kind), None);
+        let rows = log["items"].as_array().unwrap();
+        assert_eq!(rows.len(), 3, "{kind} {log}");
+        for (symbol, side, qty, _) in orders {
+            let row = rows.iter().find(|r| r["symbol"] == symbol).unwrap();
+            assert_eq!((&row["side"], &row["qty"]), (&side.into(), &qty.into()));
+            if symbol == "SPY" {
+                assert_eq!(row["priceUsd"], "500.00", "{row}");
+            } else {
+                assert!(row.get("priceUsd").is_none(), "{kind} {row}");
+            }
+        }
+    }
+
+    // the ledger keeps the price as the broker gave it
+    let core = h.gw.core.lock().unwrap();
+    let fill = |id: &str| {
+        let f = core.view.fills.iter().find(|f| f.order_id == id).unwrap();
+        f.event.avg_price_usd.to_string()
+    };
+    assert_eq!(fill(&ids[0].0), "70000");
+    assert_eq!(fill(&ids[1].0), "10000");
 }
