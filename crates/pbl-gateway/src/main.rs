@@ -1,5 +1,7 @@
-//! `pbl-gateway`: the service. One argument matters: `--dir <folder>`, the service user's storage folder (default
-//! `~/Library/Application Support/pbl`). Everything else is in `settings.json` there. The exit status is 0 only for a clean stop;
+//! `pbl-gateway`: the service. `--dir <folder>` is the service user's storage folder (default
+//! `~/Library/Application Support/pbl`). Everything else is in `settings.json` there.
+//! `--notify service_down|service_back` is not the service: it sends that one fixed push and exits (0 when a push service
+//! took it). The keeper runs it (section 8.13); it takes no socket, opens no ledger and writes nothing. The exit status is 0 only for a clean stop;
 //! a start refusal prints its section 8.14 code and exits 2 (launchd does not restart it on its own; see the plist template).
 //!
 //! The HTTP listener is the socket launchd holds for the job (plist `Sockets`, section 8.2). The binary has no option, variable
@@ -7,7 +9,9 @@
 
 use pbl_gateway::keys::MacKeychain;
 use pbl_gateway::launchd::ActivateError;
+use pbl_gateway::push;
 use pbl_gateway::run::{self, Options};
+use pbl_notify::Kind;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,15 +92,45 @@ fn invalid_argument() -> ! {
     std::process::exit(2);
 }
 
+/// Longer than this and the alert is given up, so that a Keychain or a push service that does not answer ends the run.
+const NOTIFY_LIMIT: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// Only the two kinds that have no ledger record; the others go through N4.
+fn alert_kind(name: Option<&str>) -> Option<Kind> {
+    [Kind::ServiceDown, Kind::ServiceBack]
+        .into_iter()
+        .find(|k| Some(k.key()) == name)
+}
+
+fn notify(dir: &std::path::Path, kind: Kind) -> ! {
+    std::thread::spawn(|| {
+        std::thread::sleep(NOTIFY_LIMIT);
+        std::process::exit(1);
+    });
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let sent = push::send_once(dir, &MacKeychain::new("pbl-gateway"), &mut |sender, sub| {
+        sender.send(sub, kind, now)
+    });
+    std::process::exit(if sent { 0 } else { 1 });
+}
+
 #[tokio::main]
 async fn main() {
     let mut dir: Option<PathBuf> = None;
+    let mut alert: Option<Kind> = None;
     let mut args = std::env::args_os()
         .skip(1)
         .map(|arg| arg.into_string().unwrap_or_else(|_| invalid_argument()));
     while let Some(a) = args.next() {
         match a.as_str() {
             "--dir" => dir = args.next().map(PathBuf::from),
+            "--notify" => match alert_kind(args.next().as_deref()) {
+                Some(kind) => alert = Some(kind),
+                None => invalid_argument(),
+            },
             "--version" => {
                 println!("pbl-gateway {}", env!("CARGO_PKG_VERSION"));
                 return;
@@ -108,6 +142,9 @@ async fn main() {
         eprintln!("pbl-gateway: no storage folder (set --dir or HOME)");
         std::process::exit(2);
     };
+    if let Some(kind) = alert {
+        notify(&dir, kind);
+    }
     let opts = Options {
         dir,
         keys: Arc::new(MacKeychain::new("pbl-gateway")),
