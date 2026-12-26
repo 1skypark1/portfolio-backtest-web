@@ -68,7 +68,7 @@
     ```
 
     - `ledger created`, `ok: 1 events`가 나와야 한다. 아니면 멈춤.
-16. 서비스를 올린다.
+16. 서비스를 올린다. (지킴이가 있는 태그면 이 명령 대신 [런북 4절](runbook.md#4-소유자-명령-순서) 2단계)
 
     ```bash
     sudo launchctl bootstrap gui/$(id -u pblsvc) "/Users/pblsvc/Library/LaunchAgents/local.pbl.gateway.plist"

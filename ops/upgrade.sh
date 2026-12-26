@@ -19,6 +19,9 @@
 set -uo pipefail
 
 LABEL="local.pbl.gateway"
+# The owner runs this at a terminal, and there no variable of the session picks what sudo runs. The tests have none.
+# shellcheck disable=SC2046
+if [ -t 0 ]; then unset $(compgen -v PBL_UPGRADE_); fi
 LIB="${PBL_UPGRADE_LIB:-/usr/local/lib/pbl}" # test only
 TAILSCALE_APP="${PBL_UPGRADE_TAILSCALE_APP:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}" # test only
 CRONTAB="${PBL_UPGRADE_CRONTAB:-/etc/crontab}" # test only
@@ -35,7 +38,8 @@ plist=""
 home=""
 step="시작 전"
 installed="그대로입니다(바꾼 것 없음)"
-service="건드리지 않았습니다"
+untouched="건드리지 않았습니다"
+service="$untouched"
 finished=0
 facts=""
 bound="" # why this script started the service itself
@@ -102,7 +106,7 @@ at_tag() {
   fi
   # A tag from before the keeper writes only the plist in the service user's home. The keeper loads its own copy, so that
   # one is brought up to date. Read as the service user, who could point that path at a file only root may read.
-  if keeper_there; then
+  if [ ! -e ops/pbl-keeper.sh ] && keeper_there; then
     sudo -u "$svc" -H cat "$plist" > "$tmp/plist" 2>> "$log" || stop_at_tag "서비스 정의를 읽지 못했습니다"
     cmp -s "$tmp/plist" "$LIB/$LABEL.plist" || quiet sudo install -m 0644 "$tmp/plist" "$LIB/$LABEL.plist" ||
       stop_at_tag "지킴이의 서비스 정의를 맞추지 못했습니다"
@@ -118,14 +122,15 @@ stuck() { [ -n "$root" ] && [ "$(cat "$root/data/.update.lock" 2>/dev/null)" = 1
 # ---- the ending ---------------------------------------------------------------
 # finish CODE HEADLINE NEXT: the only way out.
 finish() {
-  local code="$1" headline="$2" next="$3" block copied="" stopped="없음"
+  local code="$1" headline="$2" next="$3" block copied="" stopped="없음" let_go=""
   finished=1
   trap '' INT TERM HUP
   # However this ends, the service does not stay off. If this fails, the hold ends by itself.
-  if [ -n "$tmp" ] && [ -e "$tmp/at-held" ]; then release_keeper; fi
+  if [ -n "$tmp" ] && [ -e "$tmp/at-held" ]; then let_go=1; release_keeper; fi
   sudo -k 2>/dev/null
   if [ -s "$tmp/at-step" ]; then step="$(cat "$tmp/at-step")"; fi
   if [ -s "$tmp/at-installed" ]; then installed="$(cat "$tmp/at-installed")"; fi
+  if [ -n "$let_go" ] && [ "$service" = "$untouched" ]; then service="$untouched(꺼져 있었으면 지킴이가 켭니다)"; fi
   [ "$code" -ne 1 ] || stopped="$step"
   block="===== 여기부터 복사 =====
 결과: $headline
@@ -265,7 +270,7 @@ main() {
 
   begin "4/6 서비스 재시작" "새 파일로 다시 시작합니다."
   service="옛 버전으로 떠 있을 수 있습니다"
-  # Again, since this tag's install.sh may have just brought the keeper, or ended the hold.
+  # Again, since this tag's install.sh may have just brought the keeper, and so that the time starts anew.
   if keeper_there; then
     hold_keeper || fail "지킴이를 잠시 멈추지 못했습니다"
     off="멈춰 있습니다. 지킴이가 1~2분 안에 켭니다"
@@ -306,8 +311,14 @@ main() {
     fi
   fi
   if [ -n "$alone" ]; then
-    wait_until 5 start_service || fail "서비스를 시작하지 못했습니다" "여기서 멈추세요. 폰에서 앱을 열지 말고, 복사된 내용을 에이전트에게 붙여 넣으세요."
+    # Said before it happens, so that it is true also when this is cut off right after.
     bound="$alone"
+    service="시작하는 중이었습니다(확인하지 못함)$was_down"
+    if ! wait_until 5 start_service; then
+      bound=""
+      service="멈춰 있습니다(직접 켜는 것도 실패함)$was_down"
+      fail "서비스를 시작하지 못했습니다" "여기서 멈추세요. 폰에서 앱을 열지 말고, 복사된 내용을 에이전트에게 붙여 넣으세요."
+    fi
   fi
   service="시작했지만 응답을 확인하지 못했습니다$was_down"
   ok "서비스를 시작했습니다."

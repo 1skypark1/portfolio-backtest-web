@@ -75,8 +75,10 @@ plist="$agents/$LABEL.plist"
 run() { # run as root unless testing
   if [ -n "$test_root" ]; then "$@"; else sudo "$@"; fi
 }
-own() { # chown to the service user unless testing
-  if [ -z "$test_root" ]; then sudo chown "$@"; fi
+# Everything in the service user's home is done as that user: root would follow a link that user put there, and could hand
+# over the folder root's cron runs the keeper from.
+as_svc() {
+  if [ -n "$test_root" ]; then "$@"; else sudo -u "$svc_user" -H "$@"; fi
 }
 
 # ---- preconditions (no changes yet) ---------------------------------------
@@ -172,7 +174,7 @@ This will, for service user '$svc_user':
 It will NOT: create accounts, write settings.json, create the ledger, import keys, run launchctl or tailscale.
 EOF
 if [ -d "$store" ]; then
-  echo "  (storage folder exists: only its mode and owner are set; its contents are not touched)"
+  echo "  (storage folder exists: only its mode is set; its contents are not touched)"
 fi
 if [ -f "$plist" ]; then
   echo "  (plist exists: it is replaced by the rendered template)"
@@ -196,7 +198,8 @@ at_end() {
 trap at_end EXIT
 # The keeper that is already here must not start the service on half of the old files and half of the new ones.
 if [ -x "$lib/pbl-keeper.sh" ] && run grep -qsF "$LIB/pbl-keeper.sh" "$crontab"; then
-  held=1
+  # ops/upgrade.sh holds it until the restart; that hold is not this script's to end.
+  if [ ! -e "$test_root/var/db/pbl-keeper/hold" ]; then held=1; fi
   keeper hold || die "the keeper did not stop; nothing changed"
 fi
 run mkdir -p "$lib"
@@ -212,18 +215,15 @@ if [ -z "$test_root" ]; then
   sudo chmod -R go-w,a+rX "$lib"
 fi
 
-run mkdir -p "$store"
-own "$svc_user" "$store"
-run chmod 0700 "$store"
-
-run mkdir -p "$agents"
-own "$svc_user" "$agents"
+as_svc mkdir -p "$store"
+as_svc chmod 0700 "$store"
+as_svc mkdir -p "$agents"
 rendered="$(mktemp)"
 sed -e "s|__LABEL__|$LABEL|g" -e "s|__BIN__|$lib|g" -e "s|__DIR__|$store|g" -e "s|__PORT__|$port|g" \
   "$SCRIPT_DIR/pbl-gateway.plist.tmpl" > "$rendered"
 if grep -q '__[A-Z]*__' "$rendered"; then die "unfilled placeholder in the rendered plist"; fi
-run install -m 0644 "$rendered" "$plist"
-own "$svc_user" "$plist"
+# shellcheck disable=SC2016 # for the inner shell
+as_svc /bin/sh -c 'rm -f "$1.new" && cat > "$1.new" && chmod 0644 "$1.new" && mv -f "$1.new" "$1"' sh "$plist" < "$rendered"
 
 # The keeper loads the service from a copy that only root can change; launchd loads the one above at login.
 # Both are replaced in one step: a run may be reading them. The line in the crontab comes last, when everything is there.

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -99,7 +99,7 @@ test('keeper: a job without a process is started, and the log has its exit code'
   }
 })
 
-test('keeper: starts that do not help come at growing intervals, with one fresh load among them', () => {
+test('keeper: starts that do not help come at growing intervals, every second one a fresh load', () => {
   const f = fixture()
   f.set('job', printed('not running', '\tlast exit code = 2'))
   const at = []
@@ -112,7 +112,7 @@ test('keeper: starts that do not help come at growing intervals, with one fresh 
     if (did.length) at.push([minute, did.map((c) => c.split(' ')[0]).join('+')])
     states.push(f.known().state)
   }
-  assert.deepEqual(at, [[0, 'kickstart'], [1, 'bootout+bootstrap'], [3, 'kickstart'], [7, 'kickstart'], [15, 'kickstart'], [31, 'kickstart'], [63, 'kickstart'], [123, 'kickstart'], [183, 'kickstart'], [243, 'kickstart']])
+  assert.deepEqual(at, [[0, 'kickstart'], [1, 'bootout+bootstrap'], [3, 'kickstart'], [7, 'bootout+bootstrap'], [15, 'kickstart'], [31, 'bootout+bootstrap'], [63, 'kickstart'], [123, 'bootout+bootstrap'], [183, 'kickstart'], [243, 'bootout+bootstrap']])
   assert.equal(states.indexOf('failing'), 4)
   assert.equal(f.log().length, 2, 'down and failing, not a line per start')
 })
@@ -135,6 +135,41 @@ test('keeper: a service that starts and dies again keeps its interval; ten stead
   dead()
   assert.equal(f.run(T0 + 960).length, 1)
   assert.equal(f.known().fails, '1')
+})
+
+test('keeper: a service that launchd itself restarts again and again counts as failing, and gets a fresh load', () => {
+  const waiting = fixture()
+  waiting.set('job', printed('spawn scheduled', '\tlast terminating signal = Killed: 9'))
+  assert.deepEqual(waiting.run(T0), [], 'launchd starts it, not the keeper')
+  assert.equal(waiting.known().state, 'starting')
+  assert.equal(waiting.run(T0 + 60).length, 2)
+  for (const m of [3, 4]) waiting.run(T0 + m * 60)
+  assert.equal(waiting.known().state, 'failing')
+  // Seen alive each time, but never the same process.
+  const alive = fixture()
+  for (let m = 0; m < 4; m++) {
+    alive.set('job', printed('running', `\tpid = ${100 + m}`))
+    assert.deepEqual(alive.run(T0 + m * 60), [])
+  }
+  assert.equal(alive.known().fails, '3')
+  assert.equal(alive.log().length, 4)
+})
+
+test('keeper: a run that is cut off in the middle of a start still counts it', () => {
+  const f = fixture()
+  f.absent()
+  writeFileSync(join(f.root, 'bin/launchctl'), readFileSync(join(f.root, 'bin/launchctl'), 'utf8').replace('case "$1" in\n', 'if [ "$1" = bootstrap ]; then kill -9 $PPID; exit 1; fi\ncase "$1" in\n'))
+  assert.notEqual(f.call(['run', 'pblsvc']).status, 0)
+  assert.equal(f.known().fails, '1')
+})
+
+test('keeper: a deleted record folder is made again', () => {
+  for (const verb of [['run', 'pblsvc'], ['hold'], ['release']]) {
+    const f = fixture()
+    rmSync(f.state, { recursive: true })
+    assert.equal(f.call(verb).status, 0)
+    assert.equal(statSync(f.state).mode & 0o777, 0o755)
+  }
 })
 
 test('keeper: a service the owner disabled is never touched, and starts at once when enabled', () => {
@@ -170,6 +205,13 @@ test('keeper: without a login of the service user it starts nothing and says so'
   f.set('disabled-user', disabledList('disabled'))
   assert.deepEqual(f.run(T0 + 120), [])
   assert.equal(f.known().state, 'stopped')
+  // Neither is one that was, when nothing answers after a reboot. A clear no ends it.
+  f.set('disabled-user', '', 112)
+  f.run(T0 + 180)
+  assert.deepEqual([f.known().state, f.known().down_since], ['stopped', '0'])
+  f.set('disabled-user', disabledList())
+  f.run(T0 + 240)
+  assert.equal(f.known().state, 'no-session')
 })
 
 test('keeper: an answer it does not know starts and stops nothing', () => {
@@ -235,7 +277,10 @@ test('keeper: a hold waits for the run at work, keeps the service alone, and end
   assert.deepEqual(f.run(T0 + 302), [f.bootstrap], 'earlier failures do not delay it')
   // Killed upgrades: the hold is over by itself, also when the clock went back or the file is damaged.
   f.call(['hold'], T0 + 400)
+  assert.deepEqual(f.run(T0 + 370), [], 'a clock that is corrected a little does not end it')
+  utimesSync(join(f.state, 'state'), 1, 1)
   assert.deepEqual(f.run(T0 + 999), [])
+  assert.ok(statSync(join(f.state, 'state')).mtimeMs > 1e6, 'a held keeper still shows that it lives')
   assert.equal(f.run(T0 + 1000).length, 1)
   for (const text of ['', 'x\n', `${T0 + 99999}\n`, '9'.repeat(30)]) {
     f.call(['release'], T0 + 1000)
@@ -312,6 +357,17 @@ test('keeper: a crontab it should not write is refused, and one that only root r
   g.call(['install', 'pblsvc'])
   assert.equal(statSync(g.crontab).mode & 0o777, 0o600)
   for (const bad of ['', '-x', 'a b', 'a;b', 'A']) assert.equal(g.call(['install', bad]).status, 1, bad)
+})
+
+test('keeper: a crontab it cannot read whole is left as it is', () => {
+  for (const verb of [['install', 'other'], ['uninstall']]) {
+    const f = fixture()
+    const text = `# mine\n${LINE}\n`
+    writeFileSync(f.crontab, text)
+    writeFileSync(join(f.root, 'bin/awk'), '#!/bin/sh\ncase "$*" in *"== 0"*) exit 2 ;; esac\nexec /usr/bin/awk "$@"\n', { mode: 0o755 })
+    assert.equal(f.call(verb).status, 1)
+    assert.equal(readFileSync(f.crontab, 'utf8'), text)
+  }
 })
 
 test('keeper: wrong usage changes nothing', () => {

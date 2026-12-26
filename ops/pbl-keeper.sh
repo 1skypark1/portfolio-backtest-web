@@ -16,9 +16,9 @@
 #   hold    when the hold ends
 # and only root the file lock, since whoever can open it could hold it. So STATE is not in the installation folder, which
 # every ops/install.sh makes readable.
-# States: up, starting, down, failing (FAILING starts did not help), stopped (launchctl disable: never touched),
-# no-session (the service user is not logged in) and unknown (launchd's answer was not understood). Only down and failing
-# start anything.
+# States: up, starting (launchd will start it itself), down, failing (FAILING starts did not help), stopped (launchctl
+# disable: never touched), no-session (the service user is not logged in) and unknown (launchd's answer was not
+# understood). In the last three nothing is started or stopped. fails also counts the restarts launchd makes itself.
 #
 # Test only: --test-root DIR puts every path under DIR, takes commands from DIR/bin first and does not ask for root;
 # --now SECONDS sets the clock. Nothing is read from the environment.
@@ -61,12 +61,14 @@ dir="$root$STATE"
 now() { if [ -n "$fixed_now" ]; then echo "$fixed_now"; else date +%s; fi; }
 
 # Replaces a file in one step, so that a reader or a power cut never sees half of it.
-put() { cat > "$1.new" && chmod "${2:-0644}" "$1.new" && mv -f "$1.new" "$1"; }
+# Until it is whole, only root reads the new one.
+put() { rm -f "$1.new" && (umask 077; cat > "$1.new") && chmod "${2:-0644}" "$1.new" && mv -f "$1.new" "$1"; }
 
 # Takes the one lock, waiting $1 seconds. The kernel gives it back however this process ends.
 take_lock() {
+  mkdir -p "$dir" || die "could not make $STATE"
   umask 077
-  exec 9> "$dir/lock" || return 1
+  exec 9> "$dir/lock" || die "could not open the lock"
   umask 022
   lockf -s -t "$1" 9
 }
@@ -89,7 +91,7 @@ bounded() {
 }
 
 # ---- what launchd says ----------------------------------------------------
-# Prints yes, no or unknown: whether the service is disabled in this domain.
+# Prints yes, no, no-domain or unknown: whether the service is disabled in this domain.
 disabled_in() {
   local out code=0
   out="$(bounded launchctl print-disabled "$1" 2>/dev/null)" || code=$?
@@ -118,7 +120,12 @@ look_at_service() {
   off="$(disabled_in "gui/$uid")"
   if [ "$off" = no-domain ]; then
     # The user may still have a domain without a login, and it has the same list.
-    if [ "$(disabled_in "user/$uid")" = yes ]; then look=stopped; else look=no-session; fi
+    case "$(disabled_in "user/$uid")" in
+      yes) look=stopped ;;
+      no) look=no-session ;;
+      # No answer before the login: a service that was stopped on purpose still is.
+      *) if [ "$before" = stopped ]; then look=stopped; else look=no-session; fi ;;
+    esac
     return
   fi
   case "$off" in
@@ -144,7 +151,7 @@ look_at_service() {
       if (pid + 0 > 0) kind = "up"
       else if (states != 1) kind = "unknown"
       else if (state == "not running" || state == "exited" || state == "spawn failed") kind = "idle"
-      else if (state == "spawn scheduled" || state == "spawning" || state == "penalty box") kind = "starting"
+      else if (state == "spawn scheduled" || state == "penalty box") kind = "starting"
       else kind = "unknown"
       if (sig != "") exit_code = "signal-" sig
       else if (exit_code == "" && reason != "") exit_code = reason
@@ -187,8 +194,8 @@ held() {
   local until
   until="$(cat "$dir/hold" 2>/dev/null)" || return 1
   case "$until" in ''|*[!0-9]*) until=0 ;; esac
-  # Too far ahead: the clock was set back, or it is no hold of this script.
-  if [ "${#until}" -le 12 ] && [ "$until" -gt "$t" ] && [ "$until" -le $((t + HOLD_MAX)) ]; then return 0; fi
+  # Too far ahead: the clock was set back by more than a minute, or it is no hold of this script.
+  if [ "${#until}" -le 12 ] && [ "$until" -gt "$t" ] && [ "$until" -le $((t + HOLD_MAX + 60)) ]; then return 0; fi
   rm -f "$dir/hold"
   return 1
 }
@@ -197,13 +204,13 @@ start_service() {
   if [ "$look" = absent ]; then
     action=bootstrap
     bounded launchctl bootstrap "gui/$uid" "$plist"
-  elif [ "$fails" -eq 2 ]; then
-    # Once in a row of failures: after its binary is replaced, a job that stays loaded may never spawn again
-    # (OS_REASON_CODESIGNING), and only loading it anew reads the new file and plist.
+  elif [ $((fails % 2)) -eq 0 ]; then
+    # Every second time. After its binary is replaced, a job that stays loaded may never spawn again
+    # (OS_REASON_CODESIGNING), and a port that was taken when it was loaded stays missing. Loading it anew mends both.
     action=reload
     bounded launchctl bootout "gui/$uid/$LABEL"
     bounded launchctl bootstrap "gui/$uid" "$plist"
-  else
+  elif [ "$look" = idle ]; then
     action=kickstart
     bounded launchctl kickstart "gui/$uid/$LABEL"
   fi
@@ -216,7 +223,7 @@ run() {
   # The service is never root's or a system account's.
   case "$uid" in ''|*[!0-9]*) die "no such user" ;; esac
   [ "$uid" -ge 500 ] || die "not a normal user"
-  # Another run is at work: it does what this one would.
+  # Taken: another run is at work and does what this one would.
   take_lock 0 || exit 0
   t="$(now)"
   if held; then
@@ -231,6 +238,8 @@ run() {
   state="$look"
   case "$look" in
     up)
+      # Another process than at the last look: it ended and launchd was faster than this script.
+      if [ "$before" = up ] && [ "$before_pid" != "$pid" ]; then fails=$((fails + 1)); fi
       if [ "$before_pid" != "$pid" ] || [ "$up_since" -eq 0 ] || [ "$up_since" -gt "$t" ]; then up_since="$t"; fi
       if [ $((t - up_since)) -ge "$STEADY" ]; then fails=0 next=0; fi
       if [ "$down_since" -gt 0 ]; then
@@ -240,11 +249,11 @@ run() {
       ;;
     stopped) fails=0 next=0 up_since=0 down_since=0 ;;
     no-session) fails=0 next=0 up_since=0; [ "$down_since" -gt 0 ] || down_since="$t" ;;
-    starting) up_since=0; [ "$down_since" -gt 0 ] || down_since="$t" ;;
-    absent|idle)
+    absent|idle|starting)
       up_since=0
       [ "$down_since" -gt 0 ] || down_since="$t"
-      if [ "$fails" -ge "$FAILING" ]; then state=failing; else state=down; fi
+      # A service that dies at every start may only ever be seen while launchd waits to start it again, so that counts too.
+      if [ "$fails" -ge "$FAILING" ]; then state=failing; elif [ "$look" != starting ]; then state=down; fi
       # 10 seconds of slack, since cron does not start a run at the same second. A time too far ahead is a changed clock.
       if [ "$next" -le $((t + 10)) ] || [ "$next" -gt $((t + RETRY_MAX)) ]; then
         fails=$((fails + 1))
@@ -291,24 +300,33 @@ check_crontab() {
 crontab_mode() { if [ -n "$(find "$crontab" -maxdepth 0 ! -perm -004 2>/dev/null)" ]; then echo 0600; else echo 0644; fi; }
 our_lines() { awk -v ours="$LIB/pbl-keeper.sh" 'index($0, ours)' "$crontab"; }
 other_lines() { if [ -e "$crontab" ]; then awk -v ours="$LIB/pbl-keeper.sh" 'index($0, ours) == 0' "$crontab"; fi; }
+# Sets others. Read whole before anything is written, so that a failure here loses no line. The dot keeps the last newlines.
+read_others() {
+  others="$(other_lines && echo .)" || die "could not read $CRONTAB; nothing changed"
+  others="${others%.}"
+}
 cron_line() {
   # An empty environment, whatever the lines above it set. No output, so cron sends no mail.
   printf '* * * * * root /usr/bin/env -i /bin/bash -p %s run %s >/dev/null 2>&1\n' "$LIB/pbl-keeper.sh" "$1"
 }
 
 install_line() {
+  local others
   case "$1" in ''|-*|*[!a-z0-9_-]*) die "bad user name" ;; esac
   check_crontab
-  mkdir -p "$dir" || die "could not make the state folder"
+  mkdir -p "$dir" || die "could not make $STATE"
   if [ -e "$crontab" ] && [ "$(our_lines)" = "$(cron_line "$1")" ]; then return 0; fi
-  { other_lines; cron_line "$1"; } | put "$crontab" "$(crontab_mode)" || die "could not write $CRONTAB"
+  read_others
+  { printf '%s' "$others"; cron_line "$1"; } | put "$crontab" "$(crontab_mode)" || die "could not write $CRONTAB"
 }
 
 uninstall_line() {
+  local others
   check_crontab
   if [ -e "$crontab" ] && [ -n "$(our_lines)" ]; then
-    if [ -n "$(other_lines)" ]; then
-      other_lines | put "$crontab" "$(crontab_mode)" || die "could not write $CRONTAB"
+    read_others
+    if [ -n "$others" ]; then
+      printf '%s' "$others" | put "$crontab" "$(crontab_mode)" || die "could not write $CRONTAB"
     else # nobody else uses cron: without the file launchd stops it
       rm -f "$crontab" || die "could not remove $CRONTAB"
     fi

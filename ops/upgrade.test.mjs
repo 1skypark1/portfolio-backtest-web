@@ -52,7 +52,7 @@ esac\n`)
   print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113; printf 'x = {\\n\\tstate = running\\n\\tpid = 5\\n}\\n' ;;
   print-disabled) printf 'disabled services = {\\n\\t"local.pbl.gateway" => %s\\n}\\n' "$([ -e '${state}/disabled' ] && echo disabled || echo enabled)" ;;
   bootout) rm '${state}/loaded'; if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi ;;
-  bootstrap) [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
+  bootstrap) [ ! -e '${state}/bootstrap-slow' ] || { touch '${state}/loaded' '${state}/bootstrapped'; sleep 1; }; [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
 esac`)
   stub('id', 'echo 502')
   stub('plutil', `cat '${state}/port' 2>/dev/null || echo 8787`)
@@ -167,6 +167,28 @@ test('upgrade: a tag from before the keeper leaves it in place with the plist of
   assert.equal((await f.run()).status, 0)
   assert.equal(readFileSync(join(f.lib, 'local.pbl.gateway.plist'), 'utf8'), 'the plist of this tag\n')
   assert.match(f.calls(), /keeper release/)
+  // A tag that brings the keeper has written that copy itself, as root.
+  const later = fixture()
+  writeFileSync(join(later.root, 'ops/pbl-keeper.sh'), '')
+  later.git('add', '.')
+  later.git('commit', '-qm', 'keeper')
+  later.git('tag', '-f', 'rel-1')
+  assert.equal((await later.run()).status, 0)
+  assert.equal(readFileSync(join(later.lib, 'local.pbl.gateway.plist'), 'utf8'), 'a later plist\n')
+})
+
+test('upgrade: cut off right after it started the service itself, it says whose the service is', async () => {
+  const f = fixture({ keeper: false })
+  f.set('bootstrap-slow')
+  const r = await f.run(['rel-1'], 'yes\n', (child) => {
+    const wait = setInterval(() => {
+      if (!f.has('bootstrapped')) return
+      clearInterval(wait)
+      process.kill(-child.pid, 'SIGTERM')
+    }, 20)
+  })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(ended(f, r, '❌'), /서비스: 시작하는 중이었습니다[^\n]*\n터미널에 묶였음/)
 })
 
 test('upgrade: a service the owner stopped on purpose is upgraded and stays off', async () => {
@@ -192,7 +214,7 @@ test('upgrade: a keeper that cannot be held stops it before anything changes', a
 })
 
 test('upgrade: with the real keeper at work all the time, the service is stopped once and started once, on the new files', async () => {
-  for (const dies of [false, true]) {
+  for (const [dies, arrives] of [[false, false], [true, false], [false, true]]) {
     const f = fixture()
     const top = join(f.state, 'mac')
     for (const d of ['bin', 'usr/local/lib/pbl', 'var/db/pbl-keeper']) mkdirSync(join(top, d), { recursive: true })
@@ -200,12 +222,14 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
     if (process.platform !== 'darwin') f.put(join(top, 'bin/lockf'), '#!/bin/sh\nexec flock -w "$3" "$4"\n')
     const real = fileURLToPath(new URL('pbl-keeper.sh', import.meta.url))
     f.put(join(f.lib, 'pbl-keeper.sh'), `#!/bin/bash\necho "keeper $*" >> '${f.state}/calls'\nexec '${real}' --test-root '${top}' "$@"\n`)
-    // The old service may die while the files change.
+    // The old service may die while the files change. The keeper may only arrive with this tag.
+    copyFileSync(join(f.state, 'crontab'), join(f.state, 'crontab.kept'))
+    if (arrives) f.drop('crontab')
     const install = join(f.root, 'ops/install.sh')
-    f.put(install, `${readFileSync(install, 'utf8').replace('\n', `\n${dies ? `rm '${f.state}/loaded'` : ':'}\nsleep 1\n`)}`)
+    f.put(install, `${readFileSync(install, 'utf8').replace('\n', `\n${dies ? `rm '${f.state}/loaded'` : ':'}\nsleep 1\n`)}\ncp '${f.state}/crontab.kept' '${f.state}/crontab'\n`)
     f.git('commit', '-qam', 'slow install')
     f.git('tag', '-f', 'rel-1')
-    const cron = spawn('/bin/bash', ['-c', `while :; do '${real}' --test-root '${top}' run pblsvc; sleep 0.1; done`])
+    const cron = spawn('/bin/bash', ['-c', `while :; do [ ! -e '${f.state}/crontab' ] || '${real}' --test-root '${top}' run pblsvc; sleep 0.1; done`])
     let r
     try { r = await f.run() } finally { cron.kill('SIGKILL') }
     assert.equal(r.status, 0, r.stdout + r.stderr)
@@ -262,7 +286,7 @@ test('upgrade: a failure names its step and what state it left', async () => {
     ['logged-out', /pblsvc 가 로그인되어 있지 않습니다\n[^]*멈춘 단계: 4\/6[^]*서비스: 멈춰 있습니다/],
     ['no-serve', /멈춘 단계: 5\/6 확인\n설치된 앱: rel-1\n서비스: 새 버전으로 실행 중/],
     ['install-fails', /멈춘 단계: 3\/6 설치\n설치된 앱: 일부만[^\n]*\n서비스: 건드리지 않았습니다/],
-    ['start-fails', /멈춘 단계: 4\/6 서비스 재시작\n설치된 앱: rel-1\n서비스: 멈춰 있습니다/],
+    ['start-fails', /멈춘 단계: 4\/6 서비스 재시작\n설치된 앱: rel-1\n서비스: 멈춰 있습니다\(직접 켜는 것도 실패함\)\n시각/],
     ['verify-fails', /멈춘 단계: 5\/6 확인\n설치된 앱: rel-1\n서비스: 새 버전으로 실행 중[^]*FAIL {2}service response/],
   ]
   await Promise.all(cases.map(async ([flag, block]) => {
@@ -327,7 +351,7 @@ test('upgrade: a checkout that did not come back to develop is said, and the ser
   f.set('no-way-back')
   const r = await f.run()
   assert.equal(r.status, 1, r.stdout)
-  assert.match(f.read('clipboard'), /되돌리지 못했습니다\n[^]*설치된 앱: rel-1\n서비스: 건드리지 않았습니다\n[^]*develop이 아닙니다/)
+  assert.match(f.read('clipboard'), /되돌리지 못했습니다\n[^]*설치된 앱: rel-1\n서비스: 건드리지 않았습니다\(꺼져 있었으면 지킴이가 켭니다\)\n[^]*develop이 아닙니다/)
   assert.doesNotMatch(f.calls(), /bootout|bootstrap/)
 })
 

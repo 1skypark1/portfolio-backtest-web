@@ -272,6 +272,18 @@ test('install: a keeper that is already there is held while the files change, an
   assert.equal(r.status, 1, r.stdout)
   assert.match(readFileSync(join(f.target, 'seen'), 'utf8'), /^\d+\n$/)
   assert.equal(existsSync(hold), false)
+  // The hold of an upgrade goes on until the upgrade ends it.
+  writeFileSync(hold, '1\n')
+  assert.equal(sh(install, [...f.args, '--yes']).status, 0)
+  assert.ok(Number(readFileSync(hold, 'utf8')) > 1)
+})
+
+test('install: nothing in the service user\'s home is done as root', () => {
+  const steps = readFileSync(install, 'utf8').split('# ---- do it')[1].split('\n')
+  const home = steps.filter((l) => /\$(store|agents|plist)"/.test(l) && !l.startsWith('#'))
+  assert.ok(home.length >= 4, home.join('\n'))
+  for (const l of home) assert.match(l, /^as_svc /)
+  assert.doesNotMatch(readFileSync(install, 'utf8'), /chown "?\$svc_user|chown "\$@"/)
 })
 
 test('install: a crontab that is a link is refused before anything changes', () => {

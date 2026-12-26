@@ -117,7 +117,7 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
 순서를 바꾸지 않는다.
 
 1. **장부 생성 — 게이트웨이를 멈춘 채.** CLI가 소켓 없이 `<DIR>`에서 직접 만든다. 게이트웨이가 떠 있거나(소켓 응답, `token.lock`) 장부가 이미 있으면 거절한다.
-   1. 게이트웨이가 떠 있으면 멈춘다(6절 서비스 정지). 처음 설치라면 아직 없으니 건너뛴다.
+   1. 6절의 서비스 정지를 한다. 꺼져 있어도 `disable`은 한다. 하지 않으면 지킴이가 장부를 만드는 동안 게이트웨이를 켤 수 있다. 처음 설치라면 3절에서 이미 `disable`했으니 건너뛴다.
    2. 폴더가 서비스 사용자 소유 0700인지 본다. 결과는 `<SVC> 0700`이어야 한다:
       ```bash
       sudo -u <SVC> -H stat -f '%Su %Mp%Lp' "<DIR>"
@@ -297,11 +297,17 @@ sudo launchctl enable gui/$(id -u <SVC>)/local.pbl.gateway
 
 2분 뒤 `pblx status`로 확인한다. 로그에 `START LAUNCHD_SOCKET_MISSING`이 나오면 7절 "포트가 이미 쓰일 때"다. `launchctl bootstrap`을 터미널에서 직접 하지 않는다([이유](#서비스가-꺼졌을-때)).
 
+**지킴이가 없는 Mac**(`m6-install-11`까지의 설치본, 지킴이를 지운 뒤)에서는 표시를 풀어도 켜지지 않는다. 이때만 `enable` 뒤에 직접 올린다. 서비스가 터미널에 묶이므로 Dock에서 터미널을 종료하지 않는다:
+
+```bash
+sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
+```
+
 ### 지킴이
 
 `/usr/local/lib/pbl/pbl-keeper.sh`다. `/etc/crontab`의 한 줄로 macOS의 `cron`이 1분마다 root로 부른다. `cron`은 launchd가 직접 올린 작업이라, 여기서 켠 서비스는 어느 앱에도 묶이지 않는다.
 
-- 작업이 launchd에 없으면 다시 올리고, 작업은 있는데 프로세스가 없으면 다시 띄운다. 이어서 실패하면 1분, 2분, 4분으로 간격을 늘리고 가장 길 때 1시간이다. 두 번째 시도는 작업을 내렸다가 다시 올린다(바이너리가 바뀐 작업은 다시 올려야만 뜰 수 있다).
+- 작업이 launchd에 없으면 다시 올리고, 작업은 있는데 프로세스가 없으면 다시 띄운다. 이어서 실패하면 1분, 2분, 4분으로 간격을 늘리고 가장 길 때 1시간이다. 두 번에 한 번은 작업을 내렸다가 다시 올린다(바이너리가 바뀌었거나 포트를 놓친 작업은 다시 올려야만 뜰 수 있다).
 - `launchctl disable`한 서비스, `<SVC>`의 로그인 세션이 없을 때, launchd의 답을 알 수 없을 때는 아무것도 하지 않는다.
 - 업그레이드와 설치가 파일을 바꾸는 동안은 쉰다. 업그레이드가 강제로 끊겨도 10분 뒤에는 다시 일한다.
 - 기록은 `sudo` 없이 읽는다. 상태가 바뀔 때만 한 줄이 늘고 64KB를 넘으면 옛 줄을 지운다. 계좌 데이터와 설정 값은 없다:
@@ -314,7 +320,7 @@ cat /var/db/pbl-keeper/state         # 마지막으로 본 상태. 파일 시각
 | `state=` | 뜻 |
 |---|---|
 | `up` | 떠 있다. `action=new-process`는 그사이 launchd나 소유자가 다시 띄웠다는 뜻이다 |
-| `starting` | launchd가 곧 띄운다 |
+| `starting` | launchd가 스스로 곧 띄운다 |
 | `down` | 꺼져 있어 켜는 중이다 |
 | `failing` | 세 번 넘게 켰는데 뜨지 않는다. 간격을 늘려 계속 시도한다 |
 | `stopped` | 소유자가 `disable`했다. 건드리지 않는다 |
@@ -323,7 +329,7 @@ cat /var/db/pbl-keeper/state         # 마지막으로 본 상태. 파일 시각
 
 고장을 고친 뒤 늘어난 간격을 기다리지 않으려면 `sudo /usr/local/lib/pbl/pbl-keeper.sh release`를 한다. 다음 1분 안에 다시 켠다. `run`은 터미널에서 부르지 않는다(켜진 서비스가 터미널에 묶인다).
 
-**지킴이만 지우기:** 아래 명령이 `/etc/crontab`에서 그 한 줄을 지우고(남는 줄이 없으면 파일도 지운다) 기록을 지운다. 서비스는 그대로 둔다. 다음 설치가 지킴이를 다시 넣는다.
+**지킴이만 지우기:** 아래 명령이 `/etc/crontab`에서 그 한 줄을 지우고(남는 줄이 없으면 파일도 지운다) 기록을 지운다. 서비스는 그대로 둔다. 그 뒤로는 꺼져도 저절로 켜지지 않는다. 다음 설치가 지킴이를 다시 넣는다.
 
 ```bash
 sudo /usr/local/lib/pbl/pbl-keeper.sh uninstall
@@ -366,12 +372,12 @@ cd ~/Projects/portfolio-backtest-web && ops/upgrade.sh <태그>
 | 증상 / 로그 | 원인 | 조치 |
 |---|---|---|
 | 서비스가 안 뜸, 로그 `CONFIG_INVALID` | [시작 거부 이유](#config_invalid-이유)의 `reason=`을 확인한다. 새 설정 키를 옛 바이너리가 거부하는 경우도 있다 | 새 설정 키를 추가한 직후 로그에 `CONFIG_INVALID`만 나오면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다. 이유를 고치면 지킴이가 다음 시도에서 켠다. 바로 켜려면 [지킴이](#지킴이)의 `release`를 한다. 그 전에는 지킴이가 간격을 늘려 가며 다시 시도한다(포트에 연결이 오면 launchd도 60초 이상 간격으로 다시 띄운다) |
-| `OS_REASON_CODESIGNING` / `spawn failed` | 바이너리를 덮어쓴 직후 `kickstart`로 다시 시작함 | 지킴이가 두 번째 시도에서 작업을 다시 올린다. 바로 하려면 [6절](#6-정지와-재개)의 서비스 정지 뒤 재개 |
+| `OS_REASON_CODESIGNING` / `spawn failed` | 바이너리를 덮어쓴 직후 `kickstart`로 다시 시작함 | 지킴이가 두 번째 시도에서 작업을 다시 올린다(보통 2분 안). 바로 하려면 [6절](#6-정지와-재개)의 서비스 정지 뒤 재개 |
 | 로그 `START LAUNCHD_SOCKET_MISSING` | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`) | 아래 "포트가 이미 쓰일 때". 옛 plist면 [6-1절](#6-1-업그레이드)의 서비스 재시작 |
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
-| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상. 이전 태그로 롤백한 직후의 `LEDGER_CHAIN_BROKEN`은 새 장부 형식 때문일 수 있다([6-1절](#6-1-업그레이드)) | 롤백 직후면 6-1절부터 본다. 아니면 조사 뒤 게이트웨이를 멈추고 `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 섀도 기간은 다시 센다 |
+| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상. 이전 태그로 롤백한 직후의 `LEDGER_CHAIN_BROKEN`은 새 장부 형식 때문일 수 있다([6-1절](#6-1-업그레이드)) | 롤백 직후면 6-1절부터 본다. 아니면 조사 뒤 6절대로 서비스를 정지하고(`disable` 포함) `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 섀도 기간은 다시 센다 |
 | 로그 `START NO_KEYS` | 키 미등록 | 4절 4단계 |
 | 로그 `START KEYCHAIN_UNAVAILABLE` | `<SVC>` 세션이 없거나 Keychain이 잠김 | `<SVC>`로 로그인 상태를 확인하고 서비스 재개 |
 | 정전·재부팅 뒤 안 뜸 | FileVault 잠금 해제 전(D4), 또는 `<SVC>`가 로그인하지 않음(지킴이 기록 `no-session`) | 2절 3 |
