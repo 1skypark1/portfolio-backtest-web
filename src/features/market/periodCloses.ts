@@ -1,5 +1,5 @@
-// The closes behind a period's change, for a small graph that covers the same period as the number beside it. The start is
-// the close summarizeMarketAsset (src/lib/market.ts, CONTRACT 9.7) measures that period against.
+// The closes behind a period's change, for a graph that covers the same period as the number beside it. The start is the
+// close summarizeMarketAsset (src/lib/market.ts, CONTRACT 9.7) measures that period against.
 
 import { addDays, subtractMonths, upperBound } from '../../lib/dates'
 import type { MarketSeries } from '../../lib/market'
