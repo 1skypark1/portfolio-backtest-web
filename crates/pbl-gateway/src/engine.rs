@@ -87,8 +87,8 @@ pub struct Gateway {
     /// The position changes that the lists do not explain, per symbol (R5 with R7). In memory: a restart starts the wait over, which
     /// only delays the verdict.
     unexplained_waits: Mutex<BTreeMap<String, ChangeWait>>,
-    /// The orders that the baseline did not see although they are older, with the fill of each that its holdings count as theirs (R5). In
-    /// memory.
+    /// The late orders: those that the baseline did not see although they are older. The number is how many of the order's filled shares
+    /// are taken to be in the baseline's holdings already, 0 when all of them count as newer (R5). In memory.
     late_orders: Mutex<BTreeMap<String, u64>>,
     /// The listed fills that the holdings may lack (R7). In memory. A restart starts the wait of a fill that the
     /// baseline does not have over. The wait of a fill that is in the baseline already is lost (the limits of R7), except for the
@@ -384,9 +384,6 @@ impl Gateway {
         let judged = judge_read_failure(&core.view, &core.all_halt_codes(), fail, now);
         if commit_judged(&mut core, now, &judged.events) {
             notify.extend(judged.notify);
-        } else {
-            // the halt of the read is held back beside the ledger's own, so the reads stop (H3) although nothing is written
-            core.hold_back_halts(&judged.halted_by_check);
         }
         CheckReport {
             codes: judged.codes,
@@ -570,18 +567,30 @@ fn log_halt(codes: &[Code]) {
     ));
 }
 
-/// Commits a list that may raise a system halt: each halt is logged before the commit.
+/// Commits the list of a failed read or of the plan phase, which may raise a system halt: each halt is logged before the commit. One
+/// that the ledger refuses is held back beside the ledger's own, so it is in force although nothing is written: the reads stop (H3),
+/// and a restart keeps it (L3).
 fn commit_judged(core: &mut Core, now: Millis, events: &[Event]) -> bool {
-    for ev in events {
-        if let Event::Halt(h) = ev {
-            log_halt(&h.codes);
+    let halts = events.iter().filter_map(|ev| match ev {
+        Event::Halt(h) => Some(h),
+        _ => None,
+    });
+    for h in halts.clone() {
+        log_halt(&h.codes);
+    }
+    let in_force = commit_list(core, now, events);
+    if !in_force {
+        for h in halts.filter(|h| h.order_ids.is_none()) {
+            core.hold_back_halts(&h.codes);
         }
     }
-    commit_list(core, now, events)
+    in_force
 }
 
 /// Commits one judgment's list in one ledger transaction (section 8.11 L3). Returns whether the list is in force: committed,
-/// or committed with only the anchor write failing. A list that is not in the ledger is a memory halt.
+/// or committed with only the anchor write failing. A list that is not in the ledger is a memory halt with the ledger's code. A halt
+/// in the list is not held back here: the reconcile's names orders, and its `RECONCILE` was refused with it, so the next check judges
+/// the same again.
 fn commit_list(core: &mut Core, now: Millis, events: &[Event]) -> bool {
     if events.is_empty() {
         return true;

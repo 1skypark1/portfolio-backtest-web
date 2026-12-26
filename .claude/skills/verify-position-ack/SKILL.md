@@ -75,7 +75,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 ```coverage
 sync d2fbbfcfda625c0eb2544ca78875344d8afa7f45
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
-crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
+crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_judged commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
 crates/pbl-gateway/src/judgment.rs: order_window ack_window judge_observation judge_reconcile judge_plan defer_unexplained track_late_orders track_fill_waits LastShown unlisted_orders note_listed_fill note_first_fills fill_waits_at_start taken_back came_back wait_for_fill
 crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders order_kst_day oldest_live_order_day oldest_unbaselined_order_kst_day
@@ -100,7 +100,7 @@ crates/pbl-account/src/plan.rs: gate make_plan
 - 분할·이체와 체결이 같은 종목에서 정확히 상쇄되지 않는다. R5는 합만 비교하므로 상쇄는 원래 보지 못한다. ack가 상쇄를 만들지 않는지는 `BaselineIsOneReconcile`이 본다.
 - CLOSED 목록의 여러 페이지는 한 번에 읽힌다. 페이지 사이에 겹친 주문은 `tests/order_lists.rs`가 본다.
 - 메모리 정지는 재시작 뒤에 파일(#116)에서 돌아오거나 사라진다. 모델은 둘 다 허용하므로 파일이 정지를 잃지 않는지는 보지 않는다(`tests/held_halts.rs`가 본다).
-- 쓰기에 실패하면 메모리 정지가 선다. 이벤트를 인코딩하지 못한 실패(`CommitError::Encode`)만 예외인데, 실제로 일어나는 입력을 찾지 못해 뺐다.
+- 쓰기에 실패하면 메모리 정지가 선다. 예외는 둘이고 둘 다 장부에 아무것도 쓰지 않는다. 이벤트를 인코딩하지 못한 실패(`CommitError::Encode`)는 실제로 일어나는 입력을 찾지 못해 뺐다. 풀려는 정지를 파일에 적지 못해 거부된 재개(`CommitError::HaltsNotKept`, #118)는 정지를 풀지 않으므로 모델에서는 아무 일도 없는 것과 같다.
 - R7의 대기는 어느 점검에서든 끝날 수 있다. 재개(H4)는 주문 ack만 조건으로 두고, 대사의 신선도는 늘 충족으로 본다. 셋 다 코드보다 넓게 허용한다.
 
 **기준선의 짝(R5, #95):** `BaselineIsOneReconcile`은 기준선의 체결이 그 보유를 읽은 `RECONCILE`까지 목록이 마지막으로 보여 준 값인지 본다. ack가 기준선의 체결만 옮기면 깨진다. 상쇄나 따라오지 않는 보유가 실제로 보고되는지는 모델이 보지 않고 `tests/ack_keeps_change.rs`가 본다. 이 규칙은 다른 변형의 원래 깨짐을 가리지 않도록 그 변형들에서는 빼고 돌린다.

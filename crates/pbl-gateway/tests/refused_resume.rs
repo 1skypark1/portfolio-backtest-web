@@ -3,6 +3,8 @@
 //! its write has succeeded. Every case goes through the whole resume command.
 
 mod common;
+#[path = "common/sqlite_fault.rs"]
+mod sqlite_fault;
 
 use common::*;
 use pbl_account::code::Code;
@@ -10,181 +12,10 @@ use pbl_account::event::{Event, Halt, HaltBy, OrderAck};
 use pbl_gateway::ops::Refusal;
 use pbl_toss_fake::Scenario;
 use sqlite_fault::Fault;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-const FILE: &str = "ledger.halts";
 const TMP: &str = "ledger.halts.tmp";
 const ANCHOR_TMP: &str = "ledger.anchor.tmp";
-
-/// Makes the commit of a `RESUME` go wrong inside SQLite, with everything above it as it is. The faults belong to the thread that
-/// arms them, so tests can run side by side.
-mod sqlite_fault {
-    use rusqlite::ffi;
-    use std::cell::{Cell, RefCell};
-    use std::ffi::{c_char, c_int, c_void};
-    use std::sync::Once;
-
-    pub enum Fault {
-        /// The last write of the transaction reaches the file and reports a failure. SQLite rolls back, but a start after a kill
-        /// reads the whole transaction from the WAL.
-        FrameLeft,
-        /// The transaction is committed and `COMMIT` reports a failure all the same.
-        Landed,
-        /// Like `Landed`, and the read that follows fails too: the writer cannot tell where the ledger ends.
-        LandedUnread,
-        /// Nothing fails. The call is made when the whole transaction is in the file and the commit has not returned.
-        Meanwhile(Box<dyn Fn()>),
-    }
-
-    thread_local! {
-        static ARMED: RefCell<Option<Fault>> = const { RefCell::new(None) };
-        /// The transaction being written has a `RESUME`.
-        static HAS_RESUME: Cell<bool> = const { Cell::new(false) };
-        /// The frame whose header was just written ends the transaction.
-        static LAST_FRAME: Cell<bool> = const { Cell::new(false) };
-        static REFUSE_A_READ: Cell<bool> = const { Cell::new(false) };
-    }
-
-    type Write = unsafe extern "C" fn(c_int, *const c_void, usize) -> isize;
-    type PWrite = unsafe extern "C" fn(c_int, *const c_void, usize, i64) -> isize;
-
-    unsafe extern "C" {
-        #[link_name = "write"]
-        fn os_write(fd: c_int, buf: *const c_void, n: usize) -> isize;
-        #[link_name = "pwrite"]
-        fn os_pwrite(fd: c_int, buf: *const c_void, n: usize, at: i64) -> isize;
-    }
-
-    /// Called after each write that SQLite made. True when it is to be reported as failed.
-    fn written(bytes: &[u8]) -> bool {
-        if ARMED.with_borrow(|f| f.is_none()) {
-            return false;
-        }
-        // a WAL frame is a header of 24 bytes, whose second word is not 0 on the last frame of a transaction, and then the page
-        if bytes.len() == 24 {
-            LAST_FRAME.set(bytes[4..8] != [0; 4]);
-            return false;
-        }
-        if bytes.windows(6).any(|w| w == b"RESUME") {
-            HAS_RESUME.set(true);
-        }
-        if !(LAST_FRAME.take() && HAS_RESUME.get()) {
-            return false;
-        }
-        ARMED.with_borrow_mut(|f| match f {
-            Some(Fault::FrameLeft) => {
-                *f = None;
-                true
-            }
-            Some(Fault::Meanwhile(call)) => {
-                call();
-                *f = None;
-                false
-            }
-            _ => false,
-        })
-    }
-
-    unsafe extern "C" fn write(fd: c_int, buf: *const c_void, n: usize) -> isize {
-        let done = unsafe { os_write(fd, buf, n) };
-        let bytes = unsafe { std::slice::from_raw_parts(buf.cast::<u8>(), n) };
-        if written(bytes) { 0 } else { done }
-    }
-
-    unsafe extern "C" fn pwrite(fd: c_int, buf: *const c_void, n: usize, at: i64) -> isize {
-        let done = unsafe { os_pwrite(fd, buf, n, at) };
-        let bytes = unsafe { std::slice::from_raw_parts(buf.cast::<u8>(), n) };
-        if written(bytes) { 0 } else { done }
-    }
-
-    unsafe extern "C" fn after_commit(
-        _: *mut c_void,
-        _: *mut ffi::sqlite3,
-        _: *const c_char,
-        _: c_int,
-    ) -> c_int {
-        if !HAS_RESUME.get() {
-            return ffi::SQLITE_OK;
-        }
-        ARMED.with_borrow_mut(|f| match f {
-            Some(Fault::Landed | Fault::LandedUnread) => {
-                REFUSE_A_READ.set(matches!(f, Some(Fault::LandedUnread)));
-                *f = None;
-                ffi::SQLITE_IOERR
-            }
-            _ => ffi::SQLITE_OK,
-        })
-    }
-
-    /// SQLite sets its own WAL hook after the extensions are loaded, so ours goes in with the first commit.
-    unsafe extern "C" fn before_commit(db: *mut c_void) -> c_int {
-        unsafe { ffi::sqlite3_wal_hook(db.cast(), Some(after_commit), std::ptr::null_mut()) };
-        0
-    }
-
-    unsafe extern "C" fn authorize(
-        _: *mut c_void,
-        action: c_int,
-        _: *const c_char,
-        _: *const c_char,
-        _: *const c_char,
-        _: *const c_char,
-    ) -> c_int {
-        if action == ffi::SQLITE_SELECT && REFUSE_A_READ.take() {
-            ffi::SQLITE_DENY
-        } else {
-            ffi::SQLITE_OK
-        }
-    }
-
-    unsafe extern "C" fn each_connection(
-        db: *mut ffi::sqlite3,
-        _: *mut *mut c_char,
-        _: *const ffi::sqlite3_api_routines,
-    ) -> c_int {
-        unsafe {
-            ffi::sqlite3_commit_hook(db, Some(before_commit), db.cast());
-            ffi::sqlite3_set_authorizer(db, Some(authorize), std::ptr::null_mut());
-        }
-        ffi::SQLITE_OK
-    }
-
-    /// Before the first ledger is opened.
-    pub fn install() {
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| unsafe {
-            assert_eq!(
-                ffi::sqlite3_auto_extension(Some(each_connection)),
-                ffi::SQLITE_OK
-            );
-            let vfs = ffi::sqlite3_vfs_find(std::ptr::null());
-            let set = (*vfs).xSetSystemCall.unwrap();
-            let calls = [
-                (
-                    c"write",
-                    std::mem::transmute::<Write, unsafe extern "C" fn()>(write),
-                ),
-                (
-                    c"pwrite",
-                    std::mem::transmute::<PWrite, unsafe extern "C" fn()>(pwrite),
-                ),
-            ];
-            for (name, call) in calls {
-                assert_eq!(set(vfs, name.as_ptr(), Some(call)), ffi::SQLITE_OK);
-            }
-        });
-    }
-
-    /// Runs `f` with `fault` for the first `RESUME` that this thread writes. Panics when there was none.
-    pub fn with<T>(fault: Fault, f: impl FnOnce() -> T) -> T {
-        HAS_RESUME.set(false);
-        ARMED.set(Some(fault));
-        let out = f();
-        assert!(ARMED.take().is_none(), "no RESUME was written");
-        out
-    }
-}
 
 /// Halted by the owner and by a read, with no check due.
 async fn halted() -> Harness {
@@ -206,7 +37,7 @@ async fn halted() -> Harness {
 async fn halted_by(events: &[Event]) -> Harness {
     sqlite_fault::install();
     let h = start(Scenario::baseline_fixed(T0)).await;
-    a_holiday(&h);
+    h.a_holiday();
     h.past_first_reconcile_grace();
     let now = {
         use pbl_gateway::clock::GwClock;
@@ -218,12 +49,6 @@ async fn halted_by(events: &[Event]) -> Harness {
     h
 }
 
-fn a_holiday(h: &Harness) {
-    use pbl_gateway::clock::GwClock;
-    let today = pbl_gateway::nytime::ny_date(h.clock.now());
-    h.gw.sched.lock().unwrap().learn(today, None, None);
-}
-
 /// The resume command for `codes`, with the fault if there is one.
 async fn resume_with(
     h: &Harness,
@@ -233,7 +58,7 @@ async fn resume_with(
     let (gw, codes) = (h.gw.clone(), codes.to_vec());
     let run = move || gw.resume(&codes, false).map(|_| ());
     tokio::task::spawn_blocking(move || match fault {
-        Some(f) => sqlite_fault::with(f(), run),
+        Some(f) => sqlite_fault::with("RESUME", f(), run),
         None => run(),
     })
     .await
@@ -250,18 +75,9 @@ fn write_failed(r: Result<(), Refusal>) {
     assert_eq!((r.code, r.reason), expected);
 }
 
-fn sorted(mut codes: Vec<Code>) -> Vec<Code> {
-    codes.sort();
-    codes
-}
-
-fn on_disk(dir: &Path) -> Option<String> {
-    std::fs::read_to_string(dir.join(FILE)).ok()
-}
-
 /// The halts are in the ledger again after a beat, and one resume lifts them for good.
 async fn one_resume_lifts_them(h: Harness) {
-    a_holiday(&h);
+    h.a_holiday();
     h.advance(60_000);
     h.gw.tick();
     let codes = h.halt_codes();

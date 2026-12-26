@@ -220,6 +220,18 @@ impl LedgerFiles {
     }
 }
 
+/// The file of the halts that the ledger does not surely have (L3).
+pub const HELD_HALTS: &str = pbl_ledger::HELD_HALTS_FILE;
+
+pub fn on_disk(dir: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(HELD_HALTS)).ok()
+}
+
+pub fn sorted(mut codes: Vec<Code>) -> Vec<Code> {
+    codes.sort();
+    codes
+}
+
 /// Writes an event that changes nothing, at the gateway's time.
 pub fn write_config(gw: &Gateway, core: &mut Core) {
     let config = gw.settings.plan_config();
@@ -285,6 +297,12 @@ impl Harness {
             clock,
             push,
         }
+    }
+
+    /// No check is due today, so a beat only writes what is held back.
+    pub fn a_holiday(&self) {
+        let today = nytime::ny_date(self.clock.now());
+        self.gw.sched.lock().unwrap().learn(today, None, None);
     }
 
     /// Runs one check on a blocking thread (the broker client is blocking).

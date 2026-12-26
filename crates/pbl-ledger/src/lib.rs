@@ -554,6 +554,8 @@ pub struct Ledger {
     /// event whose commit reported an error is not taken, also when it is in the file: it may not survive a power loss (L3), and an
     /// anchor ahead of the ledger refuses the next start.
     unanchored: Cell<Option<(u64, Hash)>>,
+    /// The tip is an event whose commit reported an error. It is not anchored until a later commit has succeeded, for the same reason.
+    tip_unsure: bool,
 }
 
 /// What `open` found, for the gateway to log.
@@ -674,6 +676,7 @@ impl Ledger {
                 ts_ms: now_ms,
             },
             unanchored: Cell::new(None),
+            tip_unsure: false,
         })
     }
 
@@ -778,6 +781,7 @@ impl Ledger {
                 dir: dir.to_path_buf(),
                 tip,
                 unanchored: Cell::new(None),
+                tip_unsure: false,
             },
             report,
         ))
@@ -810,7 +814,8 @@ impl Ledger {
     }
 
     /// Re-verify chain and anchor of the open ledger (for periodic checks and before H4 resume). An anchor that trails the
-    /// tip (an earlier anchor write failed after its commit) is rewritten, as `open` would; ahead, missing or wrong is an error.
+    /// tip (an earlier anchor write failed after its commit) is rewritten, as `open` would; ahead, missing or wrong is an error. Behind
+    /// a tip whose commit reported an error it is left where it is, and that is no error (L5).
     pub fn verify(&self) -> Result<(), LedgerError> {
         let tip = verify_chain(&self.conn)?
             .ok_or_else(|| LedgerError::ChainBroken("no events".into()))?;
@@ -820,7 +825,7 @@ impl Ledger {
             ));
         }
         let aseq = check_anchor(&self.dir, &self.conn, &tip)?;
-        if aseq != tip.seq {
+        if aseq != tip.seq && !self.tip_unsure {
             self.anchor(tip.seq, tip.hash)?;
         }
         Ok(())
@@ -951,6 +956,7 @@ impl Ledger {
                     hash: last_hash,
                     ts_ms: ms,
                 };
+                self.tip_unsure = true;
             }
             return Err(sql_write_err(e));
         }
@@ -959,6 +965,7 @@ impl Ledger {
             hash: last_hash,
             ts_ms: ms,
         };
+        self.tip_unsure = false;
         self.anchor(last_seq, last_hash)?;
         Ok(stored)
     }
