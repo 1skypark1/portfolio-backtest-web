@@ -16,7 +16,7 @@ use pbl_account::admin::{CodeCount, ShadowReportRedacted};
 use pbl_account::canon;
 use pbl_account::code::Code;
 use pbl_account::event::Event;
-use pbl_account::plan::{GateContext, Outcome, PlanInput, Reason, make_plan};
+use pbl_account::plan::{GateContext, Outcome, PlanInput, Reason, replay_plan};
 use pbl_account::time::{Millis, TradingDate};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,7 +60,7 @@ fn hash_of(view: &LedgerView, reason: Reason, snapshot_hash: &str) -> Option<Str
         open_orders_reread: Some(snap.open_orders.clone()),
     };
     let mut id = || "replay".to_string();
-    match make_plan(
+    match replay_plan(
         &PlanInput {
             target,
             snapshot: snap,

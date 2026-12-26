@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 꺼졌을 때의 알림은 #180이다.
+**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 살아나지 못하면 Mac과 폰에 알리고, 30분 넘게 꺼졌다가 살아나면 폰에 알린다(#180, CONTRACT §8.13 N7). 알림이 실제로 도착하는지는 보지 못했다(cron에서 서비스 사용자의 Keychain 읽기, `osascript` 알림 표시). 다음 설치 뒤 첫 꺼짐 때 지킴이 기록에 `notify-*-failed`가 없는지 본다.
 
 **폰 화면 두 번째 방향([명세 #176](https://github.com/1skypark1/portfolio-backtest-web/issues/176), [방향](design/phone.md)):** 새 틀(네 탭, 바닥 막대, 모든 탭의 내 메뉴, 글자 일곱 크기)과 축 값이 보이는 그래프가 `develop`에 있다(#182, #183). 탭 안의 새 모양은 #184(홈), #185(시장), #186(백테스트), #187(전망), #188(내 메뉴와 기록), 768 이상은 #189이다. 아직 설치하지 않았고 실제 iPhone에서 보지 못했다.
 
@@ -23,7 +23,7 @@
 
 **전망 탭([명세 #127](https://github.com/1skypark1/portfolio-backtest-web/issues/127), [ADR 0004](adr/0004-forecast-by-resampling-history.md), [ADR 0005](adr/0005-life-plan-outside-the-ledger.md)):** 인생 계획 하나로 은퇴 가능 시점과 미래 자산을 계산하는 새 탭이다. 구현 티켓 #128–#139와 명세 전체 검토의 수정이 모두 `develop`에 있다: 계산 계약과 골든(#128), 첫 전망(#129), 독립 계산기 [대조](forecast-crosscheck.md)(#130, `check:data`에 연결), 여러 소득·지출·자산(#131), 은퇴 가능 시점과 경제적 자유(#132), 세금(#133), 시나리오와 폭락(#134), 주택(#135), 현금흐름(#136), 게이트웨이 저장(#137), 저장 화면(#138), 계좌 평가액 가져오기(#139). `m6-install-10`으로 설치했다. 남은 것: 소유자가 폰과 Mac에서 전망 탭을 확인하는 것([#140](https://github.com/1skypark1/portfolio-backtest-web/issues/140)). 홈 화면 평가액이 국내 종목에서 부푸는 결함은 [#150](https://github.com/1skypark1/portfolio-backtest-web/issues/150)이다.
 
-**국내 종목의 평가액([#150](https://github.com/1skypark1/portfolio-backtest-web/issues/150)):** 국내 종목은 관측의 환율로 바꾼 달러 값으로 평가액, 추이, 종목 줄에 들어간다. 옛 추이도 새 바이너리가 시작할 때 맞게 다시 계산된다. 설치된 `m6-install-11`에는 아직 없다. 국내 종목의 체결가는 장부에 원화 그대로 있고, 기록 화면에는 가격 없이 나온다(#192). 남은 결함은 둘이다. 목표에 국내 종목을 넣으면 계획이 원화를 달러로 읽고([#190](https://github.com/1skypark1/portfolio-backtest-web/issues/190)), 국내 체결의 종가 대비 차이가 전날 종가와의 비교일 수 있다([#194](https://github.com/1skypark1/portfolio-backtest-web/issues/194)). 시세나 환율을 몰라 평가액을 낼 수 없으면 홈이 `$0.00`을 보인다(전과 같다).
+**국내 종목의 평가액([#150](https://github.com/1skypark1/portfolio-backtest-web/issues/150)):** 국내 종목은 관측의 환율로 바꾼 달러 값으로 평가액, 추이, 종목 줄에 들어간다. 옛 추이도 새 바이너리가 시작할 때 맞게 다시 계산된다. 설치된 `m6-install-11`에는 아직 없다. 국내 종목의 체결가는 장부에 원화 그대로 있고, 기록 화면에는 가격 없이 나온다(#192). 국내 종목이 든 새 목표는 거절하고, 장부에 이미 있는 그런 목표로는 계획도 납입 미리보기도 내지 않는다([#190](https://github.com/1skypark1/portfolio-backtest-web/issues/190), 계약 §8.4 T1). 그 이유를 말하는 화면 문구는 아직 없다(`CONFIG_INVALID`, 409 `invalid_target`). 남은 결함은 하나다. 국내 체결의 종가 대비 차이가 전날 종가와의 비교일 수 있다([#194](https://github.com/1skypark1/portfolio-backtest-web/issues/194)). 시세나 환율을 몰라 평가액을 낼 수 없으면 홈이 `$0.00`을 보인다(전과 같다).
 
 **공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)(로컬 병합 게이트를 없애고 PR 흐름으로)도 병합했다(2026-12-17). 남은 것: 이 Mac의 옛 이력과 원문이 남은 폴더 삭제(`~/Documents/pbl-private/`의 `old-git-*`와 작업 폴더, 남은 옛 워크트리 폴더). 절차서 11단계이고 되돌릴 수 없어 **며칠 써 본 뒤 소유자 승인**이 필요하다.
 
