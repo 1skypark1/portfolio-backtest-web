@@ -11,7 +11,7 @@ import { RuleEditor } from '../components/RebalanceControls'
 import { AssetEvidence } from '../components/ReliabilityPanel'
 import { useRun } from '../components/RunContext'
 import { NoticeBar, RunStatus, runErrorHint } from '../components/RunStatus'
-import { wholeDates } from '../components/Day'
+import { wholeFigures } from '../components/Day'
 import { HelpTip } from '../components/HelpTip'
 import { NumberField } from '../components/controls'
 import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from '../components/resultLine'
@@ -210,7 +210,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
   const money = useMemo(() => (conversion ? createMoney(conversion.displayCurrency, conversion.factor) : null), [conversion])
   const error = view.error ? (
     <StateCard tone="stop" role="alert" testId="phone-lab-error">
-      <b>{ENGINE_ERROR_LEAD}</b> <span>{wholeDates(view.error)}</span>{' '}
+      <b>{ENGINE_ERROR_LEAD}</b> <span>{wholeFigures(view.error)}</span>{' '}
       <span data-testid="run-error">{runErrorHint(view.runs > 0)}</span>
     </StateCard>
   ) : null
@@ -227,7 +227,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
           </StateCard>
         ) : view.error ? null : (
           <StateCard tone="warn" role="status" testId="phone-no-result">
-            <b>{NO_RESULT_LEAD}</b> <span>{wholeDates(short ?? (shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.'))}</span>
+            <b>{NO_RESULT_LEAD}</b> <span>{wholeFigures(short ?? (shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.'))}</span>
             <span className="plab__actions">
               {draft ? (
                 <button type="button" className="pbtn pbtn--primary" onClick={onWeights}>
@@ -288,7 +288,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
             testId="phone-drawdown"
             label={<>{name}{result.metrics.mdd === 0 ? '최대 낙폭' : '가장 크게 떨어졌을 때'}</>}
             value={<span className={`tone-${tone(result.metrics.mdd)}`}>{pct(result.metrics.mdd)}</span>}
-            note={result.metrics.mdd === 0 ? '떨어진 적이 없습니다' : <>저점 {wholeDates(result.metrics.mddTroughDate)}</>}
+            note={result.metrics.mdd === 0 ? '떨어진 적이 없습니다' : <>저점 {wholeFigures(result.metrics.mddTroughDate)}</>}
           />
         )}
       </div>
@@ -345,7 +345,7 @@ const weightsNeeded = (total: number): string => `비중 합계가 ${weightText(
 function Held({ words, room }: { words: string | null; room?: boolean }) {
   return (
     <StateCard tone="warn" role={room ? undefined : 'status'} testId={room ? undefined : 'phone-held'}>
-      <b>마지막 결과를 흐리게 표시 중.</b> {words ? <span>{wholeDates(words)}</span> : null}
+      <b>마지막 결과를 흐리게 표시 중.</b> {words ? <span>{wholeFigures(words)}</span> : null}
     </StateCard>
   )
 }

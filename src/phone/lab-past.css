@@ -693,6 +693,11 @@
 
 /* Large text: a notice's heading takes the width under its mark as well, so that a day fits on a line. The notices
    are measured, not the sheet: a measured box must hold no "?", whose sheet is fixed to the window. */
+.plab__evidence .rel {
+  display: grid;
+  gap: var(--gap);
+}
+
 .plab__evidence .rel__notices {
   container-type: inline-size;
 }

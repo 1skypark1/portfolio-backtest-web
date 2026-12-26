@@ -97,7 +97,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
     if (!error && parsed !== null) onCommit(decimals === undefined ? parsed : Number(parsed.toFixed(decimals)))
   }
 
-  const message = problem ? `${problem} 지금은 ${value === null ? '값 없이' : `직전 값 ${display(value)}으로`} 계산합니다.` : error
+  const message = problem ? `${problem} 계산에 쓰는 값: ${value === null ? '없음' : display(value)}.` : error
   const said = message ? (
     <p className="field__problem" role={problem && left ? undefined : 'alert'} id={`${id}-problem`}>
       {message}

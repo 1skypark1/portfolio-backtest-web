@@ -39,7 +39,7 @@ import { buildOptions } from '../state/currency'
 import { resolvePeriod } from '../state/period'
 import type { Conversion } from '../state/currency'
 import { useStore } from '../state/store'
-import { Day, wholeDates } from './Day'
+import { Day, wholeFigures } from './Day'
 import { HelpTip } from './HelpTip'
 import { useComparisonRun } from '../state/useComparisonRun'
 import { StatusIcon } from './controls'
@@ -371,7 +371,7 @@ function TimelineRow({ line, manifest, ticks, showAxis }: { line: AssetTimeline;
         ))}
       </div>
       <p className="timeline__split">
-        {assetName(manifest, line.assetId)} · {shareSentence(line.levelShares)}
+        {assetName(manifest, line.assetId)} · {wholeFigures(shareSentence(line.levelShares))}
       </p>
       {showAxis ? (
         <div className="timeline__axis" aria-hidden="true">
@@ -450,7 +450,7 @@ function SourceTable({ result, manifest }: { result: BacktestResult; manifest: M
 function VerbatimQuote({ text, cite }: { text: string; cite: string }) {
   return (
     <blockquote className="callout__quote">
-      {wholeDates(text)}
+      {wholeFigures(text)}
       <cite>{cite}</cite>
     </blockquote>
   )
@@ -501,7 +501,7 @@ function DividendProxyNotice({ result, manifest, only, sensitivityShown = true }
                     <strong>
                       <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
                     </strong>
-                    : {wholeDates(s.note ?? '')}
+                    : {wholeFigures(s.note ?? '')}
                   </li>
                 ))}
               </ul>
@@ -573,7 +573,7 @@ function ProductNotice({ result, manifest, only }: { result: BacktestResult; man
                     <strong>
                       <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
                     </strong>
-                    : {wholeDates(s.note ?? '')}
+                    : {wholeFigures(s.note ?? '')}
                   </li>
                 ))}
               </ul>
@@ -914,7 +914,7 @@ function SourceList({ result }: { result: BacktestResult }) {
           line.segments.map((segment) => (
             <li key={`${line.assetId}|${segment.sourceId}|${segment.usedStart}`}>
               <b>{line.assetId}</b> <Day day={segment.usedStart} /> ~ <Day day={segment.usedEnd} /> · {levelLabel(segment.level)} · {segment.sourceLabel}
-              {segment.note ? <span className="rel__source-note">{wholeDates(segment.note)}</span> : null}
+              {segment.note ? <span className="rel__source-note">{wholeFigures(segment.note)}</span> : null}
             </li>
           )),
         )}

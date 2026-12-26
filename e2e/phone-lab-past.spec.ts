@@ -1000,8 +1000,8 @@ for (const width of [320, 390]) {
   })
 }
 
-/** Every date on screen under `scope` that takes more than one line, or runs out of it. */
-const brokenDates = (scope: Locator) =>
+/** Every date and every percentage with a decimal on screen under `scope` that takes more than one line, or runs out of it. */
+const brokenFigures = (scope: Locator) =>
   scope.evaluate((root) => {
     const out: string[] = []
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -1009,8 +1009,8 @@ const brokenDates = (scope: Locator) =>
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       // What is folded away, or only a screen reader is told, has no lines to keep.
       if (node.parentElement!.closest('.visually-hidden') || !node.parentElement!.checkVisibility()) continue
-      // The date may be all of its node or part of a sentence.
-      for (const match of (node.textContent ?? '').matchAll(/\d{4}-\d{2}-\d{2}/g)) {
+      // The figure may be all of its node or part of a sentence.
+      for (const match of (node.textContent ?? '').matchAll(/\d{4}-\d{2}-\d{2}|\d+\.\d+%/g)) {
         const range = document.createRange()
         range.setStart(node, match.index)
         range.setEnd(node, match.index + match[0].length)
@@ -1023,23 +1023,23 @@ const brokenDates = (scope: Locator) =>
     return out
   })
 
-for (const width of [320, 390]) {
-  test(`keeps the dates whole with large text, at ${width}`, async ({ page }) => {
+for (const [width, size] of [[320, 100], [390, 100], [320, 200], [390, 200]] as const) {
+  test(`keeps dates and percentages whole at ${width}, with text at ${size}%`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await open(page)
-    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await page.addStyleTag({ content: `html { font-size: ${size}% }` })
     // What the chart keeps folded, and the conditions, write dates too.
     await page.getByTestId('display-charts').locator('summary').click()
-    expect(await brokenDates(page.getByTestId('lab'))).toEqual([])
+    expect(await brokenFigures(page.getByTestId('lab'))).toEqual([])
     await row(page, 'conditions').click()
     await arrived(page)
-    expect(await brokenDates(page.getByTestId('phone-conditions'))).toEqual([])
+    expect(await brokenFigures(page.getByTestId('phone-conditions'))).toEqual([])
     await page.keyboard.press('Escape')
     await page.getByTestId('phone-actual-share').click()
     const sheet = page.getByTestId('phone-evidence')
     await expect(sheet.getByTestId('asset-evidence')).toBeVisible()
     await arrived(page)
-    expect(await brokenDates(sheet)).toEqual([])
+    expect(await brokenFigures(sheet)).toEqual([])
     expect(await overflowOffenders(page)).toEqual([])
   })
 }
@@ -1180,7 +1180,7 @@ for (const width of [390, 320]) {
       await expect.poll(values).toEqual(['50', '25', '17', '10'])
       expect(await middle(up)).toEqual(at)
       // The field shows the last good value again, and the words that say why stay.
-      await expect(message).toContainText(`${why} 지금은 직전 값 25으로 계산합니다.`)
+      await expect(message).toContainText(`${why} 계산에 쓰는 값: 25.`)
       await expect(field).toHaveAttribute('aria-invalid', 'false')
     })
 
