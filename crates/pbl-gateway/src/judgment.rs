@@ -352,8 +352,9 @@ pub struct ReconcileJudgmentInput<'a> {
     pub now: Millis,
     /// The position changes that the lists do not explain, per symbol (R7). Kept in memory by the caller.
     pub unexplained_waits: &'a BTreeMap<String, ChangeWait>,
-    /// The late orders seen so far: the orders that the baseline did not see although they are older, each with the fill that counts
-    /// as part of the baseline holdings ([`track_late_orders`]); any more came after the baseline (R5). Kept in memory by the caller.
+    /// The late orders seen so far: the orders that the baseline did not see although they are older. The number is how many of the
+    /// order's filled shares are taken to be in the baseline's holdings already ([`track_late_orders`]); any more came after the
+    /// baseline (R5). Kept in memory by the caller.
     pub late_orders: &'a BTreeMap<String, u64>,
     /// The listed fills that the holdings may lack (R7). Kept in memory by the caller.
     pub fill_waits: &'a FillWaits,

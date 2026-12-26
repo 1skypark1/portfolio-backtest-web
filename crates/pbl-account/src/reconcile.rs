@@ -299,9 +299,10 @@ pub struct Baseline {
 }
 
 impl Baseline {
-    /// The fill of a listed order that the baseline holdings count as theirs. An order that is not in the baseline has none of it
-    /// there when it was created after the baseline; an older one had its fills in the baseline holdings already, as far as the
-    /// caller does not know better and adds what it first saw of the order to the baseline ([`missed_orders`]).
+    /// How much of a listed order's fill the baseline holdings are taken to have already. An order created after the baseline has none
+    /// of it there. For an older one that the baseline did not see ([`missed_orders`]) the caller decides and puts its answer in
+    /// `order_fills` first: the gateway takes a fill to be there only when the broker dates it before the baseline (#123). Without that
+    /// answer the whole fill counts as there.
     pub fn fill_of(&self, b: &BrokerOrder) -> u64 {
         match self.order_fills.get(&b.order_id) {
             Some(f) => *f,

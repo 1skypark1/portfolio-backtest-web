@@ -20,9 +20,10 @@ const MAGIC: &str = "pbl-held-halts v1\n";
 /// Longer than the version and every code together.
 const MAX_FILE: u64 = 4096;
 
-/// The halt a damaged file means. It may have held any halt, and this has to be one that a resume lifts: a write that failed is what
-/// is known.
-pub const DAMAGED_STANDS_FOR: Code = Code::LedgerWriteFailed;
+/// The halt that takes the place of one which cannot come back as it was: whatever a damaged file held, a halt that names orders
+/// ([`held_as`]), and a failed verification of a ledger that the start has verified. A resume lifts it, and a write that failed is what
+/// is known of all three.
+pub const STAND_IN: Code = Code::LedgerWriteFailed;
 /// More damaged files than this are not kept apart; then the newest stays where it is and halts each start.
 const MAX_ASIDE: u32 = 999;
 
@@ -39,10 +40,11 @@ pub enum Found {
 enum Stored {
     Nothing,
     Codes(BTreeSet<Code>),
-    /// Halts the next start as it is, with [`DAMAGED_STANDS_FOR`]. It is never written over: it is put aside when no halt is held
+    /// Halts the next start as it is, with [`STAND_IN`]. It is never written over: it is put aside when no halt is held
     /// any more, or when a file that says more takes its place.
     Damaged,
-    /// A write or a removal failed part way.
+    /// The next `keep` has to write or remove the file whatever the codes are: a write or a removal failed part way, or the start has
+    /// just read codes from it.
     Unknown,
 }
 
@@ -84,7 +86,7 @@ impl HeldHalts {
             Stored::Nothing if codes.is_empty() => return true,
             Stored::Codes(stored) if stored == codes => return true,
             Stored::Damaged if codes.is_empty() => (self.put_aside(), "HALTS_FILE_REMOVE_FAILED"),
-            Stored::Damaged if codes.iter().all(|c| *c == DAMAGED_STANDS_FOR) => return true,
+            Stored::Damaged if codes.iter().all(|c| *c == STAND_IN) => return true,
             _ if codes.is_empty() => (self.remove(), "HALTS_FILE_REMOVE_FAILED"),
             _ => (self.write(codes), "HALTS_FILE_WRITE_FAILED"),
         };
@@ -217,11 +219,7 @@ pub fn can_be_held(code: Code) -> bool {
     code.kind() == Kind::Halt && !matches!(code, Code::ReconcileMismatch | Code::UnknownOrder)
 }
 
-/// What the file can say for a halt with this code. One that names orders is held as a failed write, which a resume lifts.
+/// What the file can say for a halt with this code.
 pub fn held_as(code: Code) -> Code {
-    if can_be_held(code) {
-        code
-    } else {
-        Code::LedgerWriteFailed
-    }
+    if can_be_held(code) { code } else { STAND_IN }
 }

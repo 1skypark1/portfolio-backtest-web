@@ -2,6 +2,8 @@
 //! failing, the same halt is recorded once and announced once. A halt that the ledger really refused stays in memory.
 
 mod common;
+#[path = "common/sqlite_fault.rs"]
+mod sqlite_fault;
 
 use common::*;
 use pbl_account::code::Code;
@@ -10,6 +12,7 @@ use pbl_account::time::Millis;
 use pbl_gateway::clock::GwClock;
 use pbl_gateway::core::Core;
 use pbl_gateway::schedule::CheckKind;
+use pbl_ledger::{Ledger, LedgerError};
 use pbl_notify::Kind;
 use pbl_toss_fake::Scenario;
 use std::path::{Path, PathBuf};
@@ -20,8 +23,7 @@ const BEYOND_LEDGER: Millis = Millis(253_402_300_800_000);
 /// A gateway with no check due, so a beat only writes what is held back.
 async fn idle() -> Harness {
     let h = start(Scenario::baseline_fixed(T0)).await;
-    let today = pbl_gateway::nytime::ny_date(h.clock.now());
-    h.gw.sched.lock().unwrap().learn(today, None, None); // a holiday
+    h.a_holiday();
     h
 }
 
@@ -222,4 +224,46 @@ async fn the_beat_after_the_anchor_recovers_protects_what_was_written_without_it
             core.anchor_lag()
         ),
     }
+}
+
+/// Issue #196: a verification (a resume makes one) does not anchor an event whose commit reported a failure. The event may not survive
+/// a power loss, and an anchor ahead of the ledger refuses the start of a ledger that is whole (L5).
+#[test]
+fn a_verification_leaves_the_anchor_behind_a_commit_that_reported_a_failure() {
+    sqlite_fault::install();
+    let dir = tempdir("unsure");
+    create_ledger(&dir, T0);
+    let anchor = || std::fs::read_to_string(dir.join("ledger.anchor")).unwrap();
+    let kind = "SESSIONS_REVOKED";
+    let (mut ledger, _) = Ledger::open(&dir).unwrap();
+    let names = ["ledger.db", "ledger.db-wal"];
+    let before = names.map(|n| std::fs::read(dir.join(n)).unwrap());
+    let anchored = anchor();
+    let landed = sqlite_fault::Fault::Landed;
+    let failed = sqlite_fault::with(kind, landed, || ledger.append(T0 + 1, kind, 1, b"{}"));
+    assert!(matches!(failed, Err(LedgerError::WriteFailed(_))));
+    assert_eq!(ledger.tip().0, 2, "the event is in the ledger all the same");
+
+    ledger.verify().unwrap();
+    assert_eq!(anchor(), anchored);
+
+    // the power fails and takes the event with it
+    drop(ledger);
+    for (name, bytes) in names.iter().zip(before) {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
+    let (mut ledger, _) = Ledger::open(&dir).unwrap();
+    assert_eq!(ledger.tip().0, 1);
+
+    // a commit that succeeds covers the one before it, and from then on a verification repairs the anchor again
+    let landed = sqlite_fault::Fault::Landed;
+    let failed = sqlite_fault::with(kind, landed, || ledger.append(T0 + 2, kind, 1, b"{}"));
+    assert!(failed.is_err());
+    std::fs::create_dir(dir.join("ledger.anchor.tmp")).unwrap();
+    let unanchored = ledger.append(T0 + 3, kind, 1, b"{}");
+    assert!(matches!(unanchored, Err(LedgerError::AnchorFailed(_))));
+    std::fs::remove_dir(dir.join("ledger.anchor.tmp")).unwrap();
+    assert_eq!(anchor(), anchored);
+    ledger.verify().unwrap();
+    assert!(anchor().contains("\n3\n"), "{}", anchor());
 }

@@ -3,10 +3,13 @@
 //! What the file says is never more than codes, and a file that cannot be read halts too.
 
 mod common;
+#[path = "common/sqlite_fault.rs"]
+mod sqlite_fault;
 
 use common::*;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, Halt, HaltBy, SessionsRevoked};
+use pbl_account::target::{Target, TargetAsset};
 use pbl_account::time::Millis;
 use pbl_gateway::broker::Broker;
 use pbl_gateway::clock::{GwClock, ManualGwClock};
@@ -18,31 +21,21 @@ use pbl_gateway::run::{self, BrokerFactory, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
 use pbl_toss::{ClientCredentials, HostPolicy, Secret, SystemClock, TossClient};
-use pbl_toss_fake::{Fault, Scenario};
+use pbl_toss_fake::{Fault, QuoteTime, Scenario};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-const FILE: &str = "ledger.halts";
 const TMP: &str = "ledger.halts.tmp";
 /// Over the 5 s by which the ledger lets a time run back.
 const BACK: i64 = 10_000;
 /// The first millisecond the ledger cannot hold (year 10000): any write at this time is refused before anything is written.
 const BEYOND_LEDGER: Millis = Millis(253_402_300_800_000);
 
-fn sorted(mut codes: Vec<Code>) -> Vec<Code> {
-    codes.sort();
-    codes
-}
-
 fn text(codes: &str) -> String {
     format!("pbl-held-halts v1\n{codes}\n")
-}
-
-fn on_disk(dir: &Path) -> Option<String> {
-    std::fs::read_to_string(dir.join(FILE)).ok()
 }
 
 /// Every file of the folder whose name starts with the file's, sorted.
@@ -50,7 +43,7 @@ fn left(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.starts_with(FILE))
+        .filter(|n| n.starts_with(HELD_HALTS))
         .collect();
     names.sort();
     names
@@ -59,13 +52,8 @@ fn left(dir: &Path) -> Vec<String> {
 /// A gateway with no check due, so a beat only writes what is held back.
 async fn idle() -> Harness {
     let h = start(Scenario::baseline_fixed(T0)).await;
-    a_holiday(&h);
+    h.a_holiday();
     h
-}
-
-fn a_holiday(h: &Harness) {
-    let today = pbl_gateway::nytime::ny_date(h.clock.now());
-    h.gw.sched.lock().unwrap().learn(today, None, None);
 }
 
 /// The ledger refuses a write: its halt is in memory only.
@@ -108,7 +96,9 @@ async fn a_refused_halt_is_in_force_after_a_kill() {
     let h = idle().await;
     a_refused_ip_halt(&h).await;
     assert_eq!(on_disk(&h.dir), Some(text("IP_NOT_ALLOWED,CLOCK_SKEW")));
-    let mode = std::fs::metadata(h.dir.join(FILE)).unwrap().permissions();
+    let mode = std::fs::metadata(h.dir.join(HELD_HALTS))
+        .unwrap()
+        .permissions();
     assert_eq!(mode.mode() & 0o777, 0o600);
 
     let h = h.restart();
@@ -119,6 +109,60 @@ async fn a_refused_halt_is_in_force_after_a_kill() {
     let seen = h.ctl.requests().len();
     assert!(h.check(CheckKind::Regular).await.skipped);
     assert_eq!(h.ctl.requests().len(), seen);
+}
+
+/// A valid target and holdings for which the planner's own check fails (P10 f): the lower limit of QQQ is its weight, so the sale that
+/// brings it to its whole-µ share of an odd total ends below that limit.
+fn a_plan_that_breaks_an_invariant(h: &Harness) {
+    let asset = |symbol: &str, lower_bp| TargetAsset {
+        symbol: symbol.into(),
+        weight_bp: 5000,
+        lower_bp,
+        upper_bp: None,
+    };
+    let rule = target_3().rule;
+    h.gw.propose_target(Target {
+        assets: vec![asset("QQQ", Some(5000)), asset("SPY", None)],
+        rule,
+        cooldown_hours: 0,
+    })
+    .unwrap();
+    for (symbol, qty) in [("QQQ", 52), ("SPY", 48)] {
+        h.ctl.set_quote(symbol, "100.00", QuoteTime::Now);
+        h.ctl.set_holding(symbol, qty, "100.00");
+    }
+    h.ctl.set_usd_buying_power("0.000001");
+}
+
+/// Issue #196: the check records its observation and its reconcile, and the ledger refuses the halt of the plan phase. The next check
+/// may see prices that break nothing, so nothing else would say that the build needs a fix (section 8.14).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_plan_invariant_is_in_force_after_a_kill() {
+    sqlite_fault::install();
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    a_plan_that_breaks_an_invariant(&h);
+    h.past_first_reconcile_grace();
+    let gw = h.gw.clone();
+    let check = move || gw.run_check(CheckKind::Regular);
+    let faulty = move || sqlite_fault::with("PLAN_INVARIANT", sqlite_fault::Fault::Refused, check);
+    let report = tokio::task::spawn_blocking(faulty).await.unwrap();
+    assert_eq!(report.halted_by_check, [Code::PlanInvariant]);
+    assert_eq!(report.reconcile_ok, Some(true));
+    assert_eq!((h.count("SNAPSHOT"), h.count("RECONCILE")), (1, 1));
+    assert_eq!(h.count("HALT"), 0, "the ledger refused it");
+
+    let h = h.kill();
+
+    let both = vec![Code::LedgerWriteFailed, Code::PlanInvariant];
+    assert_eq!(sorted(h.halt_codes()), sorted(both.clone()));
+    // the ledger takes both, and one resume that names both lifts them
+    h.a_holiday();
+    h.gw.tick();
+    assert_eq!(h.count("HALT"), 1);
+    assert_eq!(left(&h.dir), [] as [&str; 0]);
+    h.ctl.set_usd_buying_power("0");
+    resume(&h, both).await;
+    assert_eq!(h.restart().halt_codes(), []);
 }
 
 /// The folder of a service without a broker.
@@ -256,7 +300,7 @@ async fn a_restored_halt_is_written_announced_once_and_lifted_by_one_resume() {
     let h = idle().await;
     a_refused_ip_halt(&h).await;
     let h = h.restart();
-    a_holiday(&h);
+    h.a_holiday();
     h.advance(BACK);
 
     h.gw.announce_halt_left_by_the_stop();
@@ -284,13 +328,13 @@ async fn a_restored_halt_is_written_announced_once_and_lifted_by_one_resume() {
 async fn a_halt_that_the_ledger_has_already_is_not_recorded_again() {
     let h = idle().await;
     refuse_a_write(&mut h.gw.core.lock().unwrap());
-    let kept = std::fs::read(h.dir.join(FILE)).unwrap();
+    let kept = std::fs::read(h.dir.join(HELD_HALTS)).unwrap();
     h.gw.tick();
     assert_eq!(left(&h.dir), [] as [&str; 0]);
-    std::fs::write(h.dir.join(FILE), kept).unwrap();
+    std::fs::write(h.dir.join(HELD_HALTS), kept).unwrap();
 
     let h = h.restart();
-    a_holiday(&h);
+    h.a_holiday();
     h.gw.announce_halt_left_by_the_stop();
     h.advance(7 * 3_600_000); // past the 6 h of N4
     h.gw.tick();
@@ -408,7 +452,7 @@ async fn a_damaged_file_opens_halted_and_is_put_aside_once_the_ledger_has_the_ha
         "a halt that names orders",
     ] {
         let h = idle().await;
-        damage(name, &h.dir.join(FILE));
+        damage(name, &h.dir.join(HELD_HALTS));
         std::fs::create_dir(h.dir.join("ledger.halts.broken-1")).unwrap(); // an older one, which must survive
 
         let before = left(&h.dir);
@@ -417,7 +461,7 @@ async fn a_damaged_file_opens_halted_and_is_put_aside_once_the_ledger_has_the_ha
         // a write of the start that is not the halt leaves the file alone
         write_config(&h.gw, &mut h.gw.core.lock().unwrap());
         assert_eq!(left(&h.dir), before, "{name}");
-        a_holiday(&h);
+        h.a_holiday();
         h.gw.tick();
         assert_eq!(h.count("HALT"), 1, "{name}");
         assert_eq!(h.push.kinds(), [Kind::Attention], "{name}");
@@ -437,7 +481,7 @@ async fn a_damaged_file_opens_halted_and_is_put_aside_once_the_ledger_has_the_ha
 #[tokio::test(flavor = "multi_thread")]
 async fn a_halt_raised_beside_a_damaged_file_is_kept_too() {
     let h = idle().await;
-    std::fs::write(h.dir.join(FILE), "damaged").unwrap();
+    std::fs::write(h.dir.join(HELD_HALTS), "damaged").unwrap();
     let h = h.restart();
     refuse_a_write(&mut h.gw.core.lock().unwrap());
     assert_eq!(on_disk(&h.dir), Some("damaged".into()));
@@ -461,7 +505,7 @@ async fn a_halt_raised_beside_a_damaged_file_is_kept_too() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_damaged_file_is_replaced_before_the_folder_is_synced() {
     let h = idle().await;
-    std::fs::write(h.dir.join(FILE), "damaged").unwrap();
+    std::fs::write(h.dir.join(HELD_HALTS), "damaged").unwrap();
     let h = h.restart();
     let mode = |m| std::fs::set_permissions(&h.dir, std::fs::Permissions::from_mode(m)).unwrap();
     mode(0o300); // names can be changed, the folder itself cannot be opened
@@ -474,11 +518,77 @@ async fn a_damaged_file_is_replaced_before_the_folder_is_synced() {
     assert_eq!(sorted(h.restart().halt_codes()), both);
 }
 
+/// Fails a chosen number of renames onto the held-halts file on the thread that asks for it. The definition here is the one that the
+/// whole test binary links to.
+mod rename_fault {
+    use std::cell::Cell;
+    use std::ffi::{CStr, c_char, c_int};
+
+    thread_local! {
+        static LEFT: Cell<u32> = const { Cell::new(0) };
+    }
+
+    #[cfg(target_os = "macos")]
+    const AT_FDCWD: c_int = -2;
+    #[cfg(not(target_os = "macos"))]
+    const AT_FDCWD: c_int = -100;
+
+    unsafe extern "C" {
+        fn renameat(
+            from_dir: c_int,
+            from: *const c_char,
+            to_dir: c_int,
+            to: *const c_char,
+        ) -> c_int;
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn rename(from: *const c_char, to: *const c_char) -> c_int {
+        let onto_the_file = unsafe { CStr::from_ptr(to) }
+            .to_bytes()
+            .ends_with(b"/ledger.halts");
+        let to = if onto_the_file && LEFT.get() > 0 {
+            LEFT.set(LEFT.get() - 1);
+            c"/dev/null/not-a-folder".as_ptr() // the system refuses it, with an error of its own
+        } else {
+            to
+        };
+        unsafe { renameat(AT_FDCWD, from, AT_FDCWD, to) }
+    }
+
+    /// Panics when `f` made fewer such renames.
+    pub fn with<T>(renames: u32, f: impl FnOnce() -> T) -> T {
+        LEFT.set(renames);
+        let out = f();
+        assert_eq!(LEFT.replace(0), 0, "renames that were not made");
+        out
+    }
+}
+
+/// The new file cannot take the place of the damaged one, and that one cannot be put back: no file is left. A resume asks whether the
+/// file says its halts (#118), so the next try writes one, also for the code that the damaged file stood for.
+#[test]
+fn a_damaged_file_that_could_not_be_put_back_is_replaced_by_the_next_try() {
+    let dir = tempdir("lost");
+    std::fs::write(dir.join(HELD_HALTS), "damaged").unwrap();
+    let (mut held, found) = HeldHalts::open(&dir);
+    assert_eq!(found, Found::Damaged);
+    let more = BTreeSet::from([Code::AuthInvalid, Code::LedgerWriteFailed]);
+    assert!(!rename_fault::with(2, || held.keep(&more)));
+    assert_eq!(on_disk(&dir), None);
+
+    assert!(held.keep(&BTreeSet::from([Code::LedgerWriteFailed])));
+
+    assert_eq!(on_disk(&dir), Some(text("LEDGER_WRITE_FAILED")));
+    let aside = std::fs::read_to_string(dir.join("ledger.halts.broken-1")).unwrap();
+    assert_eq!(aside, "damaged");
+}
+
 /// Looking for a free name fails (the folder cannot be searched): the attempt ends, since it runs under the state lock.
 #[test]
 fn putting_a_damaged_file_aside_gives_up_when_the_folder_fails() {
     let dir = tempdir("aside");
-    std::fs::write(dir.join(FILE), "damaged").unwrap();
+    std::fs::write(dir.join(HELD_HALTS), "damaged").unwrap();
     let (mut held, found) = HeldHalts::open(&dir);
     assert_eq!(found, Found::Damaged);
     let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
@@ -500,7 +610,7 @@ fn putting_a_damaged_file_aside_gives_up_when_the_folder_fails() {
 async fn a_held_chain_failure_does_not_condemn_a_ledger_that_verifies() {
     for code in ["LEDGER_CHAIN_BROKEN", "LEDGER_ANCHOR_MISMATCH"] {
         let h = idle().await;
-        std::fs::write(h.dir.join(FILE), text(code)).unwrap();
+        std::fs::write(h.dir.join(HELD_HALTS), text(code)).unwrap();
         let h = h.restart();
         assert_eq!(h.halt_codes(), [Code::LedgerWriteFailed]);
         h.gw.tick();
@@ -521,9 +631,9 @@ async fn a_chain_failure_that_the_ledger_has_already_is_not_recorded_as_another(
     });
     let now = h.clock.now();
     h.gw.core.lock().unwrap().commit(now, &halt).unwrap();
-    std::fs::write(h.dir.join(FILE), text("LEDGER_CHAIN_BROKEN")).unwrap();
+    std::fs::write(h.dir.join(HELD_HALTS), text("LEDGER_CHAIN_BROKEN")).unwrap();
     let h = h.restart();
-    a_holiday(&h);
+    h.a_holiday();
     h.gw.tick();
     assert_eq!(h.halt_codes(), [Code::LedgerChainBroken]);
     assert_eq!(h.count("HALT"), 1);
@@ -557,14 +667,14 @@ async fn a_file_that_cannot_be_removed_is_tried_again() {
     let h = idle().await;
     refuse_a_write(&mut h.gw.core.lock().unwrap());
     // the file cannot be unlinked as a file any more
-    std::fs::remove_file(h.dir.join(FILE)).unwrap();
-    std::fs::create_dir(h.dir.join(FILE)).unwrap();
+    std::fs::remove_file(h.dir.join(HELD_HALTS)).unwrap();
+    std::fs::create_dir(h.dir.join(HELD_HALTS)).unwrap();
     h.gw.tick();
     assert_eq!(h.count("HALT"), 1);
-    assert_eq!(left(&h.dir), [FILE]);
+    assert_eq!(left(&h.dir), [HELD_HALTS]);
 
-    std::fs::remove_dir(h.dir.join(FILE)).unwrap();
-    std::fs::write(h.dir.join(FILE), text("LEDGER_WRITE_FAILED")).unwrap();
+    std::fs::remove_dir(h.dir.join(HELD_HALTS)).unwrap();
+    std::fs::write(h.dir.join(HELD_HALTS), text("LEDGER_WRITE_FAILED")).unwrap();
     h.gw.tick();
     assert_eq!(left(&h.dir), [] as [&str; 0]);
 }
@@ -595,7 +705,7 @@ async fn no_file_is_made_while_the_ledger_takes_every_write() {
     assert_eq!(left(&h.dir), [TMP]);
     let before = h.kinds();
     let h = h.restart();
-    a_holiday(&h);
+    h.a_holiday();
     h.gw.tick();
     assert_eq!(h.kinds(), before);
     h.advance(60_000);
