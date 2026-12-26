@@ -1,7 +1,6 @@
 // 내 메뉴 on the tabs that are not the account's (market, backtest, forecast), so that halting orders is one press away
 // from any of them (#182). The home has its own in PhoneHome; both stand on useMenuSession.
 
-import { focusQuietly } from '../components/focus'
 import type { TabId } from '../router/tabs'
 import { MENU_BUTTON, MENU_CLOSED, PhoneMenu } from './PhoneMenu'
 import { useMenuSession } from './useMenuSession'
@@ -25,7 +24,7 @@ export function TabMenu({ tab, onOpenTab }: Props) {
           setMenu(MENU_CLOSED)
           onOpenTab('log')
           // The log's title, as when it is opened from the home.
-          requestAnimationFrame(() => focusQuietly(document.querySelector<HTMLElement>('.phead h1')))
+          requestAnimationFrame(() => document.querySelector<HTMLElement>('.phead h1')?.focus())
         }}
       />
   )

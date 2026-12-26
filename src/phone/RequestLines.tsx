@@ -4,7 +4,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { focusLost, focusQuietly } from '../components/focus'
+import { focusLost } from '../components/focus'
 import { dismissFailed, dismissSignOutFailed, resendHalt, type Ask, type Flight } from './flight'
 import { useFlight } from './useFlight'
 import './request.css'
@@ -102,7 +102,8 @@ export function RequestLines() {
       const sheets = document.querySelectorAll<HTMLElement>('dialog[open]')
       const title = sheets[sheets.length - 1]?.querySelector<HTMLElement>('.settings__title')
       if (title) title.tabIndex = -1
-      focusQuietly(title ?? document.querySelector<HTMLElement>('[data-testid="phone-menu-open"]') ?? document.querySelector<HTMLElement>('.nav [aria-current="page"]'))
+      const target = title ?? document.querySelector<HTMLElement>('[data-testid="phone-menu-open"]') ?? document.querySelector<HTMLElement>('.nav [aria-current="page"]')
+      target?.focus()
     })
   })
 

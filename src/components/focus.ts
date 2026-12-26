@@ -1,19 +1,9 @@
-// Whether the last thing the reader did was with a finger or a mouse. A focus the app moves after that is not ringed: a ring
-// is for the keyboard, and WebKit draws one on a control the app focused after a tap.
-let pointer = false
+// The last thing the reader did: a finger or a mouse marks the page (`data-pointer`), the next key takes the mark off.
+// WebKit rings a control that is focused by script after a tap (a title on a new screen, the button a closed sheet gives
+// the focus back to); a ring is for the keyboard (app.css).
 if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', () => (pointer = true), true)
-  document.addEventListener('keydown', () => (pointer = false), true)
-}
-
-/** Moves the focus without a ring unless the keyboard is in use (`[data-quiet-focus]`, app.css). */
-export function focusQuietly(element: HTMLElement | null | undefined, options?: FocusOptions): void {
-  if (!element) return
-  if (pointer) {
-    element.setAttribute('data-quiet-focus', '')
-    element.addEventListener('blur', () => element.removeAttribute('data-quiet-focus'), { once: true })
-  } else element.removeAttribute('data-quiet-focus')
-  element.focus(options)
+  document.addEventListener('pointerdown', () => document.documentElement.setAttribute('data-pointer', ''), true)
+  document.addEventListener('keydown', () => document.documentElement.removeAttribute('data-pointer'), true)
 }
 
 /**
@@ -31,6 +21,6 @@ export function focusLost(): boolean {
  */
 export function focusIfLost(selector: string): void {
   requestAnimationFrame(() => {
-    if (focusLost()) focusQuietly(document.querySelector<HTMLElement>(selector))
+    if (focusLost()) document.querySelector<HTMLElement>(selector)?.focus()
   })
 }

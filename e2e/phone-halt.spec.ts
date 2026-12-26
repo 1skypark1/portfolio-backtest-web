@@ -392,6 +392,18 @@ for (const hash of ['', '#/market']) {
   })
 }
 
+test('a sheet closed by touch leaves no ring on the button it gives the focus back to, and a key brings it', async ({ page }) => {
+  await open(page, freshGateway(), '#/market')
+  await page.getByTestId('phone-menu-open').tap()
+  await closeButton(page).tap()
+  await expect(page.getByTestId('phone-menu-open')).toBeFocused()
+  expect(await outline(page)).toBe('none')
+  await page.getByTestId('phone-menu-open').tap()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('phone-menu-open')).toBeFocused()
+  expect(await outline(page)).not.toBe('none')
+})
+
 test('the question about unsaved input rings 계속 입력 for the keyboard only', async ({ page }) => {
   await open(page, freshGateway())
   await openMenu(page)

@@ -4,7 +4,7 @@
 
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { sameChange, type GatewayError, type ShownChange, type Status, type TargetView } from '../api/gateway'
-import { focusIfLost, focusQuietly } from '../components/focus'
+import { focusIfLost } from '../components/focus'
 import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
 import { SettingsBody } from '../components/shell/SettingsDialog'
@@ -83,7 +83,7 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
     if (!open) dirty.current = false
   }, [open])
 
-  const focusOn = (selector: string): void => void requestAnimationFrame(() => focusQuietly(document.querySelector<HTMLElement>(`${SHEET} ${selector}`)))
+  const focusOn = (selector: string): void => void requestAnimationFrame(() => document.querySelector<HTMLElement>(`${SHEET} ${selector}`)?.focus())
   // A new screen starts at its top with the focus on its title, as a sheet does when it opens.
   const focusTitle = (): void =>
     void requestAnimationFrame(() => {
@@ -105,7 +105,7 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
   const keep = (): void => {
     setAsk(null)
     const back = asked.current
-    requestAnimationFrame(() => focusQuietly(back))
+    requestAnimationFrame(() => back?.focus())
   }
 
   const leave = (then: () => void): void => {
@@ -249,7 +249,7 @@ function useFocusHeld(part: { current: HTMLElement | null }) {
     held.current = null
     const again = was.name ? part.current?.querySelector<HTMLElement>(`[data-testid="${was.name}"] button, button[data-testid="${was.name}"]`) : null
     const lost = !document.activeElement || document.activeElement === document.body || document.activeElement.tagName === 'DIALOG'
-    if (lost) focusQuietly(again ?? part.current?.closest('dialog')?.querySelector<HTMLElement>('.settings__title'))
+    if (lost) (again ?? part.current?.closest('dialog')?.querySelector<HTMLElement>('.settings__title'))?.focus()
   })
   return {
     onFocus: (event: FocusEvent) => (held.current = { node: event.target, name: event.target.closest<HTMLElement>('[data-testid]:not(.phmenu__screen)')?.dataset.testid }),
@@ -511,7 +511,7 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   // The target just read says what waits; the status says it only until there is such an answer.
   const effectiveAt = data && !target.reading ? pending?.effectiveAt : (pending?.effectiveAt ?? fromStatus)
   const confirm = pending !== null && confirmFor !== null && sameChange(pending, confirmFor)
-  const focusOn = (testId: string): void => void requestAnimationFrame(() => focusQuietly(box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)))
+  const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
 
   // A screen opened on a status read long ago reads it again.
   const readAgain = useEffectEvent(() => void session.refresh())

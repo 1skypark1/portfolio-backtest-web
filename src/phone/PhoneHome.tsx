@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import { AccountScreen, AccountView } from '../features/account/AccountScreen'
 import { LogScreen } from '../features/account/LogScreen'
 import { useSession } from '../features/account/session'
-import { focusQuietly } from '../components/focus'
 import type { AccountTabId } from '../router/tabs'
 import { PhoneHomeView } from './PhoneHomeView'
 import { MENU_BUTTON, MENU_CLOSED, PhoneMenu } from './PhoneMenu'
@@ -45,7 +44,7 @@ function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
     if (wasLog.current === log) return
     wasLog.current = log
     setMenu(MENU_CLOSED)
-    requestAnimationFrame(() => focusQuietly(document.querySelector<HTMLElement>(log ? '.phead h1' : MENU_BUTTON)))
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(log ? '.phead h1' : MENU_BUTTON)?.focus())
   }, [log, setMenu])
 
   const header = (
