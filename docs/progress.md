@@ -29,7 +29,7 @@
 
 **게이트웨이 데이터 폴더([#64](https://github.com/1skypark1/portfolio-backtest-web/issues/64)):** `dataDir`을 설정하면 `/data/` 요청에 원본 체크아웃의 갱신 데이터를 제공한다. 경로 설정과 소유자가 수용한 경합은 [M6 런북](m6/runbook.md#settingsjson)에 있다. 설치와 실제 설정 반영은 [#66](https://github.com/1skypark1/portfolio-backtest-web/issues/66)에서 소유자가 진행한다.
 
-**설치·업그레이드 신뢰성([#67](https://github.com/1skypark1/portfolio-backtest-web/issues/67)):** 빌드·설치 절차와 지침은 #68, 원/달러 조사 결과는 #71. 설치 확인은 #69, 시작 거부 로그는 #70, 최종 검토 대응은 #73에서 마쳤다. 소유자 검증은 #66에 남아 있다.
+**설치·업그레이드 신뢰성([#67](https://github.com/1skypark1/portfolio-backtest-web/issues/67)):** 빌드·설치 절차와 지침은 #68, 원/달러 조사 결과는 #71. 원/달러가 늦을 때의 「기준일」 도움말은 #72, 설치 확인은 #69, 시작 거부 로그는 #70, 최종 검토 대응은 #73에서 마쳤다. 소유자 검증은 #66에 남아 있다.
 
 **방법은 에이전트가 정한다(2026-12-26 소유자 결정, [ADR 0006](adr/0006-agents-choose-the-method.md)):** 모델·effort 표, 분류 기록, 플랫폼별 금지를 없앴다. 저장소에는 경계와 코드만 보고는 알 수 없는 사실만 남는다. 예전 분류 기록은 [routing-state](harness/routing-state.md)에 있다. 앱 복귀 시 데이터 재확인과 굳은 데이터 경고는 [#65](https://github.com/1skypark1/portfolio-backtest-web/issues/65)에서 끝냈다(2026-11-19): 시장은 `market.json`의 생성 시각이 바뀌면 조용히 바꾸고, 실험실은 `manifest.json`이 더 늦은 생성 시각을 알릴 때만 "새 데이터가 있습니다. 다시 불러오기" 줄을 띄운다. 생성 시각이 3일(달력일)을 넘게 지나면 "서버 데이터가 N일 전 것입니다" 경고가 뜬다([화면 규칙](SPEC_UI.md#시장실험실-데이터-재확인), [이력](history.md)).
 

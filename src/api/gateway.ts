@@ -141,6 +141,11 @@ export interface TargetView extends Target {
   proposedAt?: string
 }
 
+/** Names one waiting change. The hash is of the contents, so a change proposed again has the same one: the time tells the two apart. */
+export type ShownChange = Pick<TargetView, 'targetHashPrefix' | 'effectiveAt'>
+
+export const sameChange = (a: ShownChange, b: ShownChange): boolean => a.targetHashPrefix === b.targetHashPrefix && a.effectiveAt === b.effectiveAt
+
 export interface TargetState {
   current: TargetView | null
   pending: TargetView | null
@@ -462,7 +467,9 @@ export function getLog(query: { kind?: string; before?: number }, signal?: Abort
 
 export const postHalt = (): Promise<void> => post('/halt')
 export const postSkip = (planId: string): Promise<void> => post(`/plans/${encodeURIComponent(planId)}/skip`)
-export const deletePendingTarget = (): Promise<void> => post('/target/pending', undefined, 'DELETE')
+/** Cancels the waiting change the screen showed. Another one waiting (or none) is a 409 and nothing is cancelled. */
+export const deletePendingTarget = (shown: ShownChange): Promise<void> =>
+  post(`/target/pending?targetHashPrefix=${encodeURIComponent(shown.targetHashPrefix)}&effectiveAt=${encodeURIComponent(shown.effectiveAt)}`, undefined, 'DELETE')
 
 export async function postTarget(target: Target): Promise<{ effectiveAt: string }> {
   const o = obj(await readJson(await send('POST', '/target', target)))
@@ -522,7 +529,7 @@ export interface Gateway {
   getLog(query: { kind?: string; before?: number }, signal?: AbortSignal): Promise<LogPage>
   postHalt(): Promise<void>
   postSkip(planId: string): Promise<void>
-  deletePendingTarget(): Promise<void>
+  deletePendingTarget(shown: ShownChange): Promise<void>
   postTarget(target: Target): Promise<{ effectiveAt: string }>
   authOptions(): Promise<unknown>
   authVerify(credential: unknown, purpose?: 'login' | 'target'): Promise<void>

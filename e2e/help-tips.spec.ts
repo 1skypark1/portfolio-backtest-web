@@ -133,6 +133,8 @@ for (const { name, width, height } of WIDTHS) {
 
   if (width >= 768) test.describe(`rebalance, ${name}`, () => {
     test.use({ viewport: { width, height } })
+    // Before the example plan's cutoff: after it the steps to place the plan are not shown (e2e/rebalance-placing.spec.ts).
+    test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z')))
 
     test('a funded plan opens the weights, the steps after placing, the cutoff and the skipping notes from "?"', async ({ page }) => {
       const gw = freshGateway()
