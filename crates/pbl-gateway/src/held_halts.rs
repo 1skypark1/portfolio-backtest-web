@@ -124,7 +124,10 @@ impl HeldHalts {
             let aside = self.free_name()?;
             gone(fs::rename(&file, &aside))?;
             if let Err(e) = fs::rename(&tmp, &file) {
-                let _ = fs::rename(&aside, &file); // it halts the next start, which nothing else does now
+                // it halts the next start, which nothing else does now
+                if fs::rename(&aside, &file).is_err() {
+                    self.stored = Stored::Unknown; // no file at all: the next try writes one whatever the codes are
+                }
                 return Err(e);
             }
             self.stored = Stored::Unknown;
