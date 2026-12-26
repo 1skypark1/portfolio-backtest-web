@@ -216,3 +216,16 @@ test('leaves the menu when the address changes', async ({ page }) => {
   await expect(page.getByTestId('phone-menu')).toBeHidden()
   await expect(menuButton(page)).toBeFocused()
 })
+
+test('the settings opened from the menu leave with it on Back', async ({ page }) => {
+  await open(page, freshGateway(), '#/lab')
+  await page.getByTestId('tab-market').click()
+  await menuButton(page).click()
+  await row(page, 'phone-menu-settings').click()
+  await expect(page.getByTestId('settings')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/#\/lab$/)
+  await expect(page.getByTestId('settings')).toBeHidden()
+  await expect(page.getByTestId('phone-menu')).toBeHidden()
+  await expect(menuButton(page)).toBeFocused()
+})
