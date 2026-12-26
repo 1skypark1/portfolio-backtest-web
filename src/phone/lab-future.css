@@ -50,7 +50,7 @@
 /* What is dimmed is the old figures, not the line that says they are old. */
 .pfut__earliest[data-stale="true"] dd,
 .pfut__chances[data-stale="true"] > *,
-.pfut__plot[data-stale="true"] :is(.pfut__chart, .pfut__at > b, .pfut__unit, .pfut__rows) {
+.pfut__plot[data-stale="true"] :is(.pfut__chart, .pfut__what, .pfut__unit, .pfut__rows) {
   opacity: 0.55;
 }
 
@@ -168,8 +168,24 @@
   font-size: var(--t-cap);
 }
 
+/* Under the title of the amounts, unless the two fit on one line. The width decides, not the age that is read. */
 .pfut__when {
-  display: inline-grid;
+  display: grid;
+  justify-items: start;
+}
+
+.pfut__sep {
+  display: none;
+}
+
+@container (min-width: 19em) {
+  .pfut__when {
+    display: inline-grid;
+  }
+
+  .pfut__sep {
+    display: inline;
+  }
 }
 
 .pfut__when > span {

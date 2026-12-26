@@ -240,7 +240,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
 
   return (
     <>
-      <Earliest search={search} stale={view.stale} none={!last && problem !== null} threshold={form.successThresholdPct} />
+      <Earliest search={search} stale={view.stale} none={problem !== null && !search.last} threshold={form.successThresholdPct} />
 
       <section className="pcard pfut__mine" aria-label="내 은퇴 나이">
         <RetirementAge form={form} computing={view.computing} onChange={onChange} />

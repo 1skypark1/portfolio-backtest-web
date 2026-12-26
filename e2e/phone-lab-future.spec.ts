@@ -601,6 +601,14 @@ test('says in words that the figures are of earlier conditions, in a place it al
   expect((await block.boundingBox())!.height).toBe(before.height)
 })
 
+/** Empties the living cost, which leaves a plan that cannot be computed. */
+async function clearExpense(page: Page): Promise<void> {
+  await row(page, 'assumptions').click()
+  await page.getByTestId('phone-expense-amount').fill('')
+  await page.getByTestId('phone-expense-amount').blur()
+  await page.keyboard.press('Escape')
+}
+
 /** The product of the opacities an element is drawn with. */
 const dimmed = (locator: Locator) =>
   locator.evaluate((el) => {
@@ -938,6 +946,41 @@ for (const [width, size] of SIZES) {
   })
 }
 
+for (const [stopped, stop] of [
+  ['a field is cleared', async (page: Page) => clearExpense(page)],
+  [
+    'the next run fails',
+    async (page: Page, set: Awaited<ReturnType<typeof workers>>) => {
+      await set({ forecast: 'fail' })
+      await page.getByTestId('phone-age-up').click()
+    },
+  ],
+] as const) {
+  test(`says it could not compute, not that it is still looking, when ${stopped} before the search answered`, async ({ page }) => {
+    await gateway(page)
+    const set = await workers(page)
+    await page.goto('/#/forecast')
+    await set({ search: 'hold' })
+    await expect(success(page)).toContainText('%', { timeout: 30_000 })
+    await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
+    await stop(page, set)
+    await expect(page.getByTestId('forecast-earliest')).toHaveText('계산 못 함', { timeout: 30_000 })
+    await expect(page.getByTestId('forecast-earliest-lowered')).toHaveText('계산 못 함')
+  })
+
+  test(`keeps the ages the search had answered, as of earlier conditions, when ${stopped} after it`, async ({ page }) => {
+    await gateway(page)
+    const set = await workers(page)
+    await open(page)
+    const found = (await page.getByTestId('forecast-earliest').textContent())!
+    expect(found).toMatch(/세부터$/)
+    await stop(page, set)
+    await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'true', { timeout: 30_000 })
+    await expect(page.getByTestId('forecast-earliest')).toHaveText(found)
+    await expect(page.getByTestId('forecast-answer').locator('dt').first()).toHaveText('기본 가정 · 이전 조건')
+  })
+}
+
 test('keeps the chosen age on screen when a later search fails, and calls no failure the answer of earlier conditions', async ({ page }) => {
   await gateway(page)
   const set = await workers(page)
@@ -1017,7 +1060,8 @@ test('reads the last age before a press, each row led by its mark, so that it is
   await gateway(page)
   await open(page)
   const reading = page.getByTestId('forecast-reading')
-  await expect(reading.locator('p').first()).toHaveText(/^90세 · 오늘 구매력/)
+  // What the amounts are of, so that none is taken for what is held today.
+  await expect(reading.locator('p').first()).toHaveText(/^90세에 쓸 수 있는 자산( · )?오늘 구매력/)
   await expect(reading.locator('dt')).toHaveText(['중앙값', '25–75%', '하위 5%'])
   for (const value of await reading.locator('dd').all()) await expect(value).toContainText('원')
   await expect(reading.locator('dt > .pfut__mark')).toHaveCount(3)
@@ -1114,6 +1158,26 @@ test('takes an age from a finger: a tap or a sideways drag, and not a swipe that
   await expect(age).not.toHaveText(tapped)
 })
 
+test('leaves a slanted swipe, more up than across, to the page', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const plot = page.getByTestId('forecast-chart').locator('canvas').first()
+  await plot.scrollIntoViewIfNeeded()
+  const box = (await plot.boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: y! }] })
+  const top = () => page.locator('.pfut__scroll').evaluate((el) => el.scrollTop)
+  const before = await top()
+  const from = { x: box.x + box.width * 0.3, y: box.y + box.height / 2 }
+  await touch('touchStart', from.x, from.y)
+  // Every step goes 7px across and 9px up.
+  for (let i = 1; i <= 16; i++) await touch('touchMove', from.x + 7 * i, from.y - 9 * i)
+  await touch('touchEnd')
+  await expect.poll(top).toBeGreaterThan(before)
+  await expect(page.getByTestId('forecast-reading').locator('b')).toHaveText('90세')
+  expect(await inkColumns(page)).toEqual([])
+})
+
 test('goes back to the last age when another saved plan is loaded', async ({ page }) => {
   const server = await gateway(page)
   await open(page)
@@ -1133,6 +1197,32 @@ test('goes back to the last age when another saved plan is loaded', async ({ pag
   await settled(page)
   await expect(age).toHaveText('85세')
   expect(await inkColumns(page)).toEqual([])
+})
+
+for (const [width, size] of SIZES) {
+  test(`writes today’s money after the title of the reading, or under it, at ${width} and text ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await gateway(page)
+    await page.goto('/#/forecast')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await settled(page)
+    const title = page.getByTestId('forecast-reading').locator('p').first()
+    const [lineTop, unitTop, unitRight, right] = await title.evaluate((el) => {
+      const unit = el.querySelector('.pfut__unit')!.getBoundingClientRect()
+      const name = el.querySelector('.pfut__what')!.getClientRects()[0]!
+      return [Math.round(name.top), Math.round(unit.top), unit.right, el.getBoundingClientRect().right]
+    })
+    if (size === '100%') expect(Math.abs(unitTop! - lineTop!)).toBeLessThan(4)
+    else expect(unitTop!).toBeGreaterThan(lineTop! + 4)
+    expect(unitRight!).toBeLessThanOrEqual(right! + 0.5)
+  })
+}
+
+test('names the amounts of today without a particle', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await pressPlot(page, 0)
+  await expect(page.getByTestId('forecast-reading').locator('p').first()).toContainText('지금 쓸 수 있는 자산')
 })
 
 for (const [width, size] of SIZES) {

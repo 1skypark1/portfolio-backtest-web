@@ -167,8 +167,12 @@ function Reading({ point, view, notice }: { point: ChartPoint; view: ChartView; 
   return (
     <div className="pfut__reading" data-testid="forecast-reading">
       <p className="pfut__at">
-        <b>{point.label}</b>
-        {' · '}
+        {/* What the amounts are of, so that none is taken for what is held today. */}
+        <span className="pfut__what">
+          <b>{point.label}</b>
+          {point.label === '지금' ? ' ' : '에 '}쓸 수 있는 자산
+        </span>
+        <span className="pfut__sep">{' · '}</span>
         {/* The words about old figures stand in the place of the unit, so that saying them moves nothing. */}
         <span className="pfut__when">
           <span className="pfut__unit" data-shown={!notice}>
@@ -286,7 +290,8 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     if (held?.id !== event.pointerId || !(event.target instanceof HTMLCanvasElement)) return
     // A button let go of outside the plot was never heard of.
     if (event.buttons === 0) finger.current = null
-    else if (held.dragging || Math.abs(event.clientX - held.x) > 6) {
+    // A drag goes further sideways than up or down: a slanted swipe is the page's.
+    else if (held.dragging || Math.abs(event.clientX - held.x) > Math.max(6, Math.abs(event.clientY - held.y))) {
       if (!held.dragging) event.target.setPointerCapture(event.pointerId)
       held.dragging = true
       choose(event.target, event.clientX)
