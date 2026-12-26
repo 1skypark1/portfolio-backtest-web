@@ -1102,9 +1102,9 @@ fn track_late_orders(
             if filled_qty > 0 {
                 wait_for_fill(waits, id, filled_qty, shown.at);
             }
-            // When the order filled on after the ledger first recorded it, the broker's time is that of the later fill and says nothing
-            // about the first one, which then counts as the baseline's (a limit of R5).
-            if filled > filled_qty || before_the_baseline(id) {
+            // When the order filled on since the ledger first recorded it, the broker's time is that of the later fill and says nothing
+            // about the first one, which then counts as newer too.
+            if before_the_baseline(id) {
                 filled_qty
             } else {
                 0

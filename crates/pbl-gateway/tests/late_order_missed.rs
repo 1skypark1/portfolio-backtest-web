@@ -128,3 +128,26 @@ async fn a_share_that_the_holdings_lack_is_reported_when_the_check_that_first_sa
 async fn a_share_that_the_holdings_lack_is_reported_when_the_gateway_was_off_for_the_first_fill() {
     the_missing_share_is_reported(Missed::GatewayOff).await;
 }
+
+/// The ledger has the order with one share when the gateway starts again during the wait, and then a second one fills. The broker's time
+/// is that of the second fill, so nothing says that the baseline had the first: the holdings get one share, and the other is reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_and_one_more_fill_do_not_make_the_missed_share_the_baselines() {
+    for side in SIDES {
+        let (h, late) = a_first_fill_that_the_ledger_does_not_know(side, Missed::GatewayOff).await;
+        assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+        assert_eq!(first_recorded_fill(&h, &late), Some(1), "{side}");
+        let h = h.restart();
+        let plans = h.count("PLAN_PROPOSED");
+        h.ctl.fill_order(&late, 2, "500.00"); // moves the holdings by the second share only
+        h.advance(10_000);
+        let r = h.check(CheckKind::Regular).await;
+        assert!(r.reconcile_deferred, "{side}: {r:?}");
+
+        h.advance(PAST_THE_GRACE);
+        let r = h.check(CheckKind::Regular).await;
+        assert_eq!(r.reconcile_ok, Some(false), "{side}: {r:?}");
+        assert!(position_unexplained(&h), "{side}");
+        assert_eq!(h.count("PLAN_PROPOSED"), plans, "{side}");
+    }
+}

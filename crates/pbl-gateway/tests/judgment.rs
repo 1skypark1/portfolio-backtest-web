@@ -1355,20 +1355,25 @@ fn r7_a_fill_that_comes_back_does_not_use_the_wait_from_before_it_was_taken_back
     assert_eq!(run.judge().reconcile_ok, Some(true));
 }
 
+/// After a restart the broker's time is that of the later fill. Nothing says any more that the baseline had the first 2, so all 5 must show.
 #[test]
-fn r5_a_restart_keeps_the_fill_the_ledger_recorded_of_a_late_order() {
-    let view = reconciled(&[("AAA", 5)], vec![]);
-    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
-    run.lists.orders = vec![late_order(2)];
-    let j = run.judge();
-    run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", 8)]);
-    run.late_orders.clear();
-    run.fill_waits.clear();
-    run.lists.orders = vec![late_order(5)];
-    let j = run.judge();
-    assert!(j.deferred, "the wait starts over");
-    run.next(j, "2000-01-03T15:04:00.000Z", &[("AAA", 8)]);
-    assert_eq!(run.judge().reconcile_ok, Some(true), "the 3 are explained");
+fn r5_a_restart_counts_a_late_order_that_filled_on_as_newer() {
+    for (held, explained) in [(8, false), (10, true)] {
+        let view = reconciled(&[("AAA", 5)], vec![]);
+        let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+        run.lists.orders = vec![late_order(2)];
+        run.late_order_filled_at(Some(IN_THE_BASELINE));
+        let j = run.judge();
+        run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", held)]);
+        run.late_orders.clear();
+        run.fill_waits.clear();
+        run.lists.orders = vec![late_order(5)];
+        run.late_order_filled_at(Some("2000-01-03T15:01:00.000Z"));
+        let j = run.judge();
+        assert_eq!(j.deferred, !explained, "{held}");
+        run.next(j, "2000-01-03T15:04:00.000Z", &[("AAA", held)]);
+        assert_eq!(run.judge().reconcile_ok, Some(explained), "{held}");
+    }
 }
 
 /// #123: a check sees the order unfilled, its events do not reach the ledger, and the gateway starts again. The share that the lists
