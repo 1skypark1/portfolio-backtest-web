@@ -10,7 +10,8 @@
   the port when the job is loaded, launchd cannot create the socket and the gateway does not come up: runbook section 7.
 
   Restart policy: KeepAlive/Crashed restarts the service after a crash-like signal. A start refusal exits with status 2
-  (misconfiguration, missing ledger, token lock held) and a plain `exit 0` is a clean stop; neither is restarted on its own.
+  (misconfiguration, missing ledger, token lock held) and a plain `exit 0` is a clean stop; launchd restarts neither on its own.
+  The keeper (ops/pbl-keeper.sh) does, at growing intervals, unless the service is disabled.
   Because the job has a socket, launchd starts it again when a connection arrives on the port while it is not running
   (on demand), no more often than ThrottleInterval (the floor between two starts).
 -->
