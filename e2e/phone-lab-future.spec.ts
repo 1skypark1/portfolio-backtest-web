@@ -821,11 +821,11 @@ type Mode = 'run' | 'hold' | 'fail'
  * Puts the two workers under the test's hand, before the page is opened: what is asked of the forecast or of the search of
  * the ages is answered, kept back until released, or fails as a worker that stopped does.
  */
-async function workers(page: Page): Promise<(change: { forecast?: Mode; search?: Mode }) => Promise<void>> {
-  await page.addInitScript(() => {
+async function workers(page: Page, start: { forecast?: Mode; search?: Mode } = {}): Promise<(change: { forecast?: Mode; search?: Mode }) => Promise<void>> {
+  await page.addInitScript((from) => {
     type Kind = 'forecast' | 'search'
     const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void
-    const modes: Record<Kind, string> = { forecast: 'run', search: 'run' }
+    const modes: Record<Kind, string> = { forecast: 'run', search: 'run', ...from }
     const held: { kind: Kind; worker: Worker; args: unknown[] }[] = []
     const send = (kind: Kind, worker: Worker, args: unknown[]) => {
       if (modes[kind] === 'hold') held.push({ kind, worker, args })
@@ -843,7 +843,7 @@ async function workers(page: Page): Promise<(change: { forecast?: Mode; search?:
       if (message.type !== 'forecast') return post.apply(this, args)
       send(message.options?.retirementSearch ? 'search' : 'forecast', this, args)
     } as typeof Worker.prototype.postMessage
-  })
+  }, start)
   return (change) => page.evaluate((next) => (window as unknown as { setWorkers(c: object): void }).setWorkers(next), change)
 }
 
@@ -885,10 +885,10 @@ for (const [name, plan, bar, mode, short, full] of ANSWERS) {
     test(`keeps the answer on one line and moves nothing when ${name}, at ${width} and text ${size}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await gateway(page, { ...plan, successThresholdPct: bar })
-      const set = await workers(page)
+      // Held before the page asks: a search posted ahead of the hold would answer by itself.
+      const set = await workers(page, { search: 'hold' })
       await page.goto('/#/forecast')
       await page.addStyleTag({ content: `html { font-size: ${size} }` })
-      await set({ search: 'hold' })
       await expect(success(page)).toContainText('%', { timeout: 30_000 })
       await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
       await expect(page.getByTestId('forecast-answer')).toContainText(`성공 확률 ${bar}% 기준`)
