@@ -12,3 +12,10 @@ test('the overlap helper fails on words that sit on each other and passes on wor
   await page.setContent(rows('left:0;top:40px'))
   expect(await overlapOffenders(page, '.prow')).toEqual([])
 })
+
+test('the overlap helper fails on a word that is cut and on one that leaves its row', async ({ page }) => {
+  await page.setContent(rows('left:0;top:40px;width:30px;overflow:hidden;white-space:nowrap'))
+  expect(await overlapOffenders(page, '.prow')).toContain('"12,345.67" is cut')
+  await page.setContent(rows('left:270px;top:40px;white-space:nowrap'))
+  expect(await overlapOffenders(page, '.prow')).toContain('"12,345.67" leaves its row')
+})

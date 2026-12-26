@@ -211,7 +211,7 @@ test('a file name in a check reason is never shown', async ({ page }) => {
   await expect(page.getByTestId('market')).not.toContainText('parquet')
 })
 
-test('a date of another year than the 기준일 is written with its year', async ({ page }) => {
+test('a date in the year of the 기준일 is written without its year', async ({ page }) => {
   const base = fifteenAssets().find((a) => a.id === 'SP500')!
   // The low is this March's, the high this June's: both in the year of the 기준일.
   const levels = base.dates.map((day) => (day === '2026-03-02' ? 50 : day === '2026-06-01' ? 900 : 100))
