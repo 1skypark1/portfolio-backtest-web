@@ -1,7 +1,7 @@
 // The phone's market screen (#160, #185): a period, short lists and a sheet per asset. A phone is an app container narrower than 768.
 // Synthetic market fixtures only.
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
@@ -340,6 +340,17 @@ function awkward(): object[] {
   ]
 }
 
+/** How many of the choices stand on each line, from the top. */
+const perLine = (choices: Locator): Promise<number[]> =>
+  choices.evaluateAll((els) => {
+    const lines = new Map<number, number>()
+    for (const el of els) {
+      const top = Math.round(el.getBoundingClientRect().top)
+      lines.set(top, (lines.get(top) ?? 0) + 1)
+    }
+    return [...lines].sort((a, b) => a[0] - b[0]).map(([, count]) => count)
+  })
+
 for (const width of [320, 390, 430]) {
   for (const size of ['100%', '200%']) {
     test(`at ${width} with ${size} text no word of a row or of the sheet sits on another or is cut`, async ({ page }) => {
@@ -350,16 +361,18 @@ for (const width of [320, 390, 430]) {
       await page.getByTestId('market-period-1Y').click()
       await expect(row(page, 'AAPL')).toContainText('거래일 지남')
       expect(await overlapOffenders(page, '[data-testid="market"] .prow')).toEqual([])
-      // One line per period: a choice never breaks, the row of them scrolls instead.
+      // A choice never breaks: the row of them takes two lines instead, three and three.
       const lines = await page.getByRole('radio').evaluateAll((els) => els.map((el) => {
         const range = document.createRange()
         range.selectNodeContents(el)
         return range.getClientRects().length
       }))
       expect(lines).toEqual([1, 1, 1, 1, 1, 1])
+      expect(await perLine(page.getByTestId('market').getByRole('radio'))).toEqual(size === '200%' ? [3, 3] : [6])
       expect(await overflowOffenders(page)).toEqual([])
       await rowButton(page, 'LONG').click()
       await expect(page.getByTestId('market-trend')).toBeVisible({ timeout: 20_000 })
+      expect(await perLine(page.getByTestId('phone-market-sheet').getByRole('radio'))).toEqual(size === '200%' ? [3, 2] : [5])
       // The whole sheet, head and all, in a window tall enough that none of it is scrolled away.
       await page.setViewportSize({ width, height: 3600 })
       expect(await overlapOffenders(page, '[data-testid="phone-market-sheet"] .settings__in')).toEqual([])

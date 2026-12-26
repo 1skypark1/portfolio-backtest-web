@@ -6,6 +6,7 @@
  *   .prow                     a row (60px), a hairline between rows; its right part is .prow__end
  *   .ppill + .ppill--up / --down / --flat      a change, on its own wash
  *   .pseg > button            one choice of several (aria-pressed or aria-checked marks it)
+ *   .pseg-fit > .pseg--wrap                   the same, three to a line where one cannot hold them
  *   .pbtn + --primary / --danger / --text      a button
  *   .pfield                   a filled box around an input or a select
  *   .pstate > .pstate__icon + .pstate__words   the card that says what there is to do; --good / --warn / --stop (StateHead.tsx)
@@ -46,6 +47,8 @@
 
   .psec h2 {
     margin: 0;
+    /* The note beside it gives way: the name is never broken inside a word. */
+    word-break: keep-all;
     font-size: var(--t-head);
     font-weight: 700;
     color: var(--ink);
@@ -324,6 +327,20 @@
     min-width: 44px;
     padding: 0 4px;
     white-space: nowrap;
+  }
+
+  /* Where six of them have no one line, three to a line: none is left alone on the second. In rem, so that the reader's
+     text size counts. */
+  .pseg-fit {
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  @container (max-width: 14rem) {
+    .pseg--wrap {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 }
 

@@ -313,10 +313,6 @@
     color: var(--status-warning);
   }
 
-  .phome__notice > .pstate {
-    flex: 1 1 0;
-  }
-
   /* The weights: one bar of every share, then a row for each symbol. */
   .phome__weights .pstack {
     margin: var(--pad) 0 6px;

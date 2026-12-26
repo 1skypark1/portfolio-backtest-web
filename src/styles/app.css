@@ -38,10 +38,11 @@ select {
   outline: none;
 }
 
-/* Not `bolder`, which is 900 inside a line that is already bold: the app has three weights. */
+/* Not `bolder`, which is 900 inside a line that is already bold: the app has three weights. The only rule that gives
+   the two elements a weight (src/phone/fontSizes.test.ts). */
 b,
 strong {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 code {

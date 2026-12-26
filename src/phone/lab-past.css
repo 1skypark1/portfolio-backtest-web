@@ -283,9 +283,22 @@
   display: none;
 }
 
-/* The figure and the chart keep their place under the head while the weights are open: every notice stands after them,
-   so that neither several at once nor one that arrives pushes the years under the panel. */
-.plab[data-editing="true"] .plab__scroll > :is(.plab__figure, .plab__mini, .plab__chartcard) {
+/* While the weights are open the figure keeps its place under the head, then what is said of it (the two figures and why
+   the result is dimmed, or why there is none), then the chart. Every notice stands after them, so that neither several at
+   once nor one that arrives pushes any of them under the panel. */
+.plab[data-editing="true"] .plab__scroll > .plab__figure {
+  order: -4;
+}
+
+.plab[data-editing="true"] .plab__scroll > .plab__about {
+  order: -3;
+}
+
+.plab[data-editing="true"] .plab__scroll > .plab__state {
+  order: -2;
+}
+
+.plab[data-editing="true"] .plab__scroll > .plab__chartcard {
   order: -1;
 }
 

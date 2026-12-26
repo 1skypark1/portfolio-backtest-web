@@ -1312,19 +1312,92 @@ test('keeps the chart and its years above the weights with both notices of the d
     .toBeLessThanOrEqual(0)
 })
 
-test('keeps the chart and its years above the weights with three notices at once, at 390', async ({ page }) => {
+/** Old data, newer data and a notice of what a shared link changed, all on the screen at once. */
+async function threeNotices(page: Page): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 })
   await recordCanvasText(page)
   await bothNotices(page)
   await page.evaluate((hash) => void (window.location.hash = hash), link((c) => void (c.settings = { ...c.settings, feeBps: 10 })))
-  await expect(page.getByTestId('notice').filter({ visible: true })).toBeVisible()
-  await expect(page.getByTestId('stale-data-warning')).toBeVisible()
-  await expect(page.getByTestId('new-data-notice')).toBeVisible()
+  for (const id of ['notice', 'stale-data-warning', 'new-data-notice']) await expect(page.getByTestId(id).filter({ visible: true })).toBeVisible()
+  await settled(page)
+}
+
+const name = (part: Locator): Promise<string> => part.evaluate((el) => el.getAttribute('data-testid') ?? el.className)
+
+/** What is said of the result stands above the weights, in this order from the top: the figure, then each of `said`, then
+ * the chart with its years. The notices start after the chart. */
+async function standsAboveWeights(page: Page, said: Locator[]): Promise<void> {
+  await expect.poll(async () => (await yearsUnder(page)).count).toBeGreaterThanOrEqual(2)
+  await expect
+    .poll(async () => {
+      const wrong: string[] = []
+      const panel = (await weights(page).boundingBox())!.y
+      let above = 0
+      for (const part of [page.getByTestId('phone-final'), ...said]) {
+        const box = (await part.boundingBox())!
+        if (box.y < above - 1) wrong.push(`${await name(part)} starts ${above - box.y}px before what is over it ends`)
+        above = box.y + box.height
+        if (above > panel + 1) wrong.push(`${await name(part)} reaches ${above - panel}px under the panel`)
+      }
+      const chart = (await page.locator('.plab__chartcard').boundingBox())!
+      if (chart.y < above - 1) wrong.push('the chart starts over what is said')
+      const years = (await yearsUnder(page)).over
+      if (years > 0) wrong.push(`the years reach ${years}px under the panel`)
+      for (const id of ['notice', 'stale-data-warning', 'new-data-notice']) {
+        const notice = (await page.getByTestId(id).filter({ visible: true }).boundingBox())!
+        if (notice.y < chart.y + chart.height - 1) wrong.push(`${id} stands before the chart`)
+      }
+      return wrong
+    })
+    .toEqual([])
+}
+
+test('keeps the figures and the chart above the weights with three notices at once, at 390', async ({ page }) => {
+  await threeNotices(page)
   await row(page, 'weights').click()
   await arrived(page)
-  await expect.poll(async () => (await yearsUnder(page)).count).toBeGreaterThanOrEqual(2)
-  await expect.poll(async () => (await yearsUnder(page)).over).toBeLessThanOrEqual(0)
-  await page.screenshot({ path: '.runtime/shots/after/three-notices.png' })
+  await standsAboveWeights(page, [page.getByTestId('phone-mini-stats')])
+  // A weight that no longer adds to 100: why the result is dimmed takes the place of the two figures.
+  await weights(page).getByTestId('weight-input').first().fill('40')
+  await standsAboveWeights(page, [page.getByTestId('phone-held')])
+})
+
+test('keeps why the engine failed above the weights with three notices at once, at 390', async ({ page }) => {
+  // The worker answers as it is until the page says to fail: the last result stays, with the error beside it.
+  await page.addInitScript(() => {
+    const Real = window.Worker
+    window.Worker = class extends Real {
+      postMessage(message: any, transfer?: any): void {
+        if ((window as any).failRuns && (message.type === 'run' || message.type === 'compare')) {
+          setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { type: 'error', id: message.id, message: '엔진이 이 조합을 계산하지 못했습니다.' } })), 0)
+          return
+        }
+        super.postMessage(message, transfer)
+      }
+    }
+  })
+  await threeNotices(page)
+  await row(page, 'weights').click()
+  await arrived(page)
+  await weights(page).getByTestId('weight-input').first().fill('40')
+  await page.evaluate(() => void ((window as any).failRuns = true))
+  await weights(page).getByTestId('fill-remainder').click()
+  const error = page.getByTestId('phone-lab-error')
+  await expect(error).toBeVisible()
+  await standsAboveWeights(page, [page.locator('.plab__about'), error])
+})
+
+test('keeps why there is no result above the weights, before the notices, at 390', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  // A shared configuration whose weights do not add to 100: nothing to show, and a notice of what it changed.
+  await open(page)
+  await page.evaluate((hash) => void (window.location.hash = hash), link((c) => void ((c.settings = { ...c.settings, feeBps: 10 }), (c.portfolios[0]!.assets[0]!.weight = 40))))
+  const none = page.getByTestId('phone-no-result')
+  await none.getByRole('button', { name: '비중 고치기' }).click()
+  await arrived(page)
+  const card = (await none.boundingBox())!
+  expect(card.y + card.height).toBeLessThanOrEqual((await weights(page).boundingBox())!.y)
+  expect((await page.getByTestId('notice').filter({ visible: true }).boundingBox())!.y).toBeGreaterThanOrEqual(card.y + card.height - 1)
 })
 
 /** How many years the chart wrote, and how far the lowest reaches under the panel's top. */

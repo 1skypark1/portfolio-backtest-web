@@ -124,7 +124,7 @@ function Lists({ file }: { file: MarketFile }) {
   )
 }
 
-/** A choice of one period: one stop for Tab, the arrow keys move the choice. Too wide for its line, it scrolls. */
+/** A choice of one period: one stop for Tab, the arrow keys move the choice. Too wide for its line, it takes two. */
 function Periods<P extends MarketPeriod | ChartPeriod>({ options, period, onPeriod, testId }: { options: readonly P[]; period: NoInfer<P>; onPeriod(period: NoInfer<P>): void; testId: string }) {
   const group = useRef<HTMLDivElement>(null)
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -136,12 +136,14 @@ function Periods<P extends MarketPeriod | ChartPeriod>({ options, period, onPeri
     group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus()
   }
   return (
-    <div ref={group} className="pseg pseg--wrap" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
-      {options.map((option) => (
-        <button key={option} type="button" role="radio" aria-checked={option === period} tabIndex={option === period ? 0 : -1} data-testid={`${testId}-${option}`} onClick={() => onPeriod(option)}>
-          {WORDS[option]}
-        </button>
-      ))}
+    <div className="pseg-fit">
+      <div ref={group} className="pseg pseg--wrap" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
+        {options.map((option) => (
+          <button key={option} type="button" role="radio" aria-checked={option === period} tabIndex={option === period ? 0 : -1} data-testid={`${testId}-${option}`} onClick={() => onPeriod(option)}>
+            {WORDS[option]}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

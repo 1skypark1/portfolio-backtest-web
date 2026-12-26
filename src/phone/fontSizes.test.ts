@@ -27,9 +27,15 @@ const sheets = files(/\.css$/)
 const scripts = files(/(?<!\.test)\.tsx?$/).filter((file) => !file.startsWith('test-support'))
 
 // And three weights (#198): in a stylesheet, in what a chart or a component writes, and no `bolder` of the browser's own
-// (styles/app.css gives `b` and `strong` their 700).
+// (styles/app.css gives `b` and `strong` their 600).
 const WEIGHTS = /^(400|600|700|normal|bold|inherit)$/
 const weightsIn = (css: string): string[] => [...css.matchAll(/(?<![-\w])font-weight\s*:\s*([^;}"'`]+)/g)].map((m) => m[1]!.trim())
+/** The weights given to `b` or `strong` as such, by no class or ancestor: the last of these in the cascade wins. */
+const boldRules = (): string[] => sheets.flatMap((file) =>
+  [...read(file).matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => selector!.split(',').some((part) => /^(b|strong)$/.test(part.trim())))
+    .flatMap(([, , body]) => weightsIn(body!).map((weight) => `${file}: ${weight}`)),
+)
 /** A weight written in the `font` shorthand. */
 const shorthandWeights = (css: string): string[] => [...css.matchAll(/(?<![-\w])font\s*:\s*([^;}]+)/g)].flatMap((m) => m[1]!.trim().split(/\s+/).filter((word) => /^([1-9]00|[1-9]\d0|bolder|lighter)$/.test(word)))
 const scriptWeights = (code: string): string[] => [
@@ -50,8 +56,9 @@ describe('the text weights of the app (#198)', () => {
     expect([...weightsIn('a { font-weight: 620 }'), ...shorthandWeights('a { font: 650 1rem sans-serif }'), ...scriptWeights("x = { fontWeight: 'bolder' }; y = <b style={{ fontWeight: 500 }} />")].filter((value) => !WEIGHTS.test(value))).toEqual(['620', '650', 'bolder', '500'])
   })
 
-  it('gives b and strong a weight of their own', () => {
-    expect(read('styles/app.css')).toMatch(/\bb,\s*strong\s*\{\s*font-weight:\s*700;/)
+  // One rule in every stylesheet, so that the weight it gives is the weight that wins whatever order they load in.
+  it('gives b and strong their weight in one place', () => {
+    expect(boldRules()).toEqual(['styles/app.css: 600'])
   })
 })
 

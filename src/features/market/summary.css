@@ -134,7 +134,7 @@
 .rk__date {
   color: var(--ink-3);
   font-size: var(--t-cap);
-  font-weight: 600;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -303,7 +303,7 @@
 .mkt__tbl-head small {
   color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 400;
 }
 
 /* The column of the period chosen in the summary is tinted, so the link from the chips to the table shows. */
