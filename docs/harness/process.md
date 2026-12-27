@@ -26,10 +26,10 @@
 실패한 시험을 수정할 때는 먼저 그 한 건으로 재현한다. 예를 들어 지킴이가 사라진 작업을 다시 올리는 경우는 아래처럼 확인한다.
 
 ```sh
-node --test --test-name-pattern='keeper: a job that is gone' ops/pbl-keeper.test.mjs
+node --test --test-reporter=tap --test-name-pattern='keeper: a job that is gone' ops/pbl-keeper.test.mjs
 ```
 
-- 출력에서 `ok 1 - keeper: a job that is gone`으로 시작하는 개별 시험을 확인한다. Node 22에서 이름이 하나도 맞지 않아도 파일 자체가 통과 1건으로 표시될 수 있다. 이름이 바뀌었으면 시험 파일에서 새 이름을 찾는다.
+- 출력에서 개별 시험 이름 `keeper: a job that is gone`이 포함된 줄이 `ok`인지 확인한다. Node 22에서 이름이 하나도 맞지 않아도 파일 자체가 통과 1건으로 표시될 수 있다. 필터는 정규식이므로 괄호 등은 이스케이프한다.
 - 시간 초과 원인을 살필 때는 처음 실패한 명령과 부하, 한 건으로 다시 본 결과를 구분해 남긴다. 한 건의 통과로 전체 실패를 해소했다고 판단하지 않는다. 병합과 릴리스 때는 기존 검사를 모두 그대로 돌린다.
 
 ## 구현 세션의 병합
