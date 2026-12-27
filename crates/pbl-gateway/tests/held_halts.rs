@@ -22,7 +22,7 @@ use pbl_gateway::run::{self, BrokerFactory, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
 use pbl_toss::{ClientCredentials, HostPolicy, Secret, SystemClock, TossClient};
-use pbl_toss_fake::{Fault, Scenario};
+use pbl_toss_fake::{Fault, QuoteTime, Scenario};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -148,6 +148,20 @@ async fn a_refused_plan_invariant_is_in_force_after_a_kill() {
     assert_eq!(left(&h.dir), [] as [&str; 0]);
     resume(&h, both).await;
     assert_eq!(h.restart().halt_codes(), []);
+}
+
+/// The way from the planner's error to the report, which the test above skips: holdings above the planner's limit of 1e9 USD.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planning_error_reaches_the_report_of_the_check() {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.ctl.set_quote("QQQ", "100.00", QuoteTime::Now);
+    h.ctl.set_holding("QQQ", 20_000_000, "100.00");
+    h.past_first_reconcile_grace();
+    let report = h.check(CheckKind::Regular).await;
+    assert_eq!(report.reconcile_ok, Some(true));
+    assert_eq!(report.codes, [Code::SnapshotInconsistent]);
+    assert_eq!(h.count("PLAN_PROPOSED"), 0);
 }
 
 /// The folder of a service without a broker.
