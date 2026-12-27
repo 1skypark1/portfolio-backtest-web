@@ -27,6 +27,7 @@ if [ -t 0 ]; then unset $(compgen -v PBL_UPGRADE_); fi
 LIB="${PBL_UPGRADE_LIB:-/usr/local/lib/pbl}" # test only
 TAILSCALE_APP="${PBL_UPGRADE_TAILSCALE_APP:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}" # test only
 CRONTAB="${PBL_UPGRADE_CRONTAB:-/etc/crontab}" # test only
+KEEPER_LOG="${PBL_UPGRADE_KEEPER_LOG:-/var/db/pbl-keeper/log}" # test only
 TRIES="${PBL_UPGRADE_TRIES:-30}"             # test only: seconds to wait for the service
 KEEPER_TRIES="${PBL_UPGRADE_KEEPER_TRIES:-130}" # test only: seconds for the keeper, which looks once a minute
 tag=""
@@ -44,6 +45,7 @@ service="$untouched"
 finished=0
 facts=""
 bound="" # why this script started the service itself
+refused="" # what the keeper wrote down when it could not start the service
 tested=""  # set when both test alerts were sent
 testing="" # set while the installation is over and only the test alerts are open
 tied="Dock에서 터미널을 종료하지 마세요(그러면 서비스도 꺼집니다)."
@@ -102,7 +104,7 @@ at_tag() {
   touch "$tmp/before"
   note installed "일부만 바뀌었을 수 있습니다"
   # A tag from before the keeper is installed by develop's script: its own follows links in the service user's home as
-  # root, and knows neither the keeper nor the keeper's plist.
+  # root, and does not know the keeper.
   if [ ! -e ops/pbl-keeper.sh ]; then installer=(bash "$tmp/install.sh" --source "$PWD"); fi
   if ! quiet "${installer[@]}" --service-user "$svc" --port "$port" --yes; then
     # Its first change is this binary.
@@ -138,6 +140,8 @@ finish() {
 서비스: $service"
   [ -z "$bound" ] || block="$block
 터미널에 묶였음: $bound. $tied"
+  [ -z "$refused" ] || block="$block
+지킴이 기록: $refused"
   [ -z "$facts" ] || block="$block
 $facts"
   if stuck; then
@@ -186,6 +190,14 @@ wait_until() { # wait_until SECONDS COMMAND...
     [ "$n" -gt 0 ] || return 1
     sleep 1
   done
+}
+# The last launchctl command that failed in the keeper's log since $1, and its exit code. Nothing else of the log is shown.
+# A keeper from before #200 does not write it.
+keeper_failure() {
+  local last
+  last="$(awk -v since="$1" '$1 >= since && $NF ~ /^code=[a-z0-9-]+$/ && $(NF - 1) ~ /^action=(bootstrap|bootout|kickstart)-failed$/ {
+    print substr($(NF - 1), 8), substr($NF, 6) }' "$KEEPER_LOG" 2>> "$log" | tail -n 1)"
+  if [ -n "$last" ]; then echo "launchctl ${last%%-failed *} 실패(코드 ${last##* })"; else echo "실패한 명령이 적혀 있지 않음"; fi
 }
 # 0 = registered with launchd, 113 = launchctl's "could not find service". Anything else says nothing about it.
 job() { quiet sudo launchctl print "gui/$uid/$LABEL"; }
@@ -254,7 +266,7 @@ test_alerts() {
 }
 
 main() {
-  local try_alerts="" untold="" here answer origin lines verdict was_down="" settings_checked=0 code verify_args=() alone="" off="멈춰 있습니다"
+  local try_alerts="" untold="" here answer origin lines verdict was_down="" settings_checked=0 code verify_args=() alone="" since off="멈춰 있습니다"
   exec 3>&1
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -343,12 +355,16 @@ main() {
   fi
   if [ -z "$alone" ]; then
     printf '      지킴이가 서비스를 켜기를 기다립니다(보통 1분 안, 길면 2분). 그동안 폰에서 앱을 열지 마세요.\n' >&3
+    since="$(date '+%Y-%m-%dT%H:%M:%S%z')" # as in the keeper's log
     if ! release_keeper; then
       alone="지킴이를 다시 켜지 못함"
     elif ! wait_until "$KEEPER_TRIES" job; then
       # Held again, so that only one of the two starts the service. It may have done so in this very moment.
       hold_keeper
-      job || alone="지킴이가 시간 안에 켜지 못함"
+      if ! job; then
+        alone="지킴이가 시간 안에 켜지 못함"
+        refused="$(keeper_failure "$since")"
+      fi
     fi
   fi
   if [ -n "$alone" ]; then

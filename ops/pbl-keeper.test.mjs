@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,31 +18,42 @@ const disabledList = (word) => `\n\tdisabled services = {\n\t\t"com.example.othe
 
 function fixture({ from = script } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pbl-keeper-'))
-  const [bin, etc, lib, state, stub] = ['bin', 'etc', 'usr/local/lib/pbl', 'var/db/pbl-keeper', 'stub'].map((d) => join(root, d))
-  for (const d of [bin, etc, lib, state, stub]) mkdirSync(d, { recursive: true })
+  const [bin, etc, state, stub, agents] = ['bin', 'etc', 'var/db/pbl-keeper', 'stub', 'home/Library/LaunchAgents'].map((d) => join(root, d))
+  for (const d of [bin, etc, state, stub, agents]) mkdirSync(d, { recursive: true })
+  const plist = join(agents, 'local.pbl.gateway.plist')
+  writeFileSync(plist, 'x')
   const put = (name, body) => { writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(join(bin, name), 0o755) }
   put('id', 'echo 502')
   // Who is at the screen: the file `console`, or the owner's account.
   put('stat', `cat '${stub}/console' 2>/dev/null || echo 501`)
   // print and print-disabled answer from files: NAME is the text and NAME.code the exit code. A start works when the
-  // file `starts` is there.
-  put('launchctl', `echo "$*" >> '${stub}/calls'
+  // file `starts` is there. Like the real one (#200) it refuses a file in /usr/local/lib/pbl with 5. What asuser runs is run,
+  // with that user's home, and says whose it is; only the alerts are not. A window stays open when the file `window` is there.
+  put('launchctl', `echo "$*\${AS:+ as $AS}" >> '${stub}/calls'
 [ ! -e '${stub}/slow' ] || sleep 0.5
 answer() { [ ! -e "${stub}/$1" ] || cat "${stub}/$1"; [ ! -e "${stub}/$1.code" ] || exit "$(cat "${stub}/$1.code")"; exit 0; }
 case "$1" in
-  asuser) echo "$*" >> '${stub}/alerts'
+  asuser)
+    case "$*" in *' /usr/bin/osascript '*|*' --notify '*) ;; *) export AS="$2" HOME='${root}/home'; shift 7; exec "$@" ;; esac
+    echo "$*" >> '${stub}/alerts'
+    case "$*" in *' /usr/bin/osascript '*) [ ! -e '${stub}/window' ] || { echo $$ >> '${stub}/windows'; exec sleep 60; } ;; esac
     [ ! -e '${stub}/during' ] || . '${stub}/during'
     [ ! -e '${stub}/alert-fails' ] || exit 2
     [ ! -e '${stub}/alert-hangs' ] || exec sleep 30 ;;
   print-disabled) case "$2" in gui/*) answer disabled ;; *) answer disabled-user ;; esac ;;
   print) answer job ;;
-  bootstrap|kickstart) [ ! -e '${stub}/refuses' ] || exit 5; [ ! -e '${stub}/refuses-once' ] || { rm '${stub}/refuses-once'; exit 5; }
+  bootstrap|kickstart|bootout)
+    case "$*" in *' ${root}/usr/local/lib/pbl/'*) exit 5 ;; esac
+    [ "$1" != bootout ] || exit "$(cat '${stub}/bootout.code' 2>/dev/null || echo 0)"
+    [ ! -e '${stub}/refuses' ] || exit 5; [ ! -e '${stub}/refuses-once' ] || { rm '${stub}/refuses-once'; exit 5; }
     [ -e '${stub}/starts' ] || exit 0; cp '${stub}/starts' '${stub}/job'; rm -f '${stub}/job.code' ;;
 esac`)
   // The service user's gateway in the process table: its pid in the file `process`, no such process without it.
   put('pgrep', `echo "$*" >> '${stub}/asked'
 [ ! -e '${stub}/process.code' ] || [ "$(cat '${stub}/process.code')" = 0 ] || exit "$(cat '${stub}/process.code')"
 cat '${stub}/process' 2>/dev/null`)
+  // Closes the windows that are open, and keeps what it was asked for.
+  put('pkill', `echo "$*" >> '${stub}/closed'\n[ ! -e '${stub}/windows' ] || { kill $(cat '${stub}/windows'); rm '${stub}/windows'; } 2>/dev/null`)
   // While the verb test-alerts waits, which it does by the second: cron, in the file \`cron\`.
   put('sleep', `[ "$1" != 1 ] || [ ! -e '${stub}/cron' ] || . '${stub}/cron'\nexec /bin/sleep "$@"`)
   if (process.platform !== 'darwin') put('lockf', `[ "$3" != 0 ] || exec flock -n "$4"\nexec flock -w "$3" "$4"`)
@@ -50,7 +61,7 @@ cat '${stub}/process' 2>/dev/null`)
   const set = (name, text, code = 0) => { writeFileSync(join(stub, name), text); writeFileSync(join(stub, `${name}.code`), String(code)) }
   const args = (now, verb) => [from, '--test-root', root, '--now', String(now), ...verb]
   const f = {
-    root, state, stub, script: from, crontab: join(etc, 'crontab'), set,
+    root, state, stub, plist, script: from, crontab: join(etc, 'crontab'), set, file,
     works: () => writeFileSync(join(stub, 'starts'), RUNNING),
     touch: (name) => writeFileSync(join(stub, name), ''),
     absent: () => set('job', 'Could not find service\n', 113),
@@ -69,7 +80,7 @@ cat '${stub}/process' 2>/dev/null`)
       return f.did()
     },
     did: () => file('calls').split('\n').filter((c) => /^(bootstrap|bootout|kickstart|enable|disable)/.test(c)),
-    alerts: () => file('alerts').split('\n').filter(Boolean),
+    alerts: () => file('alerts').replace(/\d+월 \d+일 \d\d:\d\d/g, 'TIME').split('\n').filter(Boolean),
     /** One run that cannot save the state: it does what it can and says so. */
     blind: (now) => {
       rmSync(join(stub, 'calls'), { force: true })
@@ -80,9 +91,10 @@ cat '${stub}/process' 2>/dev/null`)
       return [...f.did().map((c) => c.split(' ')[0]), ...f.alerts().slice(before)]
     },
     notes: () => f.log().map((l) => l.split(' action=')[1]).filter((a) => a.startsWith('notify-')),
+    failures: () => f.log().map((l) => l.split(' action=')[1]).filter((a) => a.includes(' code=')),
     log: () => (existsSync(join(state, 'log')) ? readFileSync(join(state, 'log'), 'utf8').trimEnd().split('\n') : []),
     known: () => Object.fromEntries(readFileSync(join(state, 'state'), 'utf8').trimEnd().split('\n').map((l) => l.split('='))),
-    bootstrap: `bootstrap gui/502 ${join(lib, 'local.pbl.gateway.plist')}`,
+    bootstrap: `bootstrap gui/502 ${plist} as 502`,
   }
   set('disabled', disabledList())
   set('disabled-user', disabledList())
@@ -96,7 +108,7 @@ test('keeper: shell syntax is valid and shellcheck is clean', () => {
   assert.equal(r.status, 0, r.stdout)
 })
 
-test('keeper: a job that is gone is loaded from the root-owned plist, once, and each change is one line', () => {
+test('keeper: a job that is gone is loaded once, by the service user from its own LaunchAgents, and each change is one line', () => {
   const f = fixture()
   assert.deepEqual(f.run(), [])
   assert.deepEqual(f.run(T0 + 60), [])
@@ -199,9 +211,72 @@ test('keeper: a fresh load that launchd refuses is tried again at once, and once
   f.run(T0 + 180)
   f.touch('refuses')
   assert.equal(f.run(T0 + 420).at(-1), f.bootstrap)
+  assert.deepEqual(f.failures(), ['bootstrap-failed code=5'], 'one line, not one for each try')
   f.absent()
   rmSync(join(f.stub, 'refuses'))
   assert.deepEqual(f.run(T0 + 480), [f.bootstrap], 'not eight minutes later')
+})
+
+test('keeper: a launchctl that refuses is in the log, with the command and its code, also when the state stays the same', () => {
+  const f = fixture()
+  f.absent()
+  f.touch('refuses')
+  minutes(f, 0, 3)
+  assert.deepEqual(f.log().map((l) => l.split(' ').slice(1).join(' ')), ['state=down exit=- action=bootstrap', ...Array(3).fill('state=down exit=- action=bootstrap-failed code=5')])
+  const g = broken()
+  g.touch('refuses')
+  g.run()
+  assert.deepEqual(g.failures(), ['kickstart-failed code=5'])
+  rmSync(join(g.stub, 'refuses'))
+  writeFileSync(join(g.stub, 'bootout.code'), '36')
+  g.run(T0 + 60)
+  assert.deepEqual(g.failures(), ['kickstart-failed code=5', 'bootout-failed code=36'])
+  // One that gives no answer is killed.
+  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
+  const short = join(dir, 'pbl-keeper.sh')
+  writeFileSync(short, readFileSync(script, 'utf8').replace(/^CALL_MAX=20 /m, 'CALL_MAX=2 '))
+  const h = fixture({ from: short })
+  h.absent()
+  writeFileSync(join(h.root, 'bin/launchctl'), readFileSync(join(h.root, 'bin/launchctl'), 'utf8').replace('case "$1" in\n', '[ "$1" != bootstrap ] || exec sleep 60\ncase "$1" in\n'))
+  h.run()
+  assert.deepEqual(h.failures(), ['bootstrap-failed code=no-answer'])
+  // Also behind a sudo, which hands on no signal from its own process group.
+  const k = fixture({ from: short })
+  k.absent()
+  writeFileSync(join(k.root, 'bin/launchctl'), readFileSync(join(k.root, 'bin/launchctl'), 'utf8').replace('case "$1" in\n', `if [ "$1" = asuser ]; then trap '' TERM; sleep 60 & echo $! > '${k.stub}/behind'; wait; exit; fi\ncase "$1" in\n`))
+  k.run()
+  assert.deepEqual(k.failures(), ['bootstrap-failed code=no-answer'])
+  assert.throws(() => process.kill(Number(k.file('behind')), 0), { code: 'ESRCH' })
+})
+
+test('keeper: a plist that is missing, a link or no plain file is not loaded, and the log says so', () => {
+  const cases = [
+    ['no-file', (f) => rmSync(f.plist)],
+    ['no-file', (f) => { rmSync(f.plist); mkdirSync(f.plist) }],
+    ['link', (f) => { renameSync(f.plist, `${f.plist}.real`); symlinkSync(`${f.plist}.real`, f.plist) }],
+    ['link', (f) => { rmSync(f.plist); symlinkSync('/nonexistent', f.plist) }],
+  ]
+  for (const [code, spoil] of cases) {
+    const f = fixture()
+    f.absent()
+    spoil(f)
+    assert.deepEqual(f.run(), [])
+    assert.deepEqual([f.known().state, f.failures()], ['down', [`bootstrap-failed code=${code}`]])
+    // A job that is still there is not unloaded for it: launchd would let go of the port, and nothing could load it again.
+    const g = broken()
+    spoil(g)
+    const did = [0, 1, 3, 7].flatMap((m) => g.run(T0 + m * 60))
+    assert.deepEqual(did, Array(4).fill(`kickstart ${JOB}`))
+    assert.deepEqual(g.failures(), Array(2).fill(`bootstrap-failed code=${code}`))
+  }
+})
+
+test('keeper: root itself names no file of the service user', () => {
+  const code = readFileSync(script, 'utf8').split('\n').filter((l) => !/^\s*#/.test(l))
+  const lines = code.filter((l) => /LaunchAgents|\$HOME/.test(l))
+  assert.equal(lines.length, 1, lines.join('\n'))
+  const at = code.indexOf(lines[0])
+  assert.match(code[at - 1], /^ {2}as_user "\$uid" \/bin\/sh -c '$/)
 })
 
 test('keeper: a run that is cut off in the middle of a start still counts it', () => {
@@ -383,9 +458,10 @@ test('keeper: only a normal user of this Mac, and root to run it', () => {
   if (process.getuid() !== 0) assert.match(spawnSync(script, ['hold'], { encoding: 'utf8' }).stderr, /run as root/)
 })
 
-const MAC = (text) => `asuser 501 /usr/bin/sudo -n -H -u #501 /usr/bin/osascript -e display notification "${text}" with title "Portfolio Backtest Lab"`
-const DOWN = MAC('서비스가 제대로 돌지 않습니다')
-const LOGIN = MAC('서비스가 꺼져 있습니다. 서비스 사용자로 로그인해 주세요')
+const MAC = (text, which = 'service') => `asuser 501 /usr/bin/sudo -n -H -u #501 /usr/bin/osascript -e -- pbl-keeper ${which} -e display alert "Portfolio Backtest Lab" message "${text}" buttons {"확인"} default button 1 giving up after 259200`
+const DOWN = MAC('TIME에 보니 서비스가 제대로 돌지 않았습니다. 그 뒤에 되살아났을 수 있습니다. 런북 7절 「서비스가 꺼졌을 때」에서 지금 상태를 확인해 주세요.')
+const LOGIN = MAC('TIME에 보니 서비스 사용자가 로그인되어 있지 않아 서비스가 꺼져 있었습니다. 아직 로그인하지 않았으면 로그인해 주세요.')
+const TEST = MAC('시험 알림입니다. 확인을 누르면 닫힙니다.', 'test')
 const phone = (f, kind) => `asuser 502 /usr/bin/sudo -n -H -u #502 ${join(f.root, 'usr/local/lib/pbl/pbl-gateway')} --notify ${kind}`
 const broken = () => { const f = fixture(); f.set('job', printed('not running', '\tlast exit code = 2')); return f }
 const minutes = (f, from, to, step = 1) => { for (let m = from; m <= to; m += step) f.run(T0 + m * 60) }
@@ -687,17 +763,71 @@ test('keeper: when the state cannot be saved, the service is started and told on
 test('keeper: an alert that hangs is given up, and the next one is still sent', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
   const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^NOTIFY_MAX=60 /m, 'NOTIFY_MAX=1 '))
+  writeFileSync(short, readFileSync(script, 'utf8').replace(/^NOTIFY_MAX=60 /m, 'NOTIFY_MAX=1 ').replace(/^WINDOW_WAIT=10 /m, 'WINDOW_WAIT=1 '))
   const f = fixture({ from: short })
   f.set('job', printed('not running', '\tlast exit code = 2'))
   minutes(f, 0, 3)
   f.touch('alert-hangs')
   f.run(T0 + 4 * 60)
   assert.equal(f.alerts().length, 2)
-  // No answer counts as a failure.
+  // No answer of the push counts as a failure. The Mac's window has no answer until somebody closes it.
   rmSync(join(f.stub, 'alert-hangs'))
   minutes(f, 5, 20)
-  assert.equal(f.alerts().length, 4)
+  assert.deepEqual(f.alerts().slice(2), [phone(f, 'service_down')])
+})
+
+test('keeper: a window nobody answers holds up nothing, and there is never more than one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
+  const short = join(dir, 'pbl-keeper.sh')
+  writeFileSync(short, readFileSync(script, 'utf8').replace(/^WINDOW_WAIT=10 /m, 'WINDOW_WAIT=1 '))
+  const f = fixture({ from: short })
+  const open = () => f.file('windows').split('\n').filter(Boolean).map(Number)
+  const lives = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const logout = () => { f.set('disabled', '', 112); f.set('disabled-user', disabledList()) }
+  f.set('job', printed('not running', '\tlast exit code = 2'))
+  f.touch('window')
+  try {
+    minutes(f, 0, 4)
+    const [first] = open()
+    assert.ok(lives(first))
+    assert.equal(f.run(T0 + 7 * 60).length, 2, 'the next runs start the service')
+    assert.equal(f.call(['hold'], T0 + 8 * 60).status, 0)
+    f.call(['release'], T0 + 9 * 60)
+    assert.deepEqual([open(), lives(first)], [[first], true], 'and leave the window alone')
+    // The next outage, and then another word in the same one.
+    minutes(f, 9, 13)
+    const [second, ...rest] = open()
+    assert.deepEqual([rest, lives(second), lives(first)], [[], true, false])
+    logout()
+    minutes(f, 14, 20)
+    const [third, ...more] = open()
+    assert.deepEqual([more, lives(third), lives(second)], [[], true, false])
+    assert.equal(f.alerts().at(-1), LOGIN)
+    // The stand-in closes whatever is open; the real one what these words match.
+    const shown = f.alerts().filter((a) => a.includes('osascript')).map((a) => a.replace(/^.*#501 /, ''))
+    for (const args of shown) assert.match(args, new RegExp(f.file('closed').split('\n')[0].replace(/^-f /, '')))
+    assert.doesNotMatch(TEST.replace(/^.*#501 /, ''), new RegExp(f.file('closed').split('\n')[0].replace(/^-f /, '')))
+    assert.deepEqual(f.notes().filter((n) => n.endsWith('-failed')), [], 'an open window is no failure')
+    // A test does not take the place of a real one.
+    writeFileSync(join(f.state, 'test-asked'), `${T0 + 21 * 60}\n`)
+    f.run(T0 + 21 * 60)
+    assert.deepEqual(f.file('closed').split('\n'), [...Array(3).fill('service'), 'test'].map((w) => `-f ^/usr/bin/osascript -e -- pbl-keeper ${w} `).concat(''))
+  } finally {
+    for (const pid of open()) if (lives(pid)) process.kill(pid)
+  }
+})
+
+test('keeper: the script for each window compiles', { skip: process.platform !== 'darwin' }, () => {
+  const f = broken()
+  minutes(f, 0, 4)
+  const asked = fixture()
+  asking(asked, T0)
+  const scripts = [...f.alerts(), ...asked.alerts()].filter((a) => a.includes('osascript')).map((a) => a.split(/ -e /).slice(1))
+  assert.equal(scripts.length, 2)
+  for (const lines of scripts) {
+    const r = spawnSync('osacompile', ['-o', join(f.root, 'x.scpt'), ...lines.flatMap((l) => ['-e', l])], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+  }
 })
 
 test('keeper: a run cut off during an alert does not send it again', () => {
@@ -741,7 +871,7 @@ test('keeper: test alerts go out once, from the run that cron starts, and count 
   f.run(T0 - 60)
   const before = f.known()
   assert.deepEqual(asking(f, T0, T0 + 60), [0, 'mac=sent phone=sent\n'])
-  assert.deepEqual(f.alerts(), [MAC('시험 알림입니다'), phone(f, 'service_back')])
+  assert.deepEqual(f.alerts(), [TEST, phone(f, 'service_back')])
   assert.deepEqual(f.known(), before)
   assert.deepEqual(f.log().slice(1).map((l) => l.split('action=')[1]), ['test-mac-sent', 'test-phone-sent'])
   assert.equal(existsSync(join(f.state, 'test-asked')), false)
@@ -749,7 +879,7 @@ test('keeper: test alerts go out once, from the run that cron starts, and count 
   const g = broken()
   minutes(g, -4, -1)
   asking(g, T0, T0 + 60)
-  assert.deepEqual(g.alerts(), [DOWN, phone(g, 'service_down'), MAC('시험 알림입니다'), phone(g, 'service_back')])
+  assert.deepEqual(g.alerts(), [DOWN, phone(g, 'service_down'), TEST, phone(g, 'service_back')])
 })
 
 test('keeper: a test alert that fails is said and not repeated; an old request and one without cron send nothing', () => {

@@ -9,7 +9,6 @@
 set -euo pipefail
 
 LIB="/usr/local/lib/pbl"
-LABEL="local.pbl.gateway"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 bin_dir="$REPO_DIR/target/release"
@@ -64,13 +63,13 @@ if [ -n "$keeper" ]; then
   owner=0
   if [ -n "$test_root" ]; then owner="$(id -u)"; fi
   crontab="$test_root/etc/crontab"
-  for path in "$lib/pbl-keeper.sh" "$lib/$LABEL.plist" "$crontab" "$test_root/var/db/pbl-keeper"; do
+  for path in "$lib/pbl-keeper.sh" "$crontab" "$test_root/var/db/pbl-keeper"; do
     [ -e "$path" ] || die "keeper: not installed (${path##*/} is missing)"
   done
   line='^\* \* \* \* \* root [^#]*/usr/local/lib/pbl/pbl-keeper\.sh run [a-z0-9_-]+ '
   [ "$(grep -cE "$line" "$crontab" 2>/dev/null)" = 1 ] || die "keeper: /etc/crontab does not show its one line"
   # The same list as in ops/canary.sh; a test compares them.
-  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway /usr/local/lib/pbl/local.pbl.gateway.plist \
+  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway \
     /private /private/etc /etc/crontab /private/var /private/var/db /var/db/pbl-keeper; do
     # In a test root only what is there; on the Mac the list is complete (the loop above and macOS itself).
     if [ -n "$test_root" ] && [ ! -e "$test_root$path" ]; then continue; fi
