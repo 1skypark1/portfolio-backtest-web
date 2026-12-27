@@ -1,6 +1,7 @@
 //! The target (T1) and the integer band decision (P4).
 
 use crate::canon::{self, CanonError, Hash};
+use crate::money::div_floor;
 use crate::snapshot::is_won_symbol;
 use serde::{Deserialize, Serialize};
 
@@ -220,6 +221,24 @@ impl Target {
             None => i128::from(x.weight_bp) * total - w > band * total,
         };
         above || below
+    }
+
+    /// P10 (f): does moving asset `a` from `before` to `after` push it out of its range? The same formula as
+    /// [`Target::breached_one`], except that the lower limit is an amount rounded down to µ, as the destinations are: a
+    /// sell that lands exactly on a destination equal to the lower limit stays in range. That allows less than 1 µ. The
+    /// upper limit needs no rounding, since a buy ends at or below its rounded-down destination or is judged exactly.
+    pub fn pushed_out(&self, a: usize, before: i128, after: i128, total: i128) -> bool {
+        if self.breached_one(a, before, total) || !self.breached_one(a, after, total) {
+            return false;
+        }
+        let Some(band_bp) = self.rule.band_bp() else {
+            return false;
+        };
+        let x = &self.assets[a];
+        let lower_bp = x
+            .lower_bp
+            .map_or_else(|| i128::from(x.weight_bp) - i128::from(band_bp), i128::from);
+        after != div_floor(lower_bp * total, 10_000)
     }
 }
 

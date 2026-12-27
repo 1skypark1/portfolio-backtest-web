@@ -489,7 +489,7 @@ fn add_remainder(
             if let Some((target, t0)) = guard {
                 // (f) compares the range before the plan (the holding as observed) with the range after it.
                 let next = c.value + (q + 1) * c.ref_price.micros();
-                if !target.breached_one(a, c.value, t0) && target.breached_one(a, next, t0) {
+                if target.pushed_out(a, c.value, next, t0) {
                     continue;
                 }
             }
@@ -1008,9 +1008,8 @@ pub fn all_violations(
         }
         // (f) applies only to rules that have a judgment formula (P10 note).
         if target.rule.band_bp().is_some() {
-            let was = target.breached_in(&before, ctx.t0);
-            let now = target.breached_in(&after, ctx.t0);
-            if was.iter().zip(&now).any(|(w, n)| !*w && *n) {
+            let out = |a| target.pushed_out(a, before[a], after[a], ctx.t0);
+            if (0..target.assets.len()).any(out) {
                 bad.push(Violation::F);
             }
         }

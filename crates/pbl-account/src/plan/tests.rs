@@ -833,6 +833,75 @@ fn clause_f_is_isolated() {
     assert!(check_invariants(&p, &snap, &calendar, &cfg, &ctx).is_ok());
 }
 
+/// 33.33 / 33.33 / 33.34, AAA at a price finer than a cent. T0 = 101 x 10.1856 + 800 + 800 + 427.24 = 3055.9856, so AAA's
+/// destination is 1018.56000048, rounded down to 1018.56: exactly 100 shares. The plan sells one share and lands on it.
+fn exact_landing(band_bp: u32) -> (Target, Snapshot) {
+    let t = target(
+        &[("AAA", 3333), ("BBB", 3333), ("CCC", 3334)],
+        Policy::Full,
+        band_bp,
+    );
+    let snap = snapshot(
+        &[
+            ("AAA", 101, "10.1856"),
+            ("BBB", 40, "20.00"),
+            ("CCC", 8, "100.00"),
+        ],
+        "427.24",
+    );
+    (t, snap)
+}
+
+fn exact_landing_legs() -> Vec<(String, Side, u64, String)> {
+    // Step 1: BBB floor(218.56 / 20.20) = 10, CCC floor(218.865599 / 101) = 2. Step 2: BBB is 18.56 short (> 10), one more.
+    vec![
+        s("BBB", Side::Buy, 11, "20.2"),
+        s("CCC", Side::Buy, 2, "101"),
+        s("AAA", Side::Sell, 1, "10.08"),
+    ]
+}
+
+#[test]
+fn a_sell_that_lands_on_a_lower_limit_equal_to_the_target_does_not_halt() {
+    let (mut t, snap) = exact_landing(500);
+    t.assets[0].lower_bp = Some(3333);
+    let ps = plans(run(&t, &snap, Reason::Band, None).expect("no PLAN_INVARIANT"));
+    assert_eq!(legs(&ps[0]), exact_landing_legs());
+}
+
+#[test]
+fn a_sell_that_lands_on_a_zero_band_below_the_target_does_not_halt() {
+    // Without a lower limit the range below is the band; a band of 0 puts it on the target too.
+    let (mut t, snap) = exact_landing(0);
+    t.assets[0].upper_bp = Some(5000);
+    let ps = plans(run(&t, &snap, Reason::Band, None).expect("no PLAN_INVARIANT"));
+    assert_eq!(legs(&ps[0]), exact_landing_legs());
+}
+
+#[test]
+fn clause_f_allows_only_the_rounding_of_the_lower_limit() {
+    for (band_bp, lower, upper) in [(500, Some(3333), None), (0, None, Some(5000))] {
+        let (mut t, snap) = exact_landing(band_bp);
+        t.assets[0].lower_bp = lower;
+        t.assets[0].upper_bp = upper;
+        let (base_target, base_snap) = exact_landing(500);
+        let mut p = plans(run(&base_target, &base_snap, Reason::Band, None).unwrap()).remove(0);
+        let after = 1_018_560_000;
+        let bad = |p: &Plan, t0: i128| {
+            all_violations(p, &snap, &t, &inv(t0, 427_240_000))
+                .unwrap()
+                .0
+        };
+        // The largest T0 whose limit still rounds down to AAA's value after the plan, and the next one: 1 micro below.
+        let next = div_ceil((after + 1) * 10_000, 3333);
+        assert_eq!(bad(&p, next - 1), vec![]);
+        assert_eq!(bad(&p, next), vec![Violation::F]);
+        // One more share sold leaves the range by far more than the rounding.
+        p.legs[2].qty = 2;
+        assert_eq!(bad(&p, 3_055_985_600), vec![Violation::F]);
+    }
+}
+
 #[test]
 fn partial_destination_check() {
     let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Partial, 500);
