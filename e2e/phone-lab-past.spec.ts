@@ -599,6 +599,8 @@ async function threePortfolios(page: Page, width: number, large: boolean): Promi
     await settled(page)
   }
   await row(page, 'picker').click()
+  // A mounted dialog can already contain all three rows before showModal starts its entrance animation.
+  await expect(sheet).toBeVisible()
   await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(3)
   await arrived(page)
   return sheet
