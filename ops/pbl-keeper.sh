@@ -12,10 +12,11 @@
 # hold, release and test-alerts are what ops/upgrade.sh of any later version calls on the installed keeper, so they keep
 # their meaning. A keeper that does not know a verb exits with 2.
 #
-# What it runs and reads is root's alone: this script, its copy of the plist and pbl-gateway beside it, and STATE. Anyone
-# may read these there:
-#   log          one line per change of state, new process, alert and failed alert: time, state, last exit code, what was
-#                done. No account data, path or setting.
+# What it runs and reads is root's alone: this script, pbl-gateway beside it, and STATE. The service's plist is not: it is
+# in the service user's LaunchAgents, so only that user's own process touches it (load_service).
+# Anyone may read these in STATE:
+#   log          one line per change of state, new process, launchctl command that failed (with its exit code), alert and
+#                failed alert: time, state, last exit code of the service, what was done. No account data, path or setting.
 #   state        the last look, as name=number lines, one state word and the exit code; written every run, so its time shows
 #                the keeper lives. since and exit are for the reader; no decision uses exit.
 #   hold         when the hold ends
@@ -27,16 +28,19 @@
 # understood). In the last three nothing is started or stopped. fails counts the starts of this outage and the crashes
 # after which launchd was faster than this script.
 #
-# Alerts (CONTRACT section 8.13), after the start, with fixed words only. NAME in told_NAME and again_NAME:
-#   mac    the service does not run properly, as a macOS notification for whoever is at the screen, and
+# Alerts (CONTRACT section 8.13), after the start, with fixed words and the time only. NAME in told_NAME and again_NAME:
+#   mac    the service does not run properly, as a window for whoever is at the screen, and
 #   phone  the same as a push, sent by "pbl-gateway --notify" as the service user. Both when failing, when it crashed again
 #          and fails is at FAILING, or when launchd's answer is unknown and there is no process, both for UNKNOWN_AFTER.
-#   login  a macOS notification after NOSESSION_AFTER without a login.
+#   login  a window after NOSESSION_AFTER without a login.
 #   back   a push, once the service has stayed up STEADY seconds after more than BACK_AFTER down.
 # Each goes out once in an outage. An outage lasts until STEADY seconds up, a deliberate stop or a hold; a start that dies
 # again belongs to it, and down_total adds up its times down. told_NAME is how often the alert was tried. It is saved before
 # the alert goes out, so a run that is cut off does not repeat it. A command that failed or gave no answer in NOTIFY_MAX
 # seconds sets again_NAME, the time of the next try; if only the answer was lost, the same alert arrives again.
+#
+# A window stays until somebody closes it or WINDOW_MAX is over, and nothing waits for that. A new one takes the place of the
+# one before. It may still be there when the service is back, so it says what was seen and when.
 #
 # When the state cannot be saved, see by_the_clock.
 #
@@ -59,10 +63,12 @@ FAILING=3         # starts without success before the state says failing
 NOSESSION_AFTER=180 # seconds without the service user's login before the alert
 UNKNOWN_AFTER=600 # seconds without an answer from launchd and without a process before the alert
 BACK_AFTER=1800   # seconds; a longer outage is told to the phone when the service is back
-NOTIFY_MAX=60     # seconds for one alert; the gateway gives up by itself before that
+NOTIFY_MAX=60     # seconds for one push; the gateway gives up by itself before that
+WINDOW_WAIT=10    # seconds in which a window that cannot be shown fails; after that it counts as shown
+WINDOW_MAX=259200 # seconds; three days, then a window that nobody closed goes away
 AGAIN_AFTER=(120 600 3600) # seconds from a failed alert to the next try; after the last one it is given up
 AGAIN_MAX=3600    # the longest of these
-TEST_WAIT=300     # seconds to wait for the test alerts: cron's next minute, and four alerts that hang
+TEST_WAIT=300     # seconds to wait for the test alerts: cron's next minute, and four alerts that take their longest
 CALL_MAX=20       # seconds for one launchctl call
 LOAD_MAX=10       # seconds to keep trying to load a job that was just unloaded; a whole run stays under hold's wait
 LOG_MAX=65536     # bytes; a longer log keeps its last LOG_KEEP lines
@@ -83,7 +89,6 @@ fi
 cd / || exit 1
 lib="$root$LIB"
 crontab="$root$CRONTAB"
-plist="$lib/$LABEL.plist"
 dir="$root$STATE"
 
 now() { if [ -n "$fixed_now" ]; then echo "$fixed_now"; else date +%s; fi; }
@@ -102,21 +107,34 @@ take_lock() {
   lockf -s -t "$1" 9 || return 1
 }
 
-# Runs a command for CALL_MAX seconds at most; one that hangs is killed and counts as "no answer" (124).
-bounded() {
-  local pid ticks=0
-  "$@" 9>&- &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ "$ticks" -ge $((CALL_MAX * 10)) ]; then
-      kill -9 "$pid" 2>/dev/null
-      wait "$pid" 2>/dev/null
-      return 124
-    fi
+# Whether child $1 ends within $2 seconds.
+ends_within() {
+  local ticks=0
+  while kill -0 "$1" 2>/dev/null; do
+    [ "$ticks" -lt $(($2 * 10)) ] || return 1
     sleep 0.1
     ticks=$((ticks + 1))
   done
+}
+# Runs a command for CALL_MAX seconds at most; one that hangs is killed and counts as "no answer" (124).
+bounded() {
+  local pid
+  "$@" 9>&- &
+  pid=$!
+  if ! ends_within "$pid" "$CALL_MAX"; then
+    # First the signal that sudo hands on to its command.
+    kill "$pid" 2>/dev/null
+    ends_within "$pid" 1 || kill -9 "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    return 124
+  fi
   wait "$pid"
+}
+# Runs $2... as the user with the number $1, inside that user's login session: root opens none of their files.
+as_user() {
+  local who="$1"
+  shift
+  bounded launchctl asuser "$who" /usr/bin/sudo -n -H -u "#$who" "$@" < /dev/null > /dev/null 2>&1
 }
 
 # ---- what launchd says ----------------------------------------------------
@@ -269,19 +287,55 @@ held() {
   return 1
 }
 
+# Loads the job from the file that launchd reads at login. The same words in a file of root's elsewhere are refused with 5
+# (#200). The file and its folder are the service user's, who could put a link there: so that user looks and loads, not root.
+# launchctl has no exit code as high as these two.
+load_service() {
+  # shellcheck disable=SC2016 # for the inner shell
+  as_user "$uid" /bin/sh -c '
+    plist="$HOME/Library/LaunchAgents/$1.plist"
+    [ ! -L "$plist" ] || exit 251
+    [ -f "$plist" ] || exit 250
+    exec launchctl bootstrap "$2" "$plist"' sh "$LABEL" "gui/$uid"
+}
+
+# Keeps for the log that launchctl command $1 failed with exit code $2, if it did.
+note_failure() {
+  local code="$2"
+  case "$code" in
+    0) return ;;
+    124) code=no-answer ;;
+    250) code=no-file ;;
+    251) code="link" ;;
+  esac
+  failures="$failures $1-failed:$code"
+}
+log_failures() {
+  local one
+  for one in $failures; do write_log "${one%:*} code=${one#*:}"; done
+}
+
 start_service() {
+  local code=0
+  failures=""
   if [ "$look" = absent ]; then
     action=bootstrap
-    bounded launchctl bootstrap "gui/$uid" "$plist"
+    load_service || code=$?
+    note_failure bootstrap "$code"
   elif [ $((fails % 2)) -eq 0 ]; then
     # Every second time. After its binary is replaced, a job that stays loaded may never spawn again
     # (OS_REASON_CODESIGNING), and a port that was taken when it was loaded stays missing. Loading it anew mends both.
     action=reload
-    bounded launchctl bootout "gui/$uid/$LABEL"
+    bounded launchctl bootout "gui/$uid/$LABEL" || code=$?
+    note_failure bootout "$code"
     # bootout may return before launchd is done, and a load before that fails.
     local deadline=$((SECONDS + LOAD_MAX))
-    until bounded launchctl bootstrap "gui/$uid" "$plist"; do
+    while :; do
+      code=0
+      load_service || code=$?
+      if [ "$code" -eq 0 ]; then break; fi
       if [ "$SECONDS" -ge "$deadline" ]; then
+        note_failure bootstrap "$code"
         # No job means that launchd does not hold the port either, so the next run tries once more. After that the
         # interval goes on as before.
         next=$((t + 60))
@@ -291,7 +345,8 @@ start_service() {
     done
   elif [ "$look" = idle ]; then
     action=kickstart
-    bounded launchctl kickstart "gui/$uid/$LABEL"
+    bounded launchctl kickstart "gui/$uid/$LABEL" || code=$?
+    note_failure kickstart "$code"
   fi
 } > /dev/null 2>&1
 
@@ -304,22 +359,28 @@ screen_user() {
   [ "$who" -ge 500 ] && echo "$who"
 }
 
-# These run as a normal user inside that user's login session: root opens none of their files.
-as_user() {
-  local who="$1" CALL_MAX=$NOTIFY_MAX
-  shift
-  bounded launchctl asuser "$who" /usr/bin/sudo -n -H -u "#$who" "$@" < /dev/null > /dev/null 2>&1
-}
+# Window $2 (mac, login or test) for the user $1 at the screen. Fails when it cannot be shown; does not wait for an answer.
 notify_mac() {
-  local text="서비스가 제대로 돌지 않습니다"
+  local what=service seen text pid
+  seen="$(date '+%-m월 %-d일 %H:%M')에 보니"
   case "$2" in
-    login) text="서비스가 꺼져 있습니다. 서비스 사용자로 로그인해 주세요" ;;
-    test) text="시험 알림입니다" ;;
+    mac) text="$seen 서비스가 제대로 돌지 않았습니다. 그 뒤에 되살아났을 수 있습니다. 런북 7절 「서비스가 꺼졌을 때」에서 지금 상태를 확인해 주세요." ;;
+    login) text="$seen 서비스 사용자가 로그인되어 있지 않아 서비스가 꺼져 있었습니다. 아직 로그인하지 않았으면 로그인해 주세요." ;;
+    test) what=test text="시험 알림입니다. 확인을 누르면 닫힙니다." ;;
   esac
-  as_user "$1" /usr/bin/osascript -e "display notification \"$text\" with title \"Portfolio Backtest Lab\""
+  # The first line of its script, a comment, tells it from every other process. A test does not close a real one.
+  bounded pkill -f "^/usr/bin/osascript -e -- pbl-keeper $what " > /dev/null 2>&1
+  # Not through bounded, which would end it. It has none of this script's files open, the lock least of all.
+  launchctl asuser "$1" /usr/bin/sudo -n -H -u "#$1" /usr/bin/osascript -e "-- pbl-keeper $what" \
+    -e "display alert \"Portfolio Backtest Lab\" message \"$text\" buttons {\"확인\"} default button 1 giving up after $WINDOW_MAX" < /dev/null > /dev/null 2>&1 9>&- &
+  pid=$!
+  if ends_within "$pid" "$WINDOW_WAIT"; then wait "$pid"; fi
 }
 # An older binary refuses the argument and does nothing.
-notify_phone() { as_user "$uid" "$lib/pbl-gateway" --notify "$1"; }
+notify_phone() {
+  local CALL_MAX=$NOTIFY_MAX
+  as_user "$uid" "$lib/pbl-gateway" --notify "$1"
+}
 
 # Whether alert $1 may go out: it has not in this outage, or it failed and the time for the next try has come. The slack
 # and the limit are those of next.
@@ -388,13 +449,14 @@ by_the_clock() {
     unknown-gone) mac=mac phone=service_down ;;
     no-session) mac=login ;;
   esac
+  if [ -n "$failures" ]; then state=down; log_failures 2>/dev/null; fi
   exec 9>&-
   if [ -n "$mac" ] && screen="$(screen_user)"; then notify_mac "$screen" "$mac"; fi
   if [ -n "$phone" ]; then notify_phone "$phone"; fi
 }
 
 # What is in state, and what a look finds out. Not local to run, since most functions above read or set them.
-state="" exit_code="-" look="" uid="" t=0 action=none try=0
+state="" exit_code="-" look="" uid="" t=0 action=none failures="" try=0
 since=0 pid=0 up_since=0 down_since=0 fails=0 next=0 down_total=0
 told_mac=0 told_login=0 told_phone=0 told_back=0 again_mac=0 again_login=0 again_phone=0 again_back=0
 
@@ -497,6 +559,7 @@ run() {
   elif [ "$state" = up ] && [ "$before_pid" != "$pid" ]; then
     write_log new-process # launchd or the owner restarted it between two looks
   fi
+  log_failures
   if [ -n "$mac" ]; then write_log "notify-$mac"; fi
   if [ -n "$phone" ]; then write_log "notify-$kind"; fi
   # Not saved means not remembered: better no alert than one every minute.

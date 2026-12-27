@@ -230,7 +230,7 @@ if [ ! -e "$keeper" ]; then
 else
   bad=0
   # The same list as in ops/verify-install.sh; a test compares them.
-  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway /usr/local/lib/pbl/local.pbl.gateway.plist \
+  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway \
     /private /private/etc /etc/crontab /private/var /private/var/db /var/db/pbl-keeper; do
     if [ -n "$top" ] && [ ! -e "$top$path" ]; then continue; fi
     if [ -z "$(find "$top$path" -maxdepth 0 ! -type l -user "$owner" ! -perm -020 ! -perm -002 2>/dev/null)" ]; then

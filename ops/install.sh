@@ -173,7 +173,7 @@ This will, for service user '$svc_user':
   4. create the storage folder (0700)    -> $store
   5. install the LaunchAgent plist       -> $plist
      (launchd holds 127.0.0.1:$port for the gateway; settings.json "bind" must be "127.0.0.1:$port")
-  6. install the keeper                  -> $lib/pbl-keeper.sh, with its own copy of the plist beside it
+  6. install the keeper                  -> $lib/pbl-keeper.sh
      and one line in /etc/crontab: every minute, as root, it starts the service if it is not running
      (every other line in /etc/crontab stays; it leaves a service alone that "launchctl disable" stopped)
 
@@ -231,13 +231,12 @@ if grep -q '__[A-Z]*__' "$rendered"; then die "unfilled placeholder in the rende
 # shellcheck disable=SC2016 # for the inner shell
 as_svc /bin/sh -c 'rm -f "$1.new" && cat > "$1.new" && chmod 0644 "$1.new" && mv -f "$1.new" "$1"' sh "$plist" < "$rendered"
 
-# The keeper loads the service from a copy that only root can change; launchd loads the one above at login.
-# Both are replaced in one step: a run may be reading them. The line in the crontab comes last, when everything is there.
-run install -m 0644 "$rendered" "$lib/$LABEL.plist.new"
+# Replaced in one step: a run may be reading it. The line in the crontab comes last, when everything is there.
 run install -m 0755 "$SCRIPT_DIR/pbl-keeper.sh" "$lib/pbl-keeper.sh.new"
-if [ -z "$test_root" ]; then sudo chown root:wheel "$lib/$LABEL.plist.new" "$lib/pbl-keeper.sh.new"; fi
-run mv -f "$lib/$LABEL.plist.new" "$lib/$LABEL.plist"
+if [ -z "$test_root" ]; then sudo chown root:wheel "$lib/pbl-keeper.sh.new"; fi
 run mv -f "$lib/pbl-keeper.sh.new" "$lib/pbl-keeper.sh"
+# The keeper of m6-install-12 loaded the service from a copy here, which launchd refuses (#200). Nothing reads it now.
+run rm -f "$lib/$LABEL.plist"
 if [ -n "$test_root" ]; then mkdir -p "$test_root/etc"; fi
 keeper install "$svc_user"
 

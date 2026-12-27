@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 살아나지 못하면 Mac과 폰에 알리고, 30분 넘게 꺼졌다가 살아나면 폰에 알린다(#180, #195, CONTRACT §8.13 N7). 알림이 실제로 도착하는지는 보지 못했다(cron에서 서비스 사용자의 Keychain 읽기, `osascript` 알림 표시). 다음 설치는 [`ops/upgrade.sh <태그> --test-alerts`](m6/runbook.md#6-1-업그레이드)로 하고, 결과 블록의 「시험 알림」 줄과 Mac·폰의 화면을 본다.
+**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켜며(#179), 살아나지 못하면 Mac과 폰에 알린다(#180, #195, CONTRACT §8.13 N7). `m6-install-12`로 설치했지만 그 지킴이는 실제 Mac에서 서비스를 켜지 못했고(launchd가 plist 사본을 거절), 업그레이드가 터미널에서 대신 켰다. 서비스가 터미널에 묶여 있을 수 있으니 **다음 설치까지 Dock에서 터미널을 종료하지 않는다.** 고친 것(#200)은 `develop`에 있고 다음 릴리스에 들어간다: 서비스 사용자의 `LaunchAgents`에 있는 plist로 올리고, 실패한 명령과 코드를 기록과 업그레이드 결과에 적고, Mac 알림은 닫을 때까지 남는 창이다. 실제 cron에서는 보지 못했다. 다음 설치는 [`ops/upgrade.sh <태그> --test-alerts`](m6/runbook.md#6-1-업그레이드)로 하고, 결과 블록에 "터미널에 묶였음"이 없는지, 시험 창이 Mac에 남아 있는지, 폰에 알림이 왔는지 본다.
 
 **앱 화면 새 체계([명세 #176](https://github.com/1skypark1/portfolio-backtest-web/issues/176), [방향](design/phone.md)):** 티켓이 모두 `develop`에 있다: 틀과 그래프(#182, #183), 홈(#184), 시장(#185), 백테스트(#186), 전망(#187), 내 메뉴와 기록(#188), 768 이상(#189), 명세 전체 검토의 수정(#197, #198), 전부터 있던 결함(#168, #169, #170, #191). 폰은 홈, 시장, 백테스트, 전망의 네 탭이고 모든 탭에 내 메뉴가 있다. 아직 설치하지 않았다. 다음 릴리스([#174](https://github.com/1skypark1/portfolio-backtest-web/issues/174))에 들어간다. 설치 뒤 실제 iPhone에서 볼 것: 상단·하단 안전 영역, 홈 화면 앱, 알림을 눌러 여는 동작, VoiceOver. 실제 iPad·Mac Safari와 실제 계좌로도 보지 못했다. 명세를 닫는 것은 소유자의 결정이다.
 

@@ -245,19 +245,22 @@ test('install: --yes installs, is idempotent, and leaves the storage folder 0700
   assert.equal(readFileSync(plist, 'utf8'), text)
 })
 
-test('install: the keeper gets its script, its own plist and one crontab line, and other lines stay', () => {
+test('install: the keeper gets its script and one crontab line, other lines stay, and the plist copy of m6-install-12 goes', () => {
   const f = fixture()
   const others = '# mine\n5 0 * * * root /usr/bin/true\n'
   mkdirSync(join(f.target, 'etc'), { recursive: true })
   writeFileSync(join(f.target, 'etc/crontab'), others)
   const lib = join(f.target, 'usr/local/lib/pbl')
+  const copy = join(lib, 'local.pbl.gateway.plist')
+  mkdirSync(lib, { recursive: true })
+  writeFileSync(copy, 'x')
   for (let i = 0; i < 2; i++) {
     const r = sh(install, [...f.args, '--yes'])
     assert.equal(r.status, 0, r.stderr)
     assert.equal(readFileSync(join(f.target, 'etc/crontab'), 'utf8'), others + keeperLine)
     assert.equal(readFileSync(join(lib, 'pbl-keeper.sh'), 'utf8'), readFileSync(join(opsDir, 'pbl-keeper.sh'), 'utf8'))
     assert.equal(statSync(join(lib, 'pbl-keeper.sh')).mode & 0o777, 0o755)
-    assert.equal(readFileSync(join(lib, 'local.pbl.gateway.plist'), 'utf8'), readFileSync(join(f.target, 'home/pblsvc/Library/LaunchAgents/local.pbl.gateway.plist'), 'utf8'))
+    assert.equal(existsSync(copy), false)
     assert.equal(existsSync(join(f.target, 'var/db/pbl-keeper/hold')), false)
     assert.deepEqual(readdirSync(lib).filter((n) => n.endsWith('.new')), [])
   }
@@ -299,7 +302,7 @@ test('install: --source installs another checkout, with the keeper that is besid
   assert.equal(r.status, 0, r.stderr)
   const lib = join(old.target, 'usr/local/lib/pbl')
   assert.equal(readFileSync(join(lib, 'settings.example.json'), 'utf8'), '{"old":true}\n')
-  for (const p of [lib, join(old.target, 'home/pblsvc/Library/LaunchAgents')]) assert.match(readFileSync(join(p, 'local.pbl.gateway.plist'), 'utf8'), /^<!-- old --><string>.*\/usr\/local\/lib\/pbl</)
+  assert.match(readFileSync(join(old.target, 'home/pblsvc/Library/LaunchAgents/local.pbl.gateway.plist'), 'utf8'), /^<!-- old --><string>.*\/usr\/local\/lib\/pbl</)
   assert.equal(readFileSync(join(lib, 'pbl-keeper.sh'), 'utf8'), readFileSync(join(opsDir, 'pbl-keeper.sh'), 'utf8'))
   assert.equal(readFileSync(join(old.target, 'etc/crontab'), 'utf8'), keeperLine)
 })
@@ -581,7 +584,7 @@ test('canary: API without a session passes only on 401; 200 and 500 fail; 403 is
 test('canary and verify-install check the owner of the same paths, with everything the keeper runs', () => {
   const lists = [canary, verifyInstall].map((script) => readFileSync(script, 'utf8').match(/for path in (\/usr [^;]*);/)[1].split(/[\s\\]+/))
   assert.deepEqual(lists[0], lists[1])
-  for (const path of ['/usr/local/lib/pbl/pbl-keeper.sh', '/usr/local/lib/pbl/pbl-gateway', '/usr/local/lib/pbl/local.pbl.gateway.plist', '/etc/crontab', '/var/db/pbl-keeper']) assert.ok(lists[0].includes(path), path)
+  for (const path of ['/usr/local/lib/pbl/pbl-keeper.sh', '/usr/local/lib/pbl/pbl-gateway', '/etc/crontab', '/var/db/pbl-keeper']) assert.ok(lists[0].includes(path), path)
 })
 
 test('canary: a keeper that others can change, or that does not run, fails', async () => {
@@ -594,7 +597,7 @@ test('canary: a keeper that others can change, or that does not run, fails', asy
   assert.match(idle.out, /^FAIL {2}the keeper has not looked/m)
   writeFileSync(join(f.target, 'var/db/pbl-keeper/state'), 'state=up\n')
   assert.match((await runCanary(args, env)).out, /^PASS {2}the keeper has looked/m)
-  chmodSync(join(f.target, 'usr/local/lib/pbl/local.pbl.gateway.plist'), 0o666)
+  chmodSync(join(f.target, 'usr/local/lib/pbl/pbl-gateway'), 0o777)
   const open = await runCanary(args, env)
   assert.equal(open.code, 1)
   assert.match(open.out, /^FAIL {2}1 of the keeper's files/m)

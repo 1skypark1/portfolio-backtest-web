@@ -41,7 +41,7 @@ function fixture({ keeper = true, oldTag = false } = {}) {
     put(join(lib, 'pbl-keeper.sh'), `#!/bin/bash\necho "keeper $*" >> '${state}/calls'
 case "$1" in
   hold) [ ! -e '${state}/keeper-late' ] || ! grep -q 'keeper release' '${state}/calls' || touch '${state}/loaded'; [ ! -e '${state}/hold-fails' ] ;;
-  release) [ -e '${state}/keeper-dead' ] || [ -e '${state}/keeper-late' ] || [ -e '${state}/disabled' ] || [ -e '${state}/start-fails' ] || touch '${state}/loaded' ;;
+  release) [ ! -e '${state}/keeper-writes' ] || while read -r line; do echo "$(date '+%Y-%m-%dT%H:%M:%S%z') $line"; done < '${state}/keeper-writes' >> '${state}/keeper-log'; [ -e '${state}/keeper-dead' ] || [ -e '${state}/keeper-late' ] || [ -e '${state}/disabled' ] || [ -e '${state}/start-fails' ] || touch '${state}/loaded' ;;
   test-alerts) [ ! -e '${state}/test-slow' ] || { touch '${state}/testing'; sleep 2; }; cat '${state}/test-told' 2>/dev/null; exit "$(cat '${state}/test-code' 2>/dev/null || echo 0)" ;;
 esac\n`)
     writeFileSync(join(state, 'crontab'), '* * * * * root /usr/local/lib/pbl/pbl-keeper.sh run pblsvc\n')
@@ -50,7 +50,9 @@ esac\n`)
   print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113; printf 'x = {\\n\\tstate = running\\n\\tpid = 5\\n}\\n' ;;
   print-disabled) printf 'disabled services = {\\n\\t"local.pbl.gateway" => %s\\n}\\n' "$([ -e '${state}/disabled' ] && echo disabled || echo enabled)" ;;
   bootout) rm '${state}/loaded'; [ ! -e '${state}/bootout-slow' ] || sleep 1; if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi ;;
-  bootstrap) [ ! -e '${state}/bootstrap-slow' ] || { touch '${state}/loaded' '${state}/bootstrapped'; sleep 1; }; [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
+  asuser) case "$*" in *' /usr/bin/osascript '*|*' --notify '*) ;; *) shift 7; HOME='${state}/mac/home' exec "$@" ;; esac ;;
+  bootstrap) case "$*" in */usr/local/lib/pbl/*) exit 5 ;; esac
+    [ ! -e '${state}/bootstrap-slow' ] || { touch '${state}/loaded' '${state}/bootstrapped'; sleep 1; }; [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
 esac`)
   stub('id', 'echo 502')
   stub('plutil', `cat '${state}/port' 2>/dev/null || echo 8787`)
@@ -84,7 +86,7 @@ esac`)
     set: (name, text = '') => writeFileSync(join(state, name), text),
     drop: (name) => spawnSync('rm', [join(state, name)]),
     run: (args = ['rel-1'], input = 'yes\n', started = () => {}) => new Promise((done) => {
-      const child = spawn('/bin/bash', ['ops/upgrade.sh', ...args], { cwd: root, detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PBL_UPGRADE_LIB: lib, PBL_UPGRADE_TRIES: '2', PBL_UPGRADE_KEEPER_TRIES: '2', PBL_UPGRADE_CRONTAB: join(state, 'crontab'), PBL_UPGRADE_TAILSCALE_APP: join(bin, 'none') } })
+      const child = spawn('/bin/bash', ['ops/upgrade.sh', ...args], { cwd: root, detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PBL_UPGRADE_LIB: lib, PBL_UPGRADE_TRIES: '2', PBL_UPGRADE_KEEPER_TRIES: '2', PBL_UPGRADE_CRONTAB: join(state, 'crontab'), PBL_UPGRADE_KEEPER_LOG: join(state, 'keeper-log'), PBL_UPGRADE_TAILSCALE_APP: join(bin, 'none') } })
       let [stdout, stderr] = ['', '']
       child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d })
       child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d })
@@ -163,6 +165,37 @@ test('upgrade: a service the keeper does not start is started here, and the bloc
   assert.doesNotMatch(late.calls(), /launchctl bootstrap/)
 })
 
+test('upgrade: what the keeper could not do is in the block, with the command and its code', async () => {
+  const LINES = 'state=down exit=- action=bootstrap\nstate=down exit=- action=bootstrap-failed code=5\nstate=failing exit=2 action=notify-mac-failed\n'
+  const cases = [
+    [LINES, '', 'launchctl bootstrap 실패(코드 5)'],
+    ['state=down exit=- action=bootstrap-failed code=no-file\n', '', 'launchctl bootstrap 실패(코드 no-file)'],
+    // The keeper of m6-install-12 writes no failure, and an old one says nothing about now.
+    ['state=down exit=- action=bootstrap\n', '2000-01-01T00:00:00+0900 state=down exit=- action=kickstart-failed code=7\n', '실패한 명령이 적혀 있지 않음'],
+    ['', '', '실패한 명령이 적혀 있지 않음'],
+    // Only what has the expected shape gets out.
+    ['state=down exit=- action=bootstrap-failed code=/Users/x\nstate=down exit=- action=other-failed code=5\n', '', '실패한 명령이 적혀 있지 않음'],
+  ]
+  await Promise.all(cases.map(async ([writes, before, line]) => {
+    const f = fixture()
+    f.set('keeper-dead')
+    if (writes) f.set('keeper-writes', writes)
+    if (before) f.set('keeper-log', before)
+    const r = await f.run()
+    assert.equal(r.status, 3, r.stdout)
+    assert.match(ended(f, r, '⚠️'), /터미널에 묶였음/)
+    assert.ok(f.read('clipboard').split('\n').includes(`지킴이 기록: ${line}`), f.read('clipboard'))
+  }))
+  // Also when starting it here fails too, and not when the keeper did its work.
+  const f = fixture()
+  f.set('start-fails')
+  f.set('keeper-writes', LINES)
+  assert.match(ended(f, await f.run(), '❌'), /^지킴이 기록: launchctl bootstrap 실패\(코드 5\)$/m)
+  const good = fixture()
+  good.set('keeper-writes', LINES)
+  assert.doesNotMatch(ended(good, await good.run(), '✅'), /지킴이 기록/)
+})
+
 test('upgrade: a tag from before the keeper is installed with the script of develop', async () => {
   const f = fixture({ oldTag: true })
   const r = await f.run()
@@ -215,7 +248,9 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
   for (const [dies, arrives] of [[false, false], [true, false], [false, true]]) {
     const f = fixture()
     const top = join(f.state, 'mac')
-    for (const d of ['bin', 'usr/local/lib/pbl', 'var/db/pbl-keeper']) mkdirSync(join(top, d), { recursive: true })
+    for (const d of ['bin', 'usr/local/lib/pbl', 'var/db/pbl-keeper', 'home/Library/LaunchAgents']) mkdirSync(join(top, d), { recursive: true })
+    writeFileSync(join(top, 'home/Library/LaunchAgents/local.pbl.gateway.plist'), '')
+    f.put(join(top, 'bin/pkill'), '#!/bin/sh\nexit 1\n')
     for (const name of ['launchctl', 'id']) copyFileSync(join(f.bin, name), join(top, 'bin', name))
     f.put(join(top, 'bin/stat'), '#!/bin/sh\necho 501\n')
     if (process.platform !== 'darwin') f.put(join(top, 'bin/lockf'), '#!/bin/sh\nexec flock -w "$3" "$4"\n')
@@ -236,7 +271,7 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
     const block = ended(f, r, '✅')
     assert.doesNotMatch(block, /터미널에 묶/)
     assert.match(block, /^시험 알림: Mac 보냄 · 폰 보냄$/m)
-    const alerts = f.calls().split('\n').filter((c) => c.startsWith('launchctl asuser'))
+    const alerts = f.calls().split('\n').filter((c) => /^launchctl asuser .*(osascript|--notify)/.test(c))
     assert.deepEqual(alerts.map((c) => c.split(' ')[2]), ['501', '502'], 'one each, and none about the service')
     // Whatever the timing was: the keeper is held when the service is stopped.
     if (!dies) assert.equal(f.calls().split('launchctl bootout')[0].match(/^keeper (hold|release)$/gm)?.at(-1), 'keeper hold')
@@ -348,7 +383,7 @@ test('upgrade: a failure names its step and what state it left', async () => {
     ['logged-out', /pblsvc 가 로그인되어 있지 않습니다\n[^]*멈춘 단계: 4\/6[^]*서비스: 멈춰 있습니다/],
     ['no-serve', /멈춘 단계: 5\/6 확인\n설치된 앱: rel-1\n서비스: 새 버전으로 실행 중/],
     ['install-fails', /멈춘 단계: 3\/6 설치\n설치된 앱: 일부만[^\n]*\n서비스: 건드리지 않았습니다/],
-    ['start-fails', /멈춘 단계: 4\/6 서비스 재시작\n설치된 앱: rel-1\n서비스: 멈춰 있습니다\(직접 켜는 것도 실패함\)\n시각/],
+    ['start-fails', /멈춘 단계: 4\/6 서비스 재시작\n설치된 앱: rel-1\n서비스: 멈춰 있습니다\(직접 켜는 것도 실패함\)\n지킴이 기록: [^\n]*\n시각/],
     ['verify-fails', /멈춘 단계: 5\/6 확인\n설치된 앱: rel-1\n서비스: 새 버전으로 실행 중[^]*FAIL {2}service response/],
   ]
   await Promise.all(cases.map(async ([flag, block]) => {
