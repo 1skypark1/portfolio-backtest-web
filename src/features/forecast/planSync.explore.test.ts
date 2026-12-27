@@ -18,7 +18,10 @@ import { noteText, saveStatus } from './saveText'
 const MONTH = '2026-12'
 /** 0 is the untouched form. */
 const form = (cash: number) => ({ ...EMPTY_FORM, asOf: MONTH, cashKrw: cash })
-const textOf = (cash: number) => documentText(form(cash), MONTH)
+// These synthetic inputs never change. Keep the serialized values, never a shared mutable form.
+const CHOICES = [0, 1, 2]
+const examples = new Map(CHOICES.map((cash) => [cash, documentText(form(cash), MONTH)]))
+const textOf = (cash: number) => examples.get(cash) ?? documentText(form(cash), MONTH)
 
 type Answer = { status: number; code?: string } | { version: number; text: string | null } | { saved: number } | 'deleted'
 
@@ -51,7 +54,6 @@ interface Bounds {
   inFlight: number
 }
 
-const CHOICES = [0, 1, 2]
 /** Deeper bounds take minutes: PBL_EXPLORE=others,requests runs every start with them (by hand). */
 const DEEPER = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.PBL_EXPLORE?.split(',').map(Number)
 const BOUNDS: Bounds = { others: DEEPER?.[0] ?? 1, requests: DEEPER?.[1] ?? 4, inFlight: 2 }
@@ -223,13 +225,14 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
   const out: [string, (trail: () => string) => World][] = []
   const click = (event: SyncEvent, label: string) => out.push([label, (trail) => apply(w, event, trail)])
   const roomToSend = w.sent < bounds.requests && w.net.length < bounds.inFlight
-  for (const cash of CHOICES) {
-    if (textOf(cash) !== localText(w.client)) click({ type: 'edit', update: (f) => ({ ...f, asOf: MONTH, cashKrw: cash }) }, `edit ${cash}`)
-  }
   const s = w.client
+  const current = localText(s)
+  for (const cash of CHOICES) {
+    if (textOf(cash) !== current) click({ type: 'edit', update: (f) => ({ ...f, asOf: MONTH, cashKrw: cash }) }, `edit ${cash}`)
+  }
   // an import of the content the other device also writes, and of one nobody else has
   for (const cash of [0, 2]) {
-    if (textOf(cash) !== localText(s)) click({ type: 'replace', form: form(cash), paths: [] }, `import ${cash}`)
+    if (textOf(cash) !== current) click({ type: 'replace', form: form(cash), paths: [] }, `import ${cash}`)
   }
   if (roomToSend && !s.op) {
     click({ type: 'check' }, 'check')
