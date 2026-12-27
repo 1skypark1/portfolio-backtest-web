@@ -10,14 +10,14 @@ npm run test:e2e -- --workers=2 e2e/phone-frame.spec.ts e2e/phone-cutoff.spec.ts
 
 선택 범위가 모호하면 같은 명령에 `--list`를 붙여 파일과 개수를 먼저 확인한다. 변경 뒤에는 새 빌드를 쓴다. 병합과 릴리스 때는 정해진 검사를 그대로 돌린다.
 
-[Playwright 설정](../../playwright.config.ts)은 실행할 때마다 빌드하고 미리보기를 시작한다. 같은 워크트리에서 위 두 파일을 순서대로 따로 돌린 뒤 함께 돌렸다. 두 경우 모두 워커 상한 2, 합성 자료, 통과 20건, 건너뜀 0건이다.
+[Playwright 설정](../../playwright.config.ts)은 실행할 때마다 빌드하고 미리보기를 시작한다. 같은 워크트리에서 위 두 파일을 따로 돌린 뒤 함께 돌렸고, 순서를 뒤집어 한 번 더 비교했다. 각 비교에서 워커 상한 2, 합성 자료, 통과 20건, 건너뜀 0건이다.
 
 | 실행 | 빌드 횟수 | 경과 시간 | 사용자 + 시스템 CPU 시간 |
 | --- | ---: | ---: | ---: |
 | 파일마다 실행 | 2 | 9.70 + 4.15초 | 10.91 + 6.96초 |
 | 한 명령 | 1 | 8.17초 | 12.77초 |
 
-`/usr/bin/time -l`로 각 명령을 한 번씩 쟀다. 파일 간 병렬 실행과 캐시도 경과 시간에 영향을 준다. 다른 파일이나 하루 전체에 같은 절감률을 적용할 수 없다.
+`/usr/bin/time -l`로 한 번씩 측정한 첫 비교다. 역순으로는 한 명령에 경과 8.53초와 CPU 13.34초, 따로 돌리면 경과 11.99초와 CPU 16.13초가 들었다. 파일 간 병렬 실행과 캐시도 경과 시간에 영향을 준다. 다른 파일이나 하루 전체에 같은 절감률을 적용할 수 없다.
 
 ## 반복해서 기다렸던 곳
 
@@ -25,4 +25,15 @@ npm run test:e2e -- --workers=2 e2e/phone-frame.spec.ts e2e/phone-cutoff.spec.ts
 - [12월 24일 #128](../history.md)에서 Mac의 평균 부하가 50대까지 올라 pytest를 네 묶음으로 나눴다. [12월 26일 ADR 0008](../adr/0008-land-from-github.md)에서는 화면 시험과 Rust 빌드가 겹쳐 12코어에서 부하 20~29, CPU 여유 1% 미만을 기록했다. 같은 날 macOS 러너를 두 번에 걸쳐 각각 15분 기다렸다. 지금은 [Linux 병합 경로](ci.md#github에서-병합)가 있다. 데이터·엔진 변경은 계속 Mac에서 검사한다.
 - [이력](../history.md)에 부하가 높을 때 시간 제한을 넘긴 `planSync.explore` 시험이 있다. 기준 커밋 `bdc5d7f`에서 다섯 시작점의 상태 수만 출력하도록 계측한 시험을 실행하니 최대 RSS가 2.73 GB였다. 당시 메모리가 소진됐는지, 시간 초과에 어떤 영향을 줬는지는 확인할 수 없다.
 
-상태 탐색의 측정 방법과 검증 결과는 [문서 중복 보관 절감 PR](https://github.com/1skypark1/portfolio-backtest-web/pull/202)과 [후보 직렬화 절감 PR](https://github.com/1skypark1/portfolio-backtest-web/pull/203)에 있다.
+## 저장 동기화 시험
+
+방문 상태의 키에 같은 문서를 여러 번 저장하던 부분을 [문서 번호](https://github.com/1skypark1/portfolio-backtest-web/pull/202)로 바꿨다. 첫 측정의 최대 RSS는 2.73 GB에서 0.56 GB로 줄었다. 기본 모드는 전체 키를 비교하고, 번호는 탐색 한 번 안에서만 쓴다.
+
+[후보 직렬화 재사용](https://github.com/1skypark1/portfolio-backtest-web/pull/203)은 첫 단일 비교에서 CPU 시간을 줄이지 못해 같은 Mac에서 다섯 시작점 전체를 다시 측정했다. 문서 번호만 쓰는 A와 후보까지 재사용하는 B를 A → B → B → A → B → A 순서로 한 번에 하나씩 돌렸다.
+
+| 버전 | 사용자 + 시스템 CPU 초 | 중앙값 |
+| --- | --- | ---: |
+| A | 35.93 / 34.52 / 36.40 | 35.93초 |
+| B | 26.84 / 27.72 / 27.34 | 27.34초 |
+
+`npm run build:wasm` 뒤 `/usr/bin/time -l node_modules/.bin/vitest run src/features/forecast/planSync.explore.test.ts --reporter=verbose`로 다시 잴 수 있다. 비교할 때는 시험 사본에서 각 탐색이 반환하는 상태 수도 출력했다. 여섯 번 모두 97,627 / 118,644 / 223,055 / 223,055 / 118,644개였다. CPU 시간 중앙값이 23.9% 줄어든 범위는 이 파일 하나다.
