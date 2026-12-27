@@ -4,8 +4,9 @@
 #
 # A data or engine change is refused here: check:data needs the real data, so it lands on the owner's Mac (ops/land.sh). So
 # is a change of .github/workflows/: this file's own checks and the key below must not be changed by the route they guard.
-# Only the last job gets the key that may push to develop: a deploy key in the environment `land`, which opens to `land/`
-# branches alone. A repository of a personal account cannot let the GitHub Actions app past a rule (ADR 0008).
+# In this file only the last job gets the key that may push to develop: a deploy key in the environment `land`, which opens
+# to `land/<name>` branches alone. Whoever can push such a branch can reach the key, so the owner stays the only writer
+# (ADR 0008). A repository of a personal account cannot let the GitHub Actions app past a rule instead.
 # The push happens only while the repository variable LAND_PUSH is `on` (docs/harness/ci.md); otherwise the run stops after
 # the checks and says so. Only people who can write to the repository can push a `land/` branch, so no outside code runs here.
 # The scripts that plan, judge and push are develop's. This file is the pushed branch's own, so a branch that changes it is
@@ -14,7 +15,7 @@ name: land
 
 on:
   push:
-    branches: ['land/*']
+    branches: ['land/**']
 
 permissions:
   contents: read
@@ -31,6 +32,8 @@ concurrency:
 jobs:
   plan:
     name: plan
+    # The landing deletes its branch with the deploy key, and that push must not start a landing of its own.
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -321,7 +324,7 @@ jobs:
   land:
     name: land
     needs: [plan, secrets, web, tools, rust, e2e]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:

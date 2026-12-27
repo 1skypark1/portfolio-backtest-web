@@ -41,7 +41,7 @@
 
 ## GitHub에서 병합
 
-`git push origin HEAD:refs/heads/land/<이름>`(이름에 `/`를 넣지 않는다)으로 올리면 `land.yml`이 최신 `develop`을 합치고, 그 결과에서 바꾼 경로가 필요로 하는 검사를 돌리고, 모두 통과하면 `develop`에 올린다([ADR 0008](../adr/0008-land-from-github.md)). Mac을 쓰지 않으므로 클라우드 세션도 끝까지 병합한다. 검토와 기록은 `ops/land.sh`로 병합할 때와 같이 먼저 끝낸다.
+`git push origin HEAD:refs/heads/land/<이름>`(이름에 `/`가 있으면 첫 job이 거부한다)으로 올리면 `land.yml`이 최신 `develop`을 합치고, 그 결과에서 바꾼 경로가 필요로 하는 검사를 돌리고, 모두 통과하면 `develop`에 올린다([ADR 0008](../adr/0008-land-from-github.md)). Mac을 쓰지 않으므로 클라우드 세션도 끝까지 병합한다. 검토와 기록은 `ops/land.sh`로 병합할 때와 같이 먼저 끝낸다.
 
 - **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 규칙 `develop: pull request`의 배포 키 예외와 환경 `land`의 비밀값 `LAND_DEPLOY_KEY`도 있어야 한다([저장소 설정](#저장소-설정-2026-12-17에-적용-develop-규칙은-2026-12-26과-27에-바꿈)). 2026-12-27 소유자 승인. 끄려면 변수를 지운다(`gh variable delete LAND_PUSH`). 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
 - **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다), `.github/workflows/`(이 길의 검사와 키를 이 길로 바꾸지 않는다), macOS 전용 코드가 든 Rust 파일(Linux에서는 컴파일되지 않는다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
@@ -149,7 +149,7 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 - **Settings → Environments → `land`**: 배포 브랜치는 `land/*`만. 비밀값 `LAND_DEPLOY_KEY`는 위 키의 개인 키다. 개인 키의 사본은 다른 곳에 두지 않는다.
 - **Settings → Rules → Rulesets**([ADR 0007](../adr/0007-land-with-a-local-gate.md))
   - `develop`, `main`: **Block force pushes**, **Restrict deletions**. 예외가 없어 소유자에게도 걸린다. `main`의 fast-forward 규칙은 `pre-push` 훅에 있다([브랜치](process.md#브랜치)).
-  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `data-gate`, 최신 기준 요구. `macos`는 2026-12-26에 job과 함께 뺐다). 예외("Always")는 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)와 배포 키다. 앞의 것으로 `ops/land.sh`의 push가, 뒤의 것으로 [GitHub에서 병합](#github에서-병합)의 push가 통과한다. 나중에 초대한 협업자는 PR로만 올린다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
+  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `data-gate`, 최신 기준 요구. `macos`는 2026-12-26에 job과 함께 뺐다). 예외("Always")는 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)와 배포 키다. 앞의 것으로 `ops/land.sh`의 push가, 뒤의 것으로 [GitHub에서 병합](#github에서-병합)의 push가 통과한다. 나중에 초대한 협업자는 `develop`에 직접 올리지 못하지만 `land/` 브랜치로는 병합할 수 있다. 초대하기 전에 [ADR 0008](../adr/0008-land-from-github.md)의 조건을 먼저 푼다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
 
 ## 한계와 아직 모르는 것
 

@@ -29,6 +29,8 @@ merge_candidate() {
 plan() {
   local base head files f name need="" map
   head="$(git rev-parse HEAD)"
+  # The environment that holds the key opens to `land/*`, where * matches no slash.
+  case "${LAND_BRANCH:-}" in land/*/*) die "$LAND_BRANCH has a second slash; push it as land/<name> without one" ;; esac
   git fetch -q origin develop
   base="$(git rev-parse FETCH_HEAD)"
   [ "$(git rev-list --count "$base..$head")" != 0 ] || die "nothing to land: develop already holds this branch"
@@ -89,7 +91,7 @@ push_develop() {
   git fetch -q origin develop
   [ "$(git rev-parse FETCH_HEAD)" = "$1" ] || die "develop moved while the checks ran; re-run all jobs of this run"
   # Not a force push: git refuses it when develop moved after the line above.
-  git push -q origin "HEAD:refs/heads/develop" || die "the push was refused; develop is unchanged"
+  git push -q origin "HEAD:refs/heads/develop" || die "the push failed; if develop does not hold this branch, run all jobs of this run again"
   echo "land-ci: develop is at $(git rev-parse HEAD)"
 }
 
