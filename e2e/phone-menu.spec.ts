@@ -5,7 +5,7 @@ import type { Locator, Page, Route } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
-import { expect, test } from './fixtures'
+import { drawLate, expect, test } from './fixtures'
 import { faintText } from './contrast'
 import { overflowOffenders } from './overflow'
 
@@ -348,6 +348,26 @@ for (const [name, next, says] of [
       await expect(page.getByTestId('target-pending')).toHaveCount(0)
       await expect.poll(() => focused(page)).toBe('target-open')
     }
+  })
+}
+
+for (const refused of [true, false]) {
+  test(`the focus comes back after a ${refused ? 'refused' : 'taken'} cancel drawn later than the next frame (#201)`, async ({ page }) => {
+    await drawLate(page)
+    const gw = freshGateway()
+    await open(page, gw)
+    // The answer comes once every message sent before it is through, so that none of them draws it early.
+    await page.route('**/api/v1/target/pending?*', async (route) => {
+      await new Promise((done) => setTimeout(done, 400))
+      await route.fallback()
+    })
+    await page.getByTestId('home-target-pending').click()
+    await page.getByTestId('target-cancel').click()
+    await expect.poll(() => focused(page)).toBe('target-keep')
+    if (refused) gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed' } }
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+    await expect.poll(() => focused(page)).toBe(refused ? 'target-cancel' : 'target-open')
   })
 }
 

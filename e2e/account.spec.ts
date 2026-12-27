@@ -6,7 +6,7 @@ import type { Page, Route } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
-import { expect, test, goTab } from './fixtures'
+import { drawLate, expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 // The example plan's cutoff is 05:50 on 4 January 2000 in Korea: the specs that place a plan by hand stand before it.
@@ -422,6 +422,25 @@ test.describe('home', () => {
     await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 바뀌었습니다')
     await expect(page.getByTestId('target-cancel')).toBeFocused()
   })
+
+  for (const refused of [true, false]) {
+    test(`the focus comes back after a ${refused ? 'refused' : 'taken'} cancel drawn later than the next frame (#201)`, async ({ page }) => {
+      await drawLate(page)
+      const gw = freshGateway()
+      await start(page, gw)
+      await openTab(page, 'home')
+      // The answer comes once every message sent before it is through, so that none of them draws it early.
+      await page.route('**/api/v1/target/pending?*', async (route) => {
+        await new Promise((done) => setTimeout(done, 400))
+        await route.fallback()
+      })
+      await page.getByTestId('target-cancel').click()
+      if (refused) gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed' } }
+      await page.getByTestId('target-cancel-confirm').click()
+      await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+      await expect(page.getByTestId(refused ? 'target-cancel' : 'target-open')).toBeFocused()
+    })
+  }
 
   test('a cancel being confirmed closes and says so when a reread shows another change (#168)', async ({ page }) => {
     const gw = freshGateway()

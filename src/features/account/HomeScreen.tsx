@@ -2,7 +2,7 @@
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
 import { useEffect, useState } from 'react'
-import { focusIfLost } from '../../components/focus'
+import { focusIfLost, focusNowIfLost, useAfterDrawn } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
 import { requestHalt } from '../../phone/flight'
 import { useFlight } from '../../phone/useFlight'
@@ -95,11 +95,13 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
+  const afterDrawn = useAfterDrawn()
+  const focusCard = (testId: 'target-cancel' | 'target-open'): void => afterDrawn(() => focusNowIfLost(`[data-testid="${testId}"]`))
   /** What waits is not the change the confirmation was opened for: the confirmation closes and says so. */
   const moved = (waiting: boolean): void => {
     setCancelFor(null)
     setProblem(changeMoved(waiting))
-    focusIfLost(waiting ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
+    focusCard(waiting ? 'target-cancel' : 'target-open')
   }
   const read = target.state.status === 'ready' ? target.state.data : null
   useEffect(() => {
@@ -153,8 +155,10 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
           setBusy(true)
           setProblem('')
           const out = await cancelChange(gateway, shown)
-          if (out.ok) setCancelFor(null)
-          else if (out.moved) moved(out.moved.waiting)
+          if (out.ok) {
+            setCancelFor(null)
+            focusCard('target-open')
+          } else if (out.moved) moved(out.moved.waiting)
           else setProblem(out.message)
           if (out.ok || out.moved) {
             // A failed read after a refusal keeps the screen, and with it the notice.
@@ -388,11 +392,12 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                   {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
                   {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
                     <div className="acct-actions">
+                      {/* Kept focusable while it waits, so that the focus is not lost with the press. */}
                       <button
                         type="button"
                         className="btn btn--strong acct-btn"
-                        disabled={ui.busy}
-                        onClick={() => void on.cancelTarget(pendingView)}
+                        aria-disabled={ui.busy}
+                        onClick={() => (ui.busy ? undefined : void on.cancelTarget(pendingView))}
                         data-testid="target-cancel-confirm"
                       >
                         대기 중인 변경 취소

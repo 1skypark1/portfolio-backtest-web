@@ -28,3 +28,16 @@ export async function goTab(page: import('@playwright/test').Page, id: 'home' | 
   if (phone && (id === 'rebalance' || id === 'log')) await page.evaluate((hash) => void (window.location.hash = hash), `#/${id}`)
   else await page.getByTestId(`tab-${id}`).click()
 }
+
+/**
+ * Makes React draw later than the next frame, as it can on a busy machine: what it schedules goes through a message
+ * port, and each message waits (#201). Call it before the page is opened.
+ */
+export async function drawLate(page: import('@playwright/test').Page): Promise<void> {
+  await page.addInitScript(() => {
+    const send = MessagePort.prototype.postMessage as (this: MessagePort, ...message: unknown[]) => void
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...message: unknown[]) {
+      setTimeout(() => send.apply(this, message), 60)
+    } as typeof MessagePort.prototype.postMessage
+  })
+}

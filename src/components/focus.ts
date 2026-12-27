@@ -1,3 +1,5 @@
+import { useCallback, useLayoutEffect, useState } from 'react'
+
 // The last thing the reader did: a finger or a mouse marks the page (`data-pointer`), the next key takes the mark off.
 // WebKit rings a control that is focused by script after a tap (a title on a new screen, the button a closed sheet gives
 // the focus back to); a ring is for the keyboard (app.css).
@@ -20,7 +22,20 @@ export function focusLost(): boolean {
  * is still somewhere, the closing sheet's own return included, is left where it is.
  */
 export function focusIfLost(selector: string): void {
-  requestAnimationFrame(() => {
-    if (focusLost()) document.querySelector<HTMLElement>(selector)?.focus()
-  })
+  requestAnimationFrame(() => focusNowIfLost(selector))
+}
+
+/** The same at once, for what is already on the page. */
+export function focusNowIfLost(selector: string): void {
+  if (focusLost()) document.querySelector<HTMLElement>(selector)?.focus()
+}
+
+/**
+ * Runs something once the state set beside it is on the page. After an answer from the network React may draw later than
+ * the next frame, so a frame waited for there can look for a control that is not there yet (#201).
+ */
+export function useAfterDrawn(): (run: () => void) => void {
+  const [next, setNext] = useState<{ run(): void } | null>(null)
+  useLayoutEffect(() => next?.run(), [next])
+  return useCallback((run) => setNext({ run }), [])
 }
