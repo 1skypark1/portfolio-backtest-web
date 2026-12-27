@@ -233,6 +233,13 @@ class Ctx:
         below = 10000 * v < lo * V if lo is not None else w * V - 10000 * v > bp * V
         return above or below
 
+    def pushed_out(self, a: dict, after: Fraction) -> bool:
+        """P10(f): in range before the plan, out of range after it (T0, refPrice values). The lower limit is an amount floored to µ."""
+        if self.band(a, self.val[a["symbol"]], self.t0) or not self.band(a, after, self.t0):
+            return False
+        lo = a["lowerBp"] if a.get("lowerBp") is not None else a["weightBp"] - self.rule["bandBp"]
+        return after != floor_mu(self.t0 * lo / 10000)
+
     def breached(self) -> set[str]:
         V = sum((self.qty.get(s, 0) * self.prev[s] for s in self.syms), Fraction(0))  # prevClose value, no cash
         if V == 0:
@@ -326,8 +333,7 @@ def size_legs(ctx: Ctx):
         for t, q in q_sell.items():
             after[t] -= q * ctx.ref[t]
         after[s] += ctx.ref[s]
-        return any(not ctx.band(a, ctx.val[a["symbol"]], ctx.t0) and ctx.band(a, after[a["symbol"]], ctx.t0)
-                   for a in ctx.assets)
+        return any(ctx.pushed_out(a, after[a["symbol"]]) for a in ctx.assets)
 
     funded = need() <= ctx.p6
     short = Fraction(0)
@@ -404,11 +410,8 @@ def invariants(ctx: Ctx, legs: list[dict], funded: bool) -> tuple[list[str], boo
         dev_a = sum((abs(after[a["symbol"]] / ctx.t0 - Fraction(a["weightBp"], 10000)) for a in ctx.assets), Fraction(0))
         if dev_a > dev_b:  # (e)
             bad.add("e")
-        if ctx.has_formula():  # (f) in range before, out of range after (P4 formula with T0 and refPrice values)
-            for a in ctx.assets:
-                s = a["symbol"]
-                if not ctx.band(a, ctx.val[s], ctx.t0) and ctx.band(a, after[s], ctx.t0):
-                    bad.add("f")
+        if ctx.has_formula() and any(ctx.pushed_out(a, after[a["symbol"]]) for a in ctx.assets):  # (f)
+            bad.add("f")
     caps = cfg.get("caps") or {}
     over = False  # (g) display only in M6; READING: a cap equal to the value is allowed; notional = sum of estNotionalUsd
     if "maxLegs" in caps and len(legs) > caps["maxLegs"]:
@@ -946,6 +949,39 @@ def build_cases() -> list[dict]:
         "1464.5 + 990 = 2454.5 > 2454.49.", mutate=lambda k2: k2["config"].update(caps={"maxNotionalUsd": "2454.49"}))
     chk("check_g_cap_equal_is_allowed", U_LEGS, False, ok, "READING: equal to the cap passes (2 legs, 2454.5).",
         mutate=lambda k2: k2["config"].update(caps={"maxLegs": 2, "maxNotionalUsd": "2454.50"}))
+
+    # P10(f) and the µ floor of the destination (#199). Weights 33.33 / 33.33 / 33.34, AAA 101@10.1856, BBB 40@20, CCC 8@100,
+    # P6 427.24, 100 ppm. T0 = 1028.7456 + 800 + 800 + 427.24 = 3055.9856.
+    #   T0 * .3333 = 1018.56000048 -> 1018.56 (AAA, BBB); T0 * .3334 = 1018.86559904 -> 1018.865599 (CCC).
+    #   AAA -10.1856: SELL 1 at floorTick(10.083744) = 10.08, fee 0.001008; after it 100 * 10.1856 = 1018.56, the destination.
+    #   BBB +218.56: floor(218.56 / 20.2) = 10; CCC +218.865599: floor(218.865599 / 101) = 2. Need 202.0202 + 202.0202 = 404.0404.
+    #   Step 2: CCC 18.87 short (not above 50), BBB 18.56 short (above 10): BBB 11 = 222.2 + 0.02222. Need 424.24242 <= 427.24.
+    #   Then BBB is over and CCC still under half a share: stop.
+    def landing(name, band_bp, limits, bp="427.24"):
+        k3 = base_case(name, bp=bp)
+        k3["target"]["assets"] = [{"symbol": "AAA", "weightBp": 3333, **limits}, {"symbol": "BBB", "weightBp": 3333},
+                                  {"symbol": "CCC", "weightBp": 3334}]
+        k3["target"]["rule"]["bandBp"] = band_bp
+        held = {"AAA": (101, "10.1856"), "BBB": (40, "20.00"), "CCC": (8, "100.00")}
+        k3["snapshot"]["holdings"] = [{"symbol": s, "qty": n, "sellableQty": n} for s, (n, _) in held.items()]
+        k3["snapshot"]["quotes"] = [{"symbol": s, "priceUsd": p, "quoteAt": Q} for s, (_, p) in held.items()]
+        k3["snapshot"]["prevClose"] = [{"symbol": s, "closeUsd": p} for s, (_, p) in held.items()]
+        return k3
+
+    land = [leg(1, "BBB", "BUY", 11, "20.2", "20", "222.2", "0.02222"), leg(2, "CCC", "BUY", 2, "101", "100", "202", "0.0202"),
+            leg(3, "AAA", "SELL", 1, "10.08", "10.1856", "10.08", "0.001008")]
+    k = landing("sell_lands_on_lower_limit_equal_to_target", 500, {"lowerBp": 3333})
+    add(k, plan(k, True, "0", land),
+        "See the comment above. Judgement: AAA 1028.7456 / 2628.7456 = 39.1% > 38.33%. (f): AAA 33.66% is in range before; after, 1018.56 "
+        "equals its lower limit floored to µ (the exact limit is 1018.56000048), so it stays in range.")
+    k = landing("sell_lands_on_zero_band_below_target", 0, {"upperBp": 5000})
+    add(k, plan(k, True, "0", land),
+        "The same plan with no lower limit and bandBp 0: the range below AAA is target - 0. BBB and CCC are out of range before the plan.")
+    k = landing("check_f_one_micro_below_the_floored_lower_limit", 500, {"lowerBp": 3333}, bp="427.240002")
+    k["op"], k["legs"], k["funded"] = "check", land, True
+    add(k, {"invariantViolations": ["f"], "capExceeded": False},
+        "T0 = 3055.985602: AAA's limit is 1018.5600011466, floored 1018.560001, and AAA ends at 1018.56, 1 µ below it. BBB and CCC move "
+        "closer to their targets, so no (e).")
 
     def pchk(name, legs, expected, why):
         p = partial_case(name)

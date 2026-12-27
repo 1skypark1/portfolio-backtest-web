@@ -970,8 +970,8 @@ pub fn judge_plan(
 }
 
 /// A planning error: its code is reported, and a halt code raises a system halt (H1) unless one is in force, announced once
-/// (H6).
-fn plan_error(
+/// (H6). Public for `tests/held_halts.rs`: no valid input is known to break P10, so a test starts from the error.
+pub fn plan_error(
     view: &dyn LedgerState,
     halt_codes: &[Code],
     e: PlanError,

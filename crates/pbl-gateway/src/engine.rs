@@ -538,8 +538,8 @@ impl Gateway {
 }
 
 /// The plan phase (P3-P12): the judgment decided, one ledger transaction records it, and its notices go out once the list is
-/// in force.
-fn record_plan(
+/// in force. Public for `tests/held_halts.rs`, like [`crate::judgment::plan_error`].
+pub fn record_plan(
     core: &mut Core,
     judged: PlanJudgment,
     at: Millis,
