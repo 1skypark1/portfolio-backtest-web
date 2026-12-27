@@ -9,19 +9,20 @@ mod sqlite_fault;
 use common::*;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, Halt, HaltBy, SessionsRevoked};
-use pbl_account::target::{Target, TargetAsset};
+use pbl_account::plan::{PlanError, Violation};
 use pbl_account::time::Millis;
 use pbl_gateway::broker::Broker;
 use pbl_gateway::clock::{GwClock, ManualGwClock};
 use pbl_gateway::core::Core;
-use pbl_gateway::engine::TossTokenControl;
+use pbl_gateway::engine::{CheckReport, TossTokenControl, record_plan};
 use pbl_gateway::held_halts::{Found, HeldHalts};
+use pbl_gateway::judgment::{PlanJudgment, plan_error};
 use pbl_gateway::keys::MemoryKeyStore;
 use pbl_gateway::run::{self, BrokerFactory, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
 use pbl_toss::{ClientCredentials, HostPolicy, Secret, SystemClock, TossClient};
-use pbl_toss_fake::{Fault, QuoteTime, Scenario};
+use pbl_toss_fake::{Fault, Scenario};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -111,44 +112,29 @@ async fn a_refused_halt_is_in_force_after_a_kill() {
     assert_eq!(h.ctl.requests().len(), seen);
 }
 
-/// A valid target and holdings for which the planner's own check fails (P10 f): the lower limit of QQQ is its weight, so the sale that
-/// brings it to its whole-µ share of an odd total ends below that limit.
-fn a_plan_that_breaks_an_invariant(h: &Harness) {
-    let asset = |symbol: &str, lower_bp| TargetAsset {
-        symbol: symbol.into(),
-        weight_bp: 5000,
-        lower_bp,
-        upper_bp: None,
-    };
-    let rule = target_3().rule;
-    h.gw.propose_target(Target {
-        assets: vec![asset("QQQ", Some(5000)), asset("SPY", None)],
-        rule,
-        cooldown_hours: 0,
-    })
-    .unwrap();
-    for (symbol, qty) in [("QQQ", 52), ("SPY", 48)] {
-        h.ctl.set_quote(symbol, "100.00", QuoteTime::Now);
-        h.ctl.set_holding(symbol, qty, "100.00");
-    }
-    h.ctl.set_usd_buying_power("0.000001");
-}
-
 /// Issue #196: the check records its observation and its reconcile, and the ledger refuses the halt of the plan phase. The next check
 /// may see prices that break nothing, so nothing else would say that the build needs a fix (section 8.14).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_plan_invariant_is_in_force_after_a_kill() {
     sqlite_fault::install();
     let h = start(Scenario::baseline_fixed(T0)).await;
-    a_plan_that_breaks_an_invariant(&h);
     h.past_first_reconcile_grace();
-    let gw = h.gw.clone();
-    let check = move || gw.run_check(CheckKind::Regular);
-    let faulty = move || sqlite_fault::with("PLAN_INVARIANT", sqlite_fault::Fault::Refused, check);
-    let report = tokio::task::spawn_blocking(faulty).await.unwrap();
-    assert_eq!(report.halted_by_check, [Code::PlanInvariant]);
+    let report = h.check(CheckKind::Regular).await;
     assert_eq!(report.reconcile_ok, Some(true));
     assert_eq!((h.count("SNAPSHOT"), h.count("RECONCILE")), (1, 1));
+
+    // No valid input is known to break P10 (#199 was the last), so the plan phase of the same check is run here from the error on.
+    let mut report = CheckReport::default();
+    sqlite_fault::with("PLAN_INVARIANT", sqlite_fault::Fault::Refused, || {
+        let mut core = h.gw.core.lock().unwrap();
+        let now = h.clock.now();
+        let halted = core.all_halt_codes();
+        let mut judged = PlanJudgment::default();
+        let broken = PlanError::Invariant(Violation::F);
+        plan_error(&core.view, &halted, broken, now, &mut judged);
+        record_plan(&mut core, judged, now, &mut report, &mut Vec::new());
+    });
+    assert_eq!(report.halted_by_check, [Code::PlanInvariant]);
     assert_eq!(h.count("HALT"), 0, "the ledger refused it");
 
     let h = h.kill();
@@ -160,7 +146,6 @@ async fn a_refused_plan_invariant_is_in_force_after_a_kill() {
     h.gw.tick();
     assert_eq!(h.count("HALT"), 1);
     assert_eq!(left(&h.dir), [] as [&str; 0]);
-    h.ctl.set_usd_buying_power("0");
     resume(&h, both).await;
     assert_eq!(h.restart().halt_codes(), []);
 }
