@@ -69,8 +69,12 @@ WINDOW_MAX=259200 # seconds; three days, then a window that nobody closed goes a
 AGAIN_AFTER=(120 600 3600) # seconds from a failed alert to the next try; after the last one it is given up
 AGAIN_MAX=3600    # the longest of these
 TEST_WAIT=300     # seconds to wait for the test alerts: cron's next minute, and four alerts that take their longest
+NO_ANSWER=252     # exit codes that launchctl does not use
+NO_FILE=250
+IS_LINK=251
 CALL_MAX=20       # seconds for one launchctl call
-LOAD_MAX=10       # seconds to keep trying to load a job that was just unloaded; a whole run stays under hold's wait
+LOAD_MAX=10       # seconds to keep trying to load a job that was just unloaded; a whole run stays under LOCK_WAIT
+LOCK_WAIT=150     # seconds that hold and the others wait for the run at work
 LOG_MAX=65536     # bytes; a longer log keeps its last LOG_KEEP lines
 LOG_KEEP=400
 
@@ -116,17 +120,19 @@ ends_within() {
     ticks=$((ticks + 1))
   done
 }
-# Runs a command for CALL_MAX seconds at most; one that hangs is killed and counts as "no answer" (124).
+# Runs a command for CALL_MAX seconds at most; one that hangs is killed and counts as "no answer" (NO_ANSWER).
+# It gets a process group of its own, so that the command behind a sudo is killed too: sudo hands on no signal that comes
+# from its own group, and one that lives on could load the service after the lock is free.
 bounded() {
   local pid
+  set -m
   "$@" 9>&- &
   pid=$!
+  set +m
   if ! ends_within "$pid" "$CALL_MAX"; then
-    # First the signal that sudo hands on to its command.
-    kill "$pid" 2>/dev/null
-    ends_within "$pid" 1 || kill -9 "$pid" 2>/dev/null
+    kill -9 -- "-$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
-    return 124
+    return "$NO_ANSWER"
   fi
   wait "$pid"
 }
@@ -289,14 +295,22 @@ held() {
 
 # Loads the job from the file that launchd reads at login. The same words in a file of root's elsewhere are refused with 5
 # (#200). The file and its folder are the service user's, who could put a link there: so that user looks and loads, not root.
-# launchctl has no exit code as high as these two.
+# With "check" it only looks.
 load_service() {
   # shellcheck disable=SC2016 # for the inner shell
   as_user "$uid" /bin/sh -c '
     plist="$HOME/Library/LaunchAgents/$1.plist"
-    [ ! -L "$plist" ] || exit 251
-    [ -f "$plist" ] || exit 250
-    exec launchctl bootstrap "$2" "$plist"' sh "$LABEL" "gui/$uid"
+    [ ! -L "$plist" ] || exit "$3"
+    [ -f "$plist" ] || exit "$4"
+    [ "$5" != check ] || exit 0
+    exec launchctl bootstrap "$2" "$plist"' sh "$LABEL" "gui/$uid" "$IS_LINK" "$NO_FILE" "${1:-}"
+}
+# Whether a job that is unloaded could be loaded again. If not it stays, with the port that launchd holds for it.
+can_reload() {
+  local code=0
+  load_service check || code=$?
+  note_failure bootstrap "$code"
+  [ "$code" -eq 0 ]
 }
 
 # Keeps for the log that launchctl command $1 failed with exit code $2, if it did.
@@ -304,9 +318,9 @@ note_failure() {
   local code="$2"
   case "$code" in
     0) return ;;
-    124) code=no-answer ;;
-    250) code=no-file ;;
-    251) code="link" ;;
+    "$NO_ANSWER") code=no-answer ;;
+    "$NO_FILE") code=no-file ;;
+    "$IS_LINK") code="link" ;;
   esac
   failures="$failures $1-failed:$code"
 }
@@ -322,7 +336,7 @@ start_service() {
     action=bootstrap
     load_service || code=$?
     note_failure bootstrap "$code"
-  elif [ $((fails % 2)) -eq 0 ]; then
+  elif [ $((fails % 2)) -eq 0 ] && can_reload; then
     # Every second time. After its binary is replaced, a job that stays loaded may never spawn again
     # (OS_REASON_CODESIGNING), and a port that was taken when it was loaded stays missing. Loading it anew mends both.
     action=reload
@@ -401,7 +415,7 @@ count_try() {
 alert_failed() {
   local name="$1" try="$2" told="told_$1" wait
   [ -d "$dir" ] || return 0
-  take_lock 120 || return 0
+  take_lock "$LOCK_WAIT" || return 0
   remember
   write_log "$3-failed"
   wait="${AGAIN_AFTER[$((try - 1))]:-}"
@@ -431,7 +445,7 @@ send_test_alerts() {
   if notify_phone service_back; then phone=sent; fi
   if [ ! -d "$dir" ]; then return 0; fi
   echo "$1 mac=$mac phone=$phone" | put "$dir/test-result"
-  take_lock 120 || return 0
+  take_lock "$LOCK_WAIT" || return 0
   write_log "test-mac-$mac"
   write_log "test-phone-$phone"
   exec 9>&-
@@ -580,13 +594,13 @@ forget() {
 }
 
 hold() {
-  take_lock 120 || die "another run did not end, or there is no lock"
+  take_lock "$LOCK_WAIT" || die "another run did not end, or there is no lock"
   echo $(($(now) + HOLD_MAX)) | put "$dir/hold" || die "could not write the hold"
   forget
 }
 
 release() {
-  take_lock 120 || die "another run did not end, or there is no lock"
+  take_lock "$LOCK_WAIT" || die "another run did not end, or there is no lock"
   rm -f "$dir/hold" || die "could not remove the hold"
   forget
 }
@@ -594,7 +608,7 @@ release() {
 # Sends nothing itself: from a Terminal, neither the Keychain nor the screen would be asked as cron asks them.
 test_alerts() {
   local asked waited=0 told=""
-  take_lock 120 || die "another run did not end, or there is no lock"
+  take_lock "$LOCK_WAIT" || die "another run did not end, or there is no lock"
   asked="$(now)"
   trap 'rm -f "$dir/test-asked"; exit 1' INT TERM HUP
   rm -f "$dir/test-result"
@@ -660,7 +674,7 @@ uninstall_line() {
     fi
   fi
   if [ -d "$dir" ]; then
-    take_lock 120 || die "another run did not end, or there is no lock; $STATE is still there"
+    take_lock "$LOCK_WAIT" || die "another run did not end, or there is no lock; $STATE is still there"
     rm -rf "$dir"
   fi
 }

@@ -297,7 +297,7 @@ sudo launchctl enable gui/$(id -u <SVC>)/local.pbl.gateway
 
 2분 뒤 `pblx status`로 확인한다. 로그에 `START LAUNCHD_SOCKET_MISSING`이 나오면 7절 "포트가 이미 쓰일 때"다. `launchctl bootstrap`을 터미널에서 직접 하지 않는다([이유](#서비스가-꺼졌을-때)).
 
-**지킴이가 없는 Mac**(`m6-install-11`까지의 설치본, 지킴이를 지운 뒤)에서는 표시를 풀어도 켜지지 않는다. 이때만 `enable` 뒤에 직접 올린다. 서비스가 터미널에 묶이므로 Dock에서 터미널을 종료하지 않는다:
+**지킴이가 없는 Mac**(`m6-install-11`까지의 설치본, 지킴이를 지운 뒤)과 **지킴이가 켜지 못하는 Mac**(`m6-install-12`, 기록에 `bootstrap-failed`가 이어질 때)에서는 표시를 풀어도 켜지지 않는다. 이때만 `enable` 뒤에 직접 올린다. 서비스가 터미널에 묶이므로 Dock에서 터미널을 종료하지 않는다:
 
 ```bash
 sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
@@ -312,7 +312,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 - 살아나지 못하면 알린다([CONTRACT](../CONTRACT.md) §8.13 N7). 세 번 켜도 뜨지 않거나, 켜져도 자꾸 죽거나(재시작 명령과 구분되지 않는 SIGKILL·SIGTERM은 세지 않는다), launchd의 답을 알 수 없고 프로세스도 없는 것이 10분 이어지면 화면에 로그인한 사용자의 Mac 창과 폰 알림 「서비스가 제대로 돌지 않습니다」가 한 번씩 간다. `<SVC>`의 로그인이 3분 넘게 없으면 Mac의 창이 로그인하라고 말한다(폰에는 가지 않는다). 30분 넘게 꺼졌다가 켜져 10분 넘게 떠 있으면 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」가 한 번 간다. 보내기가 실패하면 2분, 10분, 60분 뒤에 다시 보낸다. 일부러 멈춘 때와 업그레이드는 알리지 않는다([시험 알림](#6-1-업그레이드)만 예외다). Mac의 창은 `Portfolio Backtest Lab`이라는 제목으로 뜨고 「확인」을 누를 때까지(길어야 사흘) 남는다. 창에는 문제를 본 때가 적혀 있고 그 뒤에 되살아났을 수 있으니, [지킴이 기록](#서비스가-꺼졌을-때)에서 지금 상태를 본다. 답하지 않아도 지킴이는 계속 일하고, 새 창은 앞의 창을 닫고 뜬다. Mac이 꺼져 있거나 잠들어 지킴이가 돌지 않으면 아무것도 가지 않고, 그 시간은 30분 셈에 들지 않을 수 있다.
 - 디스크가 가득 차는 등으로 기록을 저장하지 못하면 매시 첫 1분에만 켜고, 그때 꺼져 있었으면 알린다. `state` 파일의 시각이 멈춰 있으면 이 경우일 수 있다.
 - 업그레이드와 설치가 파일을 바꾸는 동안은 쉰다. 업그레이드가 강제로 끊겨도 10분 뒤에는 다시 일한다.
-- 기록은 `sudo` 없이 읽는다. 상태가 바뀔 때만 한 줄이 늘고 64KB를 넘으면 옛 줄을 지운다. 계좌 데이터와 설정 값은 없다:
+- 기록은 `sudo` 없이 읽는다. 상태가 바뀌거나 `launchctl`이 실패하거나 알림을 보낼 때 한 줄이 늘고 64KB를 넘으면 옛 줄을 지운다. 계좌 데이터와 설정 값은 없다:
 
 ```bash
 tail -n 20 /var/db/pbl-keeper/log    # 시각, 상태, 마지막 종료 코드, 한 일
@@ -329,7 +329,7 @@ cat /var/db/pbl-keeper/state         # 마지막으로 본 상태. 파일 시각
 | `no-session` | `<SVC>`가 로그인되어 있지 않다. 로그인하면 켜진다 |
 | `unknown` | launchd의 답을 알 수 없다. 켜거나 멈추지 않는다. 프로세스도 없는 것이 10분 이어지면 알린다 |
 
-`action=bootstrap-failed code=5`처럼 `-failed code=`로 끝나는 줄은 `launchctl`의 그 명령이 그 종료 코드로 실패했다는 뜻이다(`bootstrap`은 올리기, `bootout`은 내리기, `kickstart`는 띄우기). `launchctl error <코드>`가 뜻을 보여 준다. 숫자 대신 `no-file`은 `<SVC>`의 `LaunchAgents`에 plist가 없음, `link`는 그 파일이 링크라 올리지 않음, `no-answer`는 20초 안에 답이 없음이다.
+`action=bootstrap-failed code=5`처럼 `-failed code=`로 끝나는 줄은 `launchctl`의 그 명령이 그 종료 코드로 실패했다는 뜻이다(`bootstrap`은 올리기, `bootout`은 내리기, `kickstart`는 띄우기). `launchctl error <코드>`가 뜻을 보여 준다. 숫자 대신 `no-file`은 `<SVC>`의 `LaunchAgents`에 plist가 없음, `link`는 그 파일이 링크라 올리지 않음, `no-answer`는 20초 안에 답이 없음이다. `bootstrap`의 코드는 `<SVC>`가 되는 단계(`asuser`, `sudo`)의 실패일 수도 있다(그때는 대개 `1`이다). `no-file`이나 `link`이면 launchd에 남아 있는 작업은 내리지 않는다.
 
 `action=notify-mac`, `notify-login`(로그인 안내), `notify-service_down`, `notify-service_back`은 그 알림을 시켰다는 뜻이고 도착했다는 뜻이 아니다. 알림 줄의 끝에 `-failed`가 붙은 줄이 이어지면 보내지 못한 것이다(폰은 구독이나 VAPID 키가 없거나, `<SVC>`의 Keychain을 읽지 못했거나, 푸시 서비스가 받지 않았거나, 설치된 `pbl-gateway`가 `--notify`를 모르는 옛 버전인 경우다). 세 번까지 다시 보낸다. `test-mac-…`, `test-phone-…`은 시험 알림의 결과다(`sent`, `failed`, 화면 사용자가 없으면 `nobody`).
 
@@ -431,7 +431,7 @@ tail -n 20 /var/db/pbl-keeper/log
   /usr/bin/log show --last 1d --info --style compact --predicate 'eventMessage CONTAINS "unloading job" AND eventMessage CONTAINS "local.pbl.gateway"'
   ```
   `unloadJobs: unloading job … local.pbl.gateway`가 보이면 그 시각에 앱이 종료되며 내려간 것이다.
-- 업그레이드 결과에 "터미널에 묶였음"이 있으면 Dock에서 터미널을 종료하지 않는다. 묶임을 풀려면 지킴이가 도는 것을 확인한 뒤(위 표의 마지막 줄) 6절의 서비스 정지와 재개를 한다. 그러면 지킴이가 다시 켠다.
+- 업그레이드 결과에 "터미널에 묶였음"이 있으면 Dock에서 터미널을 종료하지 않는다. 묶임을 풀려면 지킴이가 도는 것을 확인한 뒤(위 표의 마지막 줄) 6절의 서비스 정지와 재개를 한다. 그러면 지킴이가 다시 켠다. **설치본이 `m6-install-12`이거나 결과의 "지킴이 기록"에 `bootstrap` 실패가 있으면 하지 않는다.** 그 지킴이는 다시 켜지 못해 서비스가 꺼진 채 남는다. 이미 했으면 [6절](#6-정지와-재개)의 "지킴이가 켜지 못하는 Mac"의 명령으로 올린다.
 
 ### CONFIG_INVALID 이유
 

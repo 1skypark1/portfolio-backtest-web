@@ -104,7 +104,7 @@ at_tag() {
   touch "$tmp/before"
   note installed "일부만 바뀌었을 수 있습니다"
   # A tag from before the keeper is installed by develop's script: its own follows links in the service user's home as
-  # root, and knows neither the keeper nor the keeper's plist.
+  # root, and does not know the keeper.
   if [ ! -e ops/pbl-keeper.sh ]; then installer=(bash "$tmp/install.sh" --source "$PWD"); fi
   if ! quiet "${installer[@]}" --service-user "$svc" --port "$port" --yes; then
     # Its first change is this binary.
@@ -236,7 +236,7 @@ status_facts() {
 test_alerts() {
   local told code=0 mac phone result
   testing=1
-  printf '      시험 알림을 보냅니다. 지킴이가 1~2분 안에 이 Mac에 「시험 알림입니다」라는 창(닫을 때까지 남습니다)을, 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」를 한 번씩 보냅니다.\n      (시험이라 지금 서비스의 상태와는 상관이 없습니다. 폰의 앱이 옛 버전이면 「확인할 일이 있습니다」로 보입니다.)\n' >&3
+  printf '      시험 알림을 보냅니다. 지킴이가 1~2분 안에 이 Mac에 「시험 알림입니다」, 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」를 한 번씩 보냅니다.\n      (시험이라 지금 서비스의 상태와는 상관이 없습니다. 폰의 앱이 옛 버전이면 「확인할 일이 있습니다」로 보입니다.)\n' >&3
   # Held when this script had to start the service itself.
   if ! keeper_there; then
     result="보내지 못함(지킴이가 설치되어 있지 않음)"

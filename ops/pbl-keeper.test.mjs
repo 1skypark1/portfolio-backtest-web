@@ -240,6 +240,13 @@ test('keeper: a launchctl that refuses is in the log, with the command and its c
   writeFileSync(join(h.root, 'bin/launchctl'), readFileSync(join(h.root, 'bin/launchctl'), 'utf8').replace('case "$1" in\n', '[ "$1" != bootstrap ] || exec sleep 60\ncase "$1" in\n'))
   h.run()
   assert.deepEqual(h.failures(), ['bootstrap-failed code=no-answer'])
+  // Also behind a sudo, which hands on no signal from its own process group.
+  const k = fixture({ from: short })
+  k.absent()
+  writeFileSync(join(k.root, 'bin/launchctl'), readFileSync(join(k.root, 'bin/launchctl'), 'utf8').replace('case "$1" in\n', `if [ "$1" = asuser ]; then trap '' TERM; sleep 60 & echo $! > '${k.stub}/behind'; wait; exit; fi\ncase "$1" in\n`))
+  k.run()
+  assert.deepEqual(k.failures(), ['bootstrap-failed code=no-answer'])
+  assert.throws(() => process.kill(Number(k.file('behind')), 0), { code: 'ESRCH' })
 })
 
 test('keeper: a plist that is missing, a link or no plain file is not loaded, and the log says so', () => {
@@ -255,6 +262,12 @@ test('keeper: a plist that is missing, a link or no plain file is not loaded, an
     spoil(f)
     assert.deepEqual(f.run(), [])
     assert.deepEqual([f.known().state, f.failures()], ['down', [`bootstrap-failed code=${code}`]])
+    // A job that is still there is not unloaded for it: launchd would let go of the port, and nothing could load it again.
+    const g = broken()
+    spoil(g)
+    const did = [0, 1, 3, 7].flatMap((m) => g.run(T0 + m * 60))
+    assert.deepEqual(did, Array(4).fill(`kickstart ${JOB}`))
+    assert.deepEqual(g.failures(), Array(2).fill(`bootstrap-failed code=${code}`))
   }
 })
 
@@ -790,6 +803,10 @@ test('keeper: a window nobody answers holds up nothing, and there is never more 
     const [third, ...more] = open()
     assert.deepEqual([more, lives(third), lives(second)], [[], true, false])
     assert.equal(f.alerts().at(-1), LOGIN)
+    // The stand-in closes whatever is open; the real one what these words match.
+    const shown = f.alerts().filter((a) => a.includes('osascript')).map((a) => a.replace(/^.*#501 /, ''))
+    for (const args of shown) assert.match(args, new RegExp(f.file('closed').split('\n')[0].replace(/^-f /, '')))
+    assert.doesNotMatch(TEST.replace(/^.*#501 /, ''), new RegExp(f.file('closed').split('\n')[0].replace(/^-f /, '')))
     assert.deepEqual(f.notes().filter((n) => n.endsWith('-failed')), [], 'an open window is no failure')
     // A test does not take the place of a real one.
     writeFileSync(join(f.state, 'test-asked'), `${T0 + 21 * 60}\n`)
