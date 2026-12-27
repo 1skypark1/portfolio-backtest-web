@@ -395,8 +395,9 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                   {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
                   {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
                     <div className="acct-actions acct-actions--stacked">
-                      {/* Keeping stands where the press that asked was, so a second press there cancels nothing. */}
-                      <button type="button" className="btn acct-btn" data-testid="target-keep" onClick={() => on.setCancelFor(null)}>
+                      {/* Keeping stands where the press that asked was, so a second press there cancels nothing.
+                          It promises nothing while the cancel is on its way. */}
+                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={ui.busy} onClick={() => (ui.busy ? undefined : on.setCancelFor(null))}>
                         그대로 두기
                       </button>
                       {/* Kept focusable while it waits, so that the focus is not lost with the press. */}

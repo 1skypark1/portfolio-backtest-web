@@ -463,6 +463,10 @@ test.describe('home', () => {
     await expect(confirm).toHaveCSS('opacity', '0.45')
     await expect(confirm).toBeFocused()
     await page.keyboard.press('Enter')
+    // What is sent cannot be kept back: 그대로 두기 does not close the question meanwhile.
+    await expect(page.getByTestId('target-keep')).toHaveAttribute('aria-disabled', 'true')
+    await page.getByTestId('target-keep').click({ force: true })
+    await expect(confirm).toBeVisible()
     answer()
     await expect(page.getByTestId('target-cancel')).toBeFocused()
     for (let i = 0; i < 3; i += 1) await page.keyboard.press('Enter')
