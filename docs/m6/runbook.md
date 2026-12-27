@@ -297,7 +297,7 @@ sudo launchctl enable gui/$(id -u <SVC>)/local.pbl.gateway
 
 2분 뒤 `pblx status`로 확인한다. 로그에 `START LAUNCHD_SOCKET_MISSING`이 나오면 7절 "포트가 이미 쓰일 때"다. `launchctl bootstrap`을 터미널에서 직접 하지 않는다([이유](#서비스가-꺼졌을-때)).
 
-**지킴이가 없는 Mac**(`m6-install-11`까지의 설치본, 지킴이를 지운 뒤)과 **지킴이가 켜지 못하는 Mac**(`m6-install-12`, 기록에 `bootstrap-failed`가 이어질 때)에서는 표시를 풀어도 켜지지 않는다. 이때만 `enable` 뒤에 직접 올린다. 서비스가 터미널에 묶이므로 Dock에서 터미널을 종료하지 않는다:
+**지킴이가 없는 Mac**(`m6-install-11`까지의 설치본, 지킴이를 지운 뒤)과 **지킴이가 켜지 못하는 Mac**(`m6-install-12`, 기록에 `bootstrap-failed`가 이어질 때)에서는 표시를 풀어도 켜지지 않는다. 코드가 `no-file`이나 `link`이면 [3절](#3-빌드와-설치)대로 다시 설치한다. 나머지는 이때만 `enable` 뒤에 직접 올린다. 서비스가 터미널에 묶이므로 Dock에서 터미널을 종료하지 않는다:
 
 ```bash
 sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
@@ -431,7 +431,7 @@ tail -n 20 /var/db/pbl-keeper/log
   /usr/bin/log show --last 1d --info --style compact --predicate 'eventMessage CONTAINS "unloading job" AND eventMessage CONTAINS "local.pbl.gateway"'
   ```
   `unloadJobs: unloading job … local.pbl.gateway`가 보이면 그 시각에 앱이 종료되며 내려간 것이다.
-- 업그레이드 결과에 "터미널에 묶였음"이 있으면 Dock에서 터미널을 종료하지 않는다. 묶임을 풀려면 지킴이가 도는 것을 확인한 뒤(위 표의 마지막 줄) 6절의 서비스 정지와 재개를 한다. 그러면 지킴이가 다시 켠다. **설치본이 `m6-install-12`이거나 결과의 "지킴이 기록"에 `bootstrap` 실패가 있으면 하지 않는다.** 그 지킴이는 다시 켜지 못해 서비스가 꺼진 채 남는다. 이미 했으면 [6절](#6-정지와-재개)의 "지킴이가 켜지 못하는 Mac"의 명령으로 올린다.
+- 업그레이드 결과에 "터미널에 묶였음"이 있으면 Dock에서 터미널을 종료하지 않는다. 묶임을 풀려면 지킴이가 도는 것을 확인한 뒤(위 표의 마지막 줄) 6절의 서비스 정지와 재개를 한다. 그러면 지킴이가 다시 켠다. **설치본이 `m6-install-12`이거나 결과에 "지킴이가 시간 안에 켜지 못함"이 있으면, 까닭을 알고 고칠 때까지 하지 않는다.** 그 지킴이는 다시 켜지 못해 서비스가 꺼진 채 남을 수 있다. 이미 했으면 [6절](#6-정지와-재개)의 "지킴이가 켜지 못하는 Mac"의 명령으로 올린다.
 
 ### CONFIG_INVALID 이유
 

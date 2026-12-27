@@ -130,7 +130,7 @@ bounded() {
   pid=$!
   set +m
   if ! ends_within "$pid" "$CALL_MAX"; then
-    kill -9 -- "-$pid" 2>/dev/null
+    kill -9 -- "-$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     return "$NO_ANSWER"
   fi
