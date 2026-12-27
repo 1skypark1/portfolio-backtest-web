@@ -19,6 +19,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* At double text size the font can extend above a tight line into the label. */
+:is(.phome__total, .plab__figure) .pbig__value {
+  line-height: 1.2;
+}
+
 /* Held on one line only once it is known to fit: a figure not measured yet (a closed sheet) wraps like any text. */
 .pbig__value[data-small='false'] {
   white-space: nowrap;

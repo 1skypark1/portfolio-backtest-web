@@ -117,6 +117,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Allow the full height of the digits inside each probability, including at double text size. */
+.pfut__two .pbig__value {
+  line-height: 1.2;
+}
+
 .pfut__agerow {
   display: flex;
   flex-wrap: wrap;
