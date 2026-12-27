@@ -317,7 +317,7 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
  * This holds while planSync.ts asks of a version only whether it is 0, equal to another or newer than it. Code that
  * reckons with the numbers themselves (base + 1) needs them back in the key.
  */
-function keyOf(w: World): string {
+function keyOf(w: World, textId: (text: string | null) => number | null): string {
   const { form: f, generation: _, seq: __, note, wipes, op, base, other, locked, pending, ...client } = w.client
   const current = op?.id
   const opBase = op && 'base' in op ? op.base : 0
@@ -338,31 +338,31 @@ function keyOf(w: World): string {
   ])].filter((v) => v > 0).sort((a, b) => a - b)
   const rank = (version: number) => (version === 0 ? 0 : named.indexOf(version) + 1)
   const answerKey = (a: Answer | null) =>
-    a === null || a === 'deleted' || 'status' in a ? a : 'saved' in a ? { saved: rank(a.saved) } : { version: rank(a.version), text: a.text }
+    a === null || a === 'deleted' || 'status' in a ? a : 'saved' in a ? { saved: rank(a.saved) } : { version: rank(a.version), text: textId(a.text) }
   return JSON.stringify([
-    documentText(f, MONTH),
-    client,
-    base && { ...base, version: rank(base.version) },
-    other && { ...other, version: rank(other.version) },
+    textId(documentText(f, MONTH)),
+    { ...client, firsts: client.firsts.map(textId), sinceDelete: client.sinceDelete.map(textId) },
+    base && { ...base, text: textId(base.text), version: rank(base.version) },
+    other && { ...other, text: textId(other.text), version: rank(other.version) },
     locked && { ...locked, version: rank(locked.version) },
-    pending.map((p) => ({ ...p, base: rank(p.base) })),
+    pending.map((p) => ({ ...p, text: textId(p.text), base: rank(p.base) })),
     wipes > 0,
     // the wording reads these notes
     note?.kind === 'deleted' || note?.kind === 'reappeared' ? note.kind : null,
     note?.kind === 'saveFailed' || note?.kind === 'deleteFailed' ? [note.kind, note.code] : null,
-    op && { ...op, id: 0, base: rank(opBase) },
-    [rank(w.server.version), w.server.text],
+    op && { ...op, text: 'text' in op ? textId(op.text) : undefined, id: 0, base: rank(opBase) },
+    [rank(w.server.version), textId(w.server.text)],
     w.unreadable,
     // of a request's number only this counts: whether the screen still waits to see that write arrive
-    named.map((v) => [w.history[v]!.by, w.history[v]!.text, w.unanswered.some((u) => u.id === w.history[v]!.id)]),
+    named.map((v) => [w.history[v]!.by, textId(w.history[v]!.text), w.unanswered.some((u) => u.id === w.history[v]!.id)]),
     // what another device ever wrote: a write of the screen's with that very text is not told apart from it
-    [...new Set(Object.values(w.history).flatMap((h) => (h.by === 'other' ? [h.text] : [])))].sort(),
+    [...new Set(Object.values(w.history).flatMap((h) => (h.by === 'other' ? [h.text] : [])))].sort().map(textId),
     w.session,
     rank(w.observed),
     w.moved,
     w.sawGone,
-    w.unanswered.map((u) => [u.id === current, rank(u.base), u.text, u.failed, u.afterDelete]),
-    w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? rank(n.request.version) : 0, 'body' in n.request ? n.request.body : '', answerKey(n.answer)]),
+    w.unanswered.map((u) => [u.id === current, rank(u.base), textId(u.text), u.failed, u.afterDelete]),
+    w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? rank(n.request.version) : 0, 'body' in n.request ? textId(n.request.body) : '', answerKey(n.answer)]),
     w.others,
     w.sent,
   ])
@@ -386,7 +386,19 @@ type Trail = { label: string; before: Trail } | null
 const textOfTrail = (trail: Trail): string => (trail === null ? '' : `${textOfTrail(trail.before)}\n  ${trail.label}`)
 
 function explore(start: World, bounds: Bounds): number {
-  const seen = new Set<string>([markOf(keyOf(start))])
+  // Intern complete document strings within this search only. Equal IDs mean byte-for-byte equal text.
+  // Keep null distinct from every document, and keep the full documents in the model and its assertions.
+  const documents = new Map<string, number>()
+  const textId = (text: string | null) => {
+    if (text === null) return null
+    const known = documents.get(text)
+    if (known !== undefined) return known
+    const id = documents.size
+    documents.set(text, id)
+    return id
+  }
+  const mark = (world: World) => markOf(keyOf(world, textId))
+  const seen = new Set<string>([mark(start)])
   // breadth first, so that a failure is reported with a shortest trail
   let layer: { world: World; trail: Trail }[] = [{ world: start, trail: null }]
   while (layer.length > 0) {
@@ -396,7 +408,7 @@ function explore(start: World, bounds: Bounds): number {
         const text = () => textOfTrail({ label, before: trail })
         const after = make(text)
         check(after, text)
-        const key = markOf(keyOf(after))
+        const key = mark(after)
         if (seen.has(key)) continue
         seen.add(key)
         next.push({ world: after, trail: { label, before: trail } })
