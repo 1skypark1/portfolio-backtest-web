@@ -41,16 +41,16 @@
 
 ## GitHub에서 병합
 
-`git push origin HEAD:refs/heads/land/<이름>`으로 올리면 `land.yml`이 최신 `develop`을 합치고, 그 결과에서 바꾼 경로가 필요로 하는 검사를 돌리고, 모두 통과하면 `develop`에 올린다([ADR 0008](../adr/0008-land-from-github.md)). Mac을 쓰지 않으므로 클라우드 세션도 끝까지 병합한다. 검토와 기록은 `ops/land.sh`로 병합할 때와 같이 먼저 끝낸다.
+`git push origin HEAD:refs/heads/land/<이름>`(이름에 `/`가 있으면 첫 job이 거부한다)으로 올리면 `land.yml`이 최신 `develop`을 합치고, 그 결과에서 바꾼 경로가 필요로 하는 검사를 돌리고, 모두 통과하면 `develop`에 올린다([ADR 0008](../adr/0008-land-from-github.md)). Mac을 쓰지 않으므로 클라우드 세션도 끝까지 병합한다. 검토와 기록은 `ops/land.sh`로 병합할 때와 같이 먼저 끝낸다.
 
-- **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 켜려면 규칙 `develop: pull request`에 GitHub Actions 예외도 있어야 한다. 둘 다 소유자 승인 항목이다. 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
-- **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다), `.github/workflows/`(GitHub의 토큰이 올릴 수 없다), macOS 전용 코드가 든 Rust 파일(Linux에서는 컴파일되지 않는다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
+- **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 규칙 `develop: pull request`의 배포 키 예외와 환경 `land`의 비밀값 `LAND_DEPLOY_KEY`도 있어야 한다([저장소 설정](#저장소-설정-2026-12-17에-적용-develop-규칙은-2026-12-26과-27에-바꿈)). 2026-12-27 소유자 승인. 끄려면 변수를 지운다(`gh variable delete LAND_PUSH`). 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
+- **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다), `.github/workflows/`(이 길의 검사와 키를 이 길로 바꾸지 않는다), macOS 전용 코드가 든 Rust 파일(Linux에서는 컴파일되지 않는다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
 - **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돈다. Rust 시험과 e2e(다섯 조각)까지 모두 Linux에서 돌고, e2e는 한글 줄바꿈이 맞도록 Pretendard 글꼴을 깐다. macOS에서만 드러나는 실패는 보지 못한다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
 - **순서:** 한 번에 하나이고 나머지는 차례를 기다린다(`queue: max`). 도는 사이 `ops/land.sh`가 `develop`을 옮기면 올리지 않는다. 그 실행의 job을 모두 다시 돌린다(`gh run rerun <id>`).
-- **병합 뒤:** `land/` 브랜치를 지우고 `develop`의 CI를 시작시킨다. 원본 체크아웃은 다음 `ops/land.sh`나 `ops/original-checkout.sh pull`이 맞춘다.
+- **병합 뒤:** `land/` 브랜치를 지운다. 배포 키로 올린 push라 `develop`의 CI가 저절로 돈다. 원본 체크아웃은 다음 `ops/land.sh`나 `ops/original-checkout.sh pull`이 맞춘다.
 - **충돌:** `develop`과 깨끗하게 합쳐지지 않으면 첫 job이 멈춘다. 브랜치에 `develop`을 합쳐 풀고 다시 올린다. `docs/history.md`는 누구나 맨 위에 더하므로 양쪽을 모두 남긴다(`.gitattributes`의 `merge=union`).
 - **물리기:** 올린 뒤 브랜치를 바꾸거나 지워도 기다리던 실행은 처음 올린 커밋을 병합한다. 그만두려면 그 실행을 취소한다(`gh run cancel <id>`).
-- **유출 검사:** gitleaks가 전체 이력과 새 커밋 메시지를 보고, 메시지의 세션 링크를 거부한다. 저장소 밖 단어 목록은 소유자 Mac의 훅에만 있어, 클라우드에서 올린 커밋에는 걸리지 않는다.
+- **유출 검사:** gitleaks가 전체 이력과 새 커밋 메시지를 보고, 메시지의 세션 링크를 거부한다. 저장소 밖 단어 목록은 소유자 Mac의 훅에만 있어, 클라우드에서 올린 커밋에는 걸리지 않는다. 새로 만든 클론은 커밋하기 전에 원본 체크아웃의 `user.name`과 `user.email`(noreply 주소)을 옮겨 적는다. 빠뜨리면 이 Mac의 훅이 push를 막는데, `ops/land.sh`에서는 검사가 다 끝난 뒤에야 드러난다(2026-12-27).
 - **신뢰:** 고르고 판정하고 올리는 스크립트는 `develop`의 것이 돈다. 워크플로 파일은 올린 브랜치의 것이라, 그것을 바꾼 브랜치는 첫 job이 거부한다. 실수를 막는 장치이고 경계가 아니다. `land/`에 올릴 수 있는 것은 저장소에 쓸 수 있는 사람뿐이고, 포크의 PR은 이 워크플로를 돌리지 못한다.
 
 ## 바꾼 경로별 검사
@@ -134,20 +134,22 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 
 `lock-owner-issues`는 저장소 소유자가 이슈를 열면 그 이슈를 잠근다(`issues: write`만 가진다. 코드를 체크아웃하지 않는다). 소유자의 이슈는 권한 확인 없이 도는 에이전트의 작업 지시이므로, 외부인의 댓글이 그 안에 들어가면 안 된다. 잠긴 이슈에는 소유자와 쓰기 권한이 있는 협업자만 댓글을 단다. 외부인의 이슈는 잠기지 않는다. 소유자가 읽고 확인한 뒤 새 작업 이슈로 옮겨 적는다. 이 워크플로는 `opened`만 보므로 이미 열린 이슈는 잠그지 않는다(전환 때 다시 만드는 이슈는 저장소가 비공개일 때 만들어 이 워크플로가 건너뛰므로, 복사 도구가 잠근다).
 
-## 저장소 설정 (2026-12-17에 적용, `develop` 규칙은 2026-12-26에 바꿈)
+## 저장소 설정 (2026-12-17에 적용, `develop` 규칙은 2026-12-26과 27에 바꿈)
 
 워크플로 파일로는 정할 수 없는 설정이다. 설정 변경은 소유자의 승인 항목이다(AGENTS.md).
 
 - **Settings → Actions → General**
   - Fork pull request workflows from outside collaborators: **Require approval for all outside collaborators**. 외부인 PR의 CI는 매번 승인한다. 승인 전에 PR이 바꾼 워크플로와 `ops/`를 읽는다. PR의 워크플로 파일이 그 PR에서는 PR의 것으로 돈다.
   - 같은 곳의 "Send write tokens to workflows from fork pull requests"와 "Send secrets and variables to workflows from fork pull requests"는 **끈다**(기본값). `ci.yml`은 `pull_request`만 쓰고 비밀값을 읽지 않는다. `pull_request_target`은 `data-gate.yml` 하나만 쓴다([신뢰 경계](#신뢰-경계)). 이 트리거는 외부인 PR의 실행 승인과 상관없이 돌지만 기준 커밋의 코드로 API만 읽고 상태를 올린다.
-  - Workflow permissions: **Read repository contents and packages permissions**. "Allow GitHub Actions to create and approve pull requests"는 끈다. 워크플로가 쓰기 권한을 쓰는 곳은 `lock-owner-issues`의 `issues: write`, `data-gate.yml`의 `statuses: write`, `land.yml` 마지막 job의 `contents: write`와 `actions: write`다.
+  - Workflow permissions: **Read repository contents and packages permissions**. "Allow GitHub Actions to create and approve pull requests"는 끈다. 워크플로가 쓰기 권한을 쓰는 곳은 `lock-owner-issues`의 `issues: write`, `data-gate.yml`의 `statuses: write`다. `land.yml`은 이 토큰으로 쓰지 않고 배포 키로 올린다.
   - Actions permissions: **Require actions to be pinned to a full-length commit SHA**를 켠다. 워크플로의 모든 액션은 이미 SHA로 고정돼 있다(`# vX.Y.Z` 주석). 올릴 때는 SHA와 주석을 함께 바꾸고 `ops/ci-workflow.test.mjs`를 돌린다.
 - **Settings → Actions → Policies**: GitHub은 2026-12-02부터 공개 저장소의 `pull_request_target`을 기본으로 차단한다. 정책 **data-gate: allow pull_request_target**이 `.github/workflows/data-gate.yml` 한 파일에만 `pull_request_target`과 `workflow_dispatch`를 허용한다(2026-12-17 소유자 승인). 이 정책이 없거나 파일 이름을 바꾸면 PR의 `data-gate` 실행이 `startup_failure`로 끝나고 상태가 올라오지 않는다.
 - **Settings → General → Pull Requests**: **Allow auto-merge**는 켜져 있지만 쓰지 않는다([외부인의 PR](#외부인의-pr)).
+- **Settings → Deploy keys**: 쓰기 키 하나, `land.yml (develop)`. 규칙의 예외가 쓰기 배포 키 전부에 걸리므로 다른 쓰기 키를 더하지 않는다. 바꾸려면 새 키를 환경에 넣고 옛 키를 지운다.
+- **Settings → Environments → `land`**: 배포 브랜치는 `land/*`만. 비밀값 `LAND_DEPLOY_KEY`는 위 키의 개인 키다. 개인 키의 사본은 다른 곳에 두지 않는다.
 - **Settings → Rules → Rulesets**([ADR 0007](../adr/0007-land-with-a-local-gate.md))
   - `develop`, `main`: **Block force pushes**, **Restrict deletions**. 예외가 없어 소유자에게도 걸린다. `main`의 fast-forward 규칙은 `pre-push` 훅에 있다([브랜치](process.md#브랜치)).
-  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `data-gate`, 최신 기준 요구. `macos`는 2026-12-26에 job과 함께 뺐다). 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)만 예외("Always")라서 `ops/land.sh`의 push가 통과한다. 나중에 초대한 협업자는 PR로만 올린다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
+  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `data-gate`, 최신 기준 요구. `macos`는 2026-12-26에 job과 함께 뺐다). 예외("Always")는 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)와 배포 키다. 앞의 것으로 `ops/land.sh`의 push가, 뒤의 것으로 [GitHub에서 병합](#github에서-병합)의 push가 통과한다. 나중에 초대한 협업자는 `develop`에 직접 올리지 못하지만 `land/` 브랜치로는 병합할 수 있다. 초대하기 전에 [ADR 0008](../adr/0008-land-from-github.md)의 조건을 먼저 푼다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
 
 ## 한계와 아직 모르는 것
 
