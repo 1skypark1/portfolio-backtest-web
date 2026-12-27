@@ -35,6 +35,8 @@
 
 **계획 줄의 `match`([#193](https://github.com/1skypark1/portfolio-backtest-web/issues/193)):** 체결 없이 끝난 주문, 다른 계획에 묶인 주문, 계획이 나오기 전의 주문은 더는 "수량이 다름"을 만들지 않는다(CONTRACT §8.5 P11). 설치된 게이트웨이에는 아직 없고 다음 릴리스에 들어간다. 한계: 계획 직전에 냈는데 목록에 늦게 나온 주문은 "아직 안 냄"으로 보인다.
 
+**하한에 정확히 닿는 매도([#199](https://github.com/1skypark1/portfolio-backtest-web/issues/199)):** 하한이 목표 비중과 같은 종목(또는 하한 없이 `bandBp`가 0인 종목)을 팔아 도착 금액에 정확히 닿는 계획은 더는 `PLAN_INVARIANT`로 멈추지 않는다(CONTRACT §8.5 P10 (f)). 설치된 게이트웨이에는 아직 없다.
+
 **게이트웨이 데이터 폴더([#64](https://github.com/1skypark1/portfolio-backtest-web/issues/64)):** `dataDir`을 설정하면 `/data/` 요청에 원본 체크아웃의 갱신 데이터를 제공한다. 경로 설정과 소유자가 수용한 경합은 [M6 런북](m6/runbook.md#settingsjson)에 있다. 설치와 실제 설정 반영은 [#66](https://github.com/1skypark1/portfolio-backtest-web/issues/66)에서 소유자가 진행한다.
 
 **설치·업그레이드 신뢰성([#67](https://github.com/1skypark1/portfolio-backtest-web/issues/67)):** 빌드·설치 절차와 지침은 #68, 원/달러 조사 결과는 #71. 원/달러가 늦을 때의 「기준일」 도움말은 #72, 설치 확인은 #69, 시작 거부 로그는 #70, 최종 검토 대응은 #73에서 마쳤다. 소유자 검증은 #66에 남아 있다.
