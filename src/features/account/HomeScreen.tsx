@@ -96,7 +96,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const [problem, setProblem] = useState('')
 
   const afterDrawn = useAfterDrawn()
-  const focusCard = (testId: 'target-cancel' | 'target-open'): void => afterDrawn(() => focusNowIfLost(`[data-testid="${testId}"]`))
+  const focusCard = (testId: 'target-cancel' | 'target-keep' | 'target-open'): void => afterDrawn(() => focusNowIfLost(`[data-testid="${testId}"]`))
   /** What waits is not the change the confirmation was opened for: the confirmation closes and says so. */
   const moved = (waiting: boolean): void => {
     setCancelFor(null)
@@ -147,7 +147,10 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       onOpenTab={onOpenTab}
       on={{
         setConfirmHalt,
-        setCancelFor,
+        setCancelFor: (change) => {
+          setCancelFor(change)
+          focusCard(change ? 'target-keep' : 'target-cancel')
+        },
         setTargetOpen,
         // The same way as on the phone: what becomes of it is kept and said by `flight.ts`, wherever the owner goes.
         halt: () => requestHalt(gateway),
@@ -391,7 +394,11 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                   {pendingView ? <TargetSummary view={pendingView} /> : null}
                   {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
                   {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
-                    <div className="acct-actions">
+                    <div className="acct-actions acct-actions--stacked">
+                      {/* Keeping stands where the press that asked was, so a second press there cancels nothing. */}
+                      <button type="button" className="btn acct-btn" data-testid="target-keep" onClick={() => on.setCancelFor(null)}>
+                        그대로 두기
+                      </button>
                       {/* Kept focusable while it waits, so that the focus is not lost with the press. */}
                       <button
                         type="button"
@@ -401,9 +408,6 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                         data-testid="target-cancel-confirm"
                       >
                         대기 중인 변경 취소
-                      </button>
-                      <button type="button" className="btn acct-btn" onClick={() => on.setCancelFor(null)}>
-                        그대로 두기
                       </button>
                     </div>
                   ) : (

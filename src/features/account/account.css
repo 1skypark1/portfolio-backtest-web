@@ -199,6 +199,12 @@
   justify-content: flex-end;
 }
 
+/* One under the other, each with the whole width of the button they took the place of. */
+.acct-actions--stacked {
+  display: grid;
+  align-items: stretch;
+}
+
 .acct-input {
   min-height: var(--touch);
 }

@@ -442,6 +442,57 @@ test.describe('home', () => {
     })
   }
 
+  test('presses while a cancel waits, and Enter after its refusal, send nothing more (#201)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    let answer = () => {}
+    let sent = 0
+    await page.route('**/api/v1/target/pending?*', async (route) => {
+      sent += 1
+      await new Promise<void>((done) => (answer = done))
+      await route.fallback()
+    })
+    await page.getByTestId('target-cancel').click()
+    const confirm = page.getByTestId('target-cancel-confirm')
+    await confirm.focus()
+    gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed' } }
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Enter')
+    await expect.poll(() => sent).toBe(1)
+    await expect(confirm).toHaveAttribute('aria-disabled', 'true')
+    await expect(confirm).toHaveCSS('opacity', '0.45')
+    await expect(confirm).toBeFocused()
+    await page.keyboard.press('Enter')
+    answer()
+    await expect(page.getByTestId('target-cancel')).toBeFocused()
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Enter')
+    await page.waitForTimeout(300)
+    expect(sent).toBe(1)
+    expect(gw.target.pending).not.toBeNull()
+  })
+
+  for (const width of [820, 1280]) {
+    test(`a second press where 변경 취소 was does not confirm the cancel, at ${width}`, async ({ page }) => {
+      const gw = freshGateway()
+      await page.setViewportSize({ width, height: 900 })
+      await start(page, gw)
+      await openTab(page, 'home')
+      const ask = page.getByTestId('target-cancel')
+      await ask.scrollIntoViewIfNeeded()
+      const box = (await ask.boundingBox())!
+      await ask.click()
+      // The safe answer takes the whole place of what was pressed, and the focus with it: the screen does not move.
+      const keep = page.getByTestId('target-keep')
+      await expect(keep).toBeFocused()
+      expect(await keep.boundingBox()).toEqual(box)
+      const confirm = (await page.getByTestId('target-cancel-confirm').boundingBox())!
+      expect(confirm.y).toBeGreaterThanOrEqual(box.y + box.height)
+      await keep.click()
+      await expect(ask).toBeFocused()
+      expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(0)
+    })
+  }
+
   test('a cancel being confirmed closes and says so when a reread shows another change (#168)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)

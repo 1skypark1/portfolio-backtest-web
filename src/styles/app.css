@@ -273,6 +273,12 @@ code {
   cursor: not-allowed;
 }
 
+/* What keeps the focus while it waits for an answer looks the same as what is off. The phone's screens have their own. */
+.app:not([data-phone='true']) .btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn--quiet {
   min-height: 28px;
   padding: 0 var(--space-2);
