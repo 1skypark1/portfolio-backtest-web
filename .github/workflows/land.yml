@@ -3,7 +3,10 @@
 # ops/paths.sh) on that merge, and pushes it to develop when all of them pass. One landing at a time, in order.
 #
 # A data or engine change is refused here: check:data needs the real data, so it lands on the owner's Mac (ops/land.sh). So
-# is a change of .github/workflows/, which the token of a workflow may not push.
+# is a change of .github/workflows/: this file's own checks and the key below must not be changed by the route they guard.
+# In this file only the last job gets the key that may push to develop: a deploy key in the environment `land`, which opens
+# to `land/<name>` branches alone. Whoever can push such a branch can reach the key, so the owner stays the only writer
+# (ADR 0008). A repository of a personal account cannot let the GitHub Actions app past a rule instead.
 # The push happens only while the repository variable LAND_PUSH is `on` (docs/harness/ci.md); otherwise the run stops after
 # the checks and says so. Only people who can write to the repository can push a `land/` branch, so no outside code runs here.
 # The scripts that plan, judge and push are develop's. This file is the pushed branch's own, so a branch that changes it is
@@ -29,6 +32,8 @@ concurrency:
 jobs:
   plan:
     name: plan
+    # The landing deletes its branch with the deploy key, and that push must not start a landing of its own.
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -319,12 +324,12 @@ jobs:
   land:
     name: land
     needs: [plan, secrets, web, tools, rust, e2e]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: write
+    environment:
+      name: land
+      deployment: false
     env:
       BASE: ${{ needs.plan.outputs.base }}
       HEAD: ${{ needs.plan.outputs.head }}
@@ -347,17 +352,25 @@ jobs:
       - name: Push to develop
         env:
           LAND_PUSH: ${{ vars.LAND_PUSH }}
-          GH_TOKEN: ${{ github.token }}
+          LAND_DEPLOY_KEY: ${{ secrets.LAND_DEPLOY_KEY }}
           REPO: ${{ github.repository }}
         run: |
           if [ "$LAND_PUSH" != on ]; then
             echo "The checks passed. LAND_PUSH is not on, so develop is unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          gh auth setup-git
+          [ -n "$LAND_DEPLOY_KEY" ] || { echo "land: the environment \`land\` holds no LAND_DEPLOY_KEY; develop is unchanged" >&2; exit 1; }
+          umask 077
+          ssh="$(mktemp -d "$RUNNER_TEMP/land-ssh.XXXXXX")"
+          trap 'rm -rf "$ssh"' EXIT
+          printf '%s\n' "$LAND_DEPLOY_KEY" > "$ssh/key"
+          unset LAND_DEPLOY_KEY
+          # GitHub's published host key (https://api.github.com/meta), so no other host can answer.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $ssh/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh/known_hosts"
+          git remote set-url --push origin "git@github.com:$REPO.git"
+          # Unlike a push with the workflow's own token, this one starts develop's CI by itself.
           bash "$RUNNER_TEMP/land-ci.sh" push "$BASE" "$HEAD" "$TREE" | tee -a "$GITHUB_STEP_SUMMARY"
-          # A push with this token starts no workflow, so the full run on develop is asked for.
-          gh workflow run ci.yml -R "$REPO" --ref develop || echo "::warning::develop's CI did not start; run it by hand"
           # Only the commit that landed is removed: a newer push to the branch stays.
           git push -q --force-with-lease="refs/heads/$LAND_BRANCH:$HEAD" origin ":refs/heads/$LAND_BRANCH" ||
             echo "::warning::$LAND_BRANCH was not deleted; it has moved or is gone"

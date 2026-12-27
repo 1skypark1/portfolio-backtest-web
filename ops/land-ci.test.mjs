@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -111,6 +111,20 @@ test('data, engine and workflow changes, a conflict and an empty branch are refu
   assert.match(repo().run(repo().job(), 'plan').out, /nothing to land/)
 })
 
+test('a branch name with a second slash is refused with the reason, since the key does not open to it', () => {
+  const said = (name) => {
+    process.env.LAND_BRANCH = name
+    try {
+      const r = repo()
+      r.commit(r.work, { 'docs/x.md': 'x\n' })
+      return r.run(r.job(), 'plan')
+    } finally { delete process.env.LAND_BRANCH }
+  }
+  const bad = said('land/me/x')
+  assert.equal(bad.status, 1); assert.match(bad.out, /second slash/)
+  assert.equal(said('land/x').status, 0)
+})
+
 test('a branch cannot narrow its checks with its own path map', () => {
   const r = repo()
   r.commit(r.work, { 'ops/paths.sh': 'data_path() { return 1; }\nci_checks() { :; }\n', 'src/ui/b.ts': 'b\n' })
@@ -185,19 +199,30 @@ test('the judge run as a program fails on a bad result and speaks on a good one,
   }
 })
 
-test('land.yml: one landing at a time with a queue, a write token in the last job only, and the switch before the push', () => {
+test('land.yml: one landing at a time with a queue, the deploy key in the last job only, and the switch before the push', () => {
   assert.match(workflow, /^concurrency:\n {2}group: land\n {2}queue: max\n/m)
   assert.match(workflow, /^permissions:\n {2}contents: read\n/m)
   assert.match(workflow, /^defaults:\n {2}run:\n {4}shell: bash\n/m)
   const [before, last] = workflow.split('\n  land:\n')
-  assert.doesNotMatch(before, /: write/)
-  assert.deepEqual(last.match(/\w+: write/g), ['contents: write', 'actions: write'])
-  assert.doesNotMatch(workflow, /secrets\.|pull_request/)
+  // No job may write with the workflow's token. The one key that can is in an environment that only the last job names.
+  assert.doesNotMatch(workflow, /: write|pull_request|github\.token|GITHUB_TOKEN/)
+  assert.doesNotMatch(before.replace(/^\s*#.*$/gm, ''), /secrets\s*[.[]|\(\s*secrets\s*\)|environment:/)
+  assert.deepEqual(last.match(/\$\{\{[^}]*\bsecrets\b[^}]*\}\}/g), ['${{ secrets.LAND_DEPLOY_KEY }}'])
+  for (const f of readdirSync(new URL('../.github/workflows/', import.meta.url))) {
+    if (f !== 'land.yml') assert.doesNotMatch(readFileSync(new URL(`../.github/workflows/${f}`, import.meta.url), 'utf8'), /^\s*environment:/m, f)
+  }
+  // The key leaves the environment before git runs, and its file goes with the step.
+  assert.match(last, /trap 'rm -rf "\$ssh"' EXIT[\s\S]*unset LAND_DEPLOY_KEY[\s\S]*IdentitiesOnly=yes[\s\S]*land-ci\.sh" push/)
+  // Deleting the branch is a push too, and starts no landing.
+  assert.match(before, /\n {2}plan:\n[\s\S]*?if: \$\{\{ !github\.event\.deleted \}\}/)
+  assert.match(last, /if: \$\{\{ !cancelled\(\) && !github\.event\.deleted \}\}/)
+  assert.match(last, /^ {4}environment:\n {6}name: land\n/m)
+  assert.match(last, /StrictHostKeyChecking=yes/)
   for (const job of ['plan', ...Object.keys(JOBS)]) assert.match(workflow, new RegExp(`^ {2}${job}:$`, 'm'))
   // The shards divide by their own number, so none can be left out.
   assert.match(workflow, /SHARDS: \$\{\{ strategy\.job-total \}\}[\s\S]*--shard="\$SHARD\/\$SHARDS"/)
   assert.match(last, /needs: \[plan, secrets, web, tools, rust, e2e\]/)
-  const order = ['land: every chosen check passed', 'GH_TOKEN', '"$LAND_PUSH" != on', 'land-ci.sh" push', 'gh workflow run', '--force-with-lease'].map((x) => last.indexOf(x))
+  const order = ['land: every chosen check passed', 'secrets.LAND_DEPLOY_KEY', '"$LAND_PUSH" != on', '[ -n "$LAND_DEPLOY_KEY" ]', 'land-ci.sh" push', '--force-with-lease'].map((x) => last.indexOf(x))
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `out of order: ${order}`)
   // Every script that decides is develop's copy, never the branch's.
   assert.doesNotMatch(workflow, /(bash|node) ops\/land/)
