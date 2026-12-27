@@ -11,7 +11,7 @@
 #
 # The workflow runs develop's copy of this file and of ops/land-judge.mjs, not the branch's, so a branch cut before a fix
 # lands by today's rules. stdout of `plan` holds nothing but those lines; what git says goes to stderr.
-# Every job rebuilds the merge from the same two commits, so no job but the last needs a token that can write.
+# Every job rebuilds the merge from the same two commits, so no job but the last needs a key that can write.
 set -euo pipefail
 
 die() { echo "land-ci: $*" >&2; exit 1; }
@@ -44,7 +44,7 @@ plan() {
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if data_path "$f"; then die "$f is a data or engine path, which needs check:data: land this branch on the owner's Mac with ops/land.sh"; fi
-    case "$f" in .github/workflows/*) die "$f is a workflow, which GitHub's own token may not push: land this branch on the owner's Mac with ops/land.sh" ;; esac
+    case "$f" in .github/workflows/*) die "$f is a workflow, and this route must not change its own checks: land this branch on the owner's Mac with ops/land.sh" ;; esac
     # Linux compiles none of the code behind this condition, so nothing here would see it broken.
     case "$f" in crates/*.rs)
       if { git show "$base:$f" || true; git show "HEAD:$f" || true; } 2>/dev/null | grep -c 'target_os = "macos"' >/dev/null; then
