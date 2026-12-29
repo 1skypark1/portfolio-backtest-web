@@ -155,7 +155,7 @@ function Detail({ series, onClose }: { series: MarketSeries; onClose(): void }) 
   onCloseRef.current = onClose
   useEffect(() => {
     section.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [])
+  }, [series.id])
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && !event.defaultPrevented) onCloseRef.current()

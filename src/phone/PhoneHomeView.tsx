@@ -137,7 +137,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     if (!last || last.node.isConnected) return
     focused.current = null
     focusIfLost(last.sheet ? `[data-testid="${last.sheet}"] .settings__close` : '[data-testid="home-status"]')
-  }, [data, current, status.halted, status.targetPending, healthy, planOpen, symbol, totalOpen, doubt, held, unread.account, unread.plan, unread.status, reading.account, reading.plan, reading.status])
+  })
 
   const title = <h1 className={data ? 'visually-hidden' : 'phome__h1'}>홈</h1>
   const again = reading.status || reading.account || reading.plan ? ' · 다시 읽는 중' : ''
