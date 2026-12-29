@@ -49,10 +49,12 @@ export interface ChartFrameProps {
   aside?: ReactNode
   /** Base of the PNG filename. Defaults to the title. */
   exportName?: string
+  /** Optional DOM overlay inside the canvas container (e.g. a scrub cursor that avoids redrawing ECharts). */
+  overlay?: ReactNode
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, overlay, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
@@ -149,6 +151,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
           <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
             <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
           </Suspense>
+          {overlay}
         </div>
       ) : emptyMessage === null ? null : (
         <div className="chart-frame__empty" style={compact ? undefined : { minHeight: Math.min(height, 200) }}>

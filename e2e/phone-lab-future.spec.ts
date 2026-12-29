@@ -1026,14 +1026,19 @@ async function pressPlot(page: Page, share: number): Promise<void> {
   await page.mouse.click(box.x + box.width * share, box.y + box.height / 2)
 }
 
-/** The columns of the plot, in CSS pixels from its left, that hold a solid line in the colour of the text. */
+/** The columns of the plot, in CSS pixels from its left, that hold the vertical cursor line (DOM overlay or canvas). */
 const inkColumns = (page: Page) =>
   page
     .getByTestId('forecast-chart')
-    .locator('canvas')
-    .first()
-    .evaluate((canvas) => {
-      const c = canvas as HTMLCanvasElement
+    .evaluate((chart) => {
+      const c = chart.querySelector('canvas')
+      if (!c) return []
+      const cBox = c.getBoundingClientRect()
+      const cursor = chart.querySelector('.pfut__cursor')
+      if (cursor) {
+        const box = cursor.getBoundingClientRect()
+        return [box.left - cBox.left + box.width / 2]
+      }
       // A chart may have read the wide screen's ink on its first paint, a shade off the phone's.
       const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()
       const probe = document.createElement('canvas').getContext('2d')!
