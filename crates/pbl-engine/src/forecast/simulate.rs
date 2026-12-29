@@ -1162,6 +1162,13 @@ fn search_earliest_age(input: &Input<'_>, market: &Market<'_>) -> RetirementSear
     let required = required_successes(threshold, options.paths);
     let max_failures = options.paths.saturating_sub(required);
     let current_age = plan.age_months / 12;
+    if required == 0 {
+        return RetirementSearch {
+            threshold_pct: threshold,
+            earliest_age: (current_age < plan.end_age).then_some(current_age),
+            by_age: Vec::new(),
+        };
+    }
     let housing = Arc::clone(&input.timeline.housing);
     let start = State::initial(plan);
     let mut state = State::initial(plan);

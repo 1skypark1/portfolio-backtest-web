@@ -283,6 +283,7 @@ pub struct SearchCache(Option<Searched>);
 #[derive(Debug)]
 struct Searched {
     key: String,
+    has_by_age: bool,
     main: RetirementSearch,
     lowered: RetirementSearch,
     base_key: Option<String>,
@@ -426,7 +427,10 @@ fn forecast(
         .retirement_search
         .then(|| search_key(plan_json, &options));
     let base_key = key.as_ref().map(|k| base_run_key(k, &options));
-    let known = cache.0.as_ref().filter(|s| Some(&s.key) == key.as_ref());
+    let known = cache
+        .0
+        .as_ref()
+        .filter(|s| Some(&s.key) == key.as_ref() && (options.earliest_age_only || s.has_by_age));
     let base = if options.skip_base
         && let Some(cached_base) = known.and_then(|s| {
             (s.base_key == base_key)
@@ -446,13 +450,21 @@ fn forecast(
         if let (Some(key), Some(main), Some(lowered)) =
             (key, &computed.main.retirement, &computed.lowered.retirement)
         {
-            cache.0 = Some(Searched {
-                key,
-                main: main.clone(),
-                lowered: lowered.clone(),
-                base_key,
-                base: Some(computed.clone()),
-            });
+            let has_by_age = !main.by_age.is_empty() || !lowered.by_age.is_empty();
+            let preserve_existing_full = cache
+                .0
+                .as_ref()
+                .is_some_and(|s| s.key == key && s.has_by_age && !has_by_age);
+            if !preserve_existing_full {
+                cache.0 = Some(Searched {
+                    key,
+                    has_by_age,
+                    main: main.clone(),
+                    lowered: lowered.clone(),
+                    base_key,
+                    base: Some(computed.clone()),
+                });
+            }
         }
         computed
     };
@@ -896,5 +908,59 @@ mod kernel_tests {
         };
         assert_eq!(second.base, first.base);
         assert_eq!(second.scenarios.len(), 1);
+    }
+
+    #[test]
+    fn earliest_age_only_does_not_poison_search_cache_for_full_search() {
+        let dataset = synth_dataset();
+        let plan = synth_plan(80.0);
+        let mut cache = SearchCache::default();
+        let early_opts = json!({
+            "paths": 48,
+            "seed": 19,
+            "retirementSearch": true,
+            "earliestAgeOnly": true
+        });
+        let full_opts = json!({
+            "paths": 48,
+            "seed": 19,
+            "retirementSearch": true,
+            "earliestAgeOnly": false
+        });
+        let ForecastOutcome::Ok(early) =
+            run_forecast_cached(&dataset, &plan, &early_opts, &mut cache)
+        else {
+            panic!("early forecast failed");
+        };
+        assert!(
+            early
+                .base
+                .main
+                .retirement
+                .as_ref()
+                .unwrap()
+                .by_age
+                .is_empty()
+        );
+        let ForecastOutcome::Ok(full_cached) =
+            run_forecast_cached(&dataset, &plan, &full_opts, &mut cache)
+        else {
+            panic!("full cached forecast failed");
+        };
+        let ForecastOutcome::Ok(full_uncached) = run_forecast(&dataset, &plan, &full_opts) else {
+            panic!("full uncached forecast failed");
+        };
+        assert!(
+            !full_cached
+                .base
+                .main
+                .retirement
+                .as_ref()
+                .unwrap()
+                .by_age
+                .is_empty(),
+            "full search after earliestAgeOnly must return populated byAge"
+        );
+        assert_eq!(full_cached.base, full_uncached.base);
     }
 }
