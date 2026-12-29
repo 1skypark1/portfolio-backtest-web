@@ -398,12 +398,38 @@ function readLifePlan(v: unknown): LifePlanSnapshot {
 // -------------------------------------------------------------------------------------------------------- request
 
 const BASE = '/api/v1'
+/** Hard cap for any gateway request so a blackholed socket cannot hang forever and starve the browser connection pool. */
+export const DEFAULT_TIMEOUT_MS = 15_000
+
+/** Combines an optional caller signal with a timeout; reports whether the timeout (not the caller) fired. */
+function withTimeout(caller?: AbortSignal, timeoutMs = DEFAULT_TIMEOUT_MS): { signal: AbortSignal; timedOut(): boolean; cleanup(): void } {
+  const controller = new AbortController()
+  let expired = false
+  const onCallerAbort = () => controller.abort(caller?.reason)
+  if (caller) {
+    if (caller.aborted) controller.abort(caller.reason)
+    else caller.addEventListener('abort', onCallerAbort, { once: true })
+  }
+  const timer = setTimeout(() => {
+    expired = true
+    controller.abort()
+  }, timeoutMs)
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    cleanup() {
+      clearTimeout(timer)
+      caller?.removeEventListener('abort', onCallerAbort)
+    },
+  }
+}
 
 async function send(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   // W4: anything that changes state says so. A GET needs nothing.
   if (method !== 'GET') headers['X-PBL-Request'] = '1'
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const timeout = withTimeout(signal)
   let response: Response
   try {
     response = await fetch(`${BASE}${path}`, {
@@ -412,12 +438,14 @@ async function send(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, bod
       credentials: 'same-origin',
       cache: 'no-store',
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      ...(signal ? { signal } : {}),
+      signal: timeout.signal,
     })
   } catch (error) {
-    // A cancelled request is not a gateway problem; the caller that cancelled it knows.
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    // A caller-cancelled request is not a gateway problem; a timeout is a network failure so the screen can recover.
+    if (!timeout.timedOut() && error instanceof DOMException && error.name === 'AbortError') throw error
     throw new GatewayError(0, 'network')
+  } finally {
+    timeout.cleanup()
   }
   if (response.ok) return response
   let code = `HTTP_${response.status}`
@@ -443,8 +471,8 @@ async function getJson<T>(path: string, read: (v: unknown) => T, signal?: AbortS
   return read(await readJson(await send('GET', path, undefined, signal)))
 }
 
-async function post(path: string, body?: unknown, method: 'POST' | 'DELETE' = 'POST'): Promise<void> {
-  await send(method, path, body)
+async function post(path: string, body?: unknown, method: 'POST' | 'DELETE' = 'POST', signal?: AbortSignal): Promise<void> {
+  await send(method, path, body, signal)
 }
 
 // ----------------------------------------------------------------------------------------------------- endpoints
@@ -465,7 +493,7 @@ export function getLog(query: { kind?: string; before?: number }, signal?: Abort
   return getJson(`/log${parts.length > 0 ? `?${parts.join('&')}` : ''}`, readLog, signal)
 }
 
-export const postHalt = (): Promise<void> => post('/halt')
+export const postHalt = (signal?: AbortSignal): Promise<void> => post('/halt', undefined, 'POST', signal)
 export const postSkip = (planId: string): Promise<void> => post(`/plans/${encodeURIComponent(planId)}/skip`)
 /** Cancels the waiting change the screen showed. Another one waiting (or none) is a 409 and nothing is cancelled. */
 export const deletePendingTarget = (shown: ShownChange): Promise<void> =>
@@ -527,7 +555,7 @@ export interface Gateway {
   getFillsSummary(signal?: AbortSignal): Promise<FillsSummary>
   getContribution(usd: string, signal?: AbortSignal): Promise<Contribution>
   getLog(query: { kind?: string; before?: number }, signal?: AbortSignal): Promise<LogPage>
-  postHalt(): Promise<void>
+  postHalt(signal?: AbortSignal): Promise<void>
   postSkip(planId: string): Promise<void>
   deletePendingTarget(shown: ShownChange): Promise<void>
   postTarget(target: Target): Promise<{ effectiveAt: string }>

@@ -1,7 +1,7 @@
 // Loads dataset.json and manifest.json. The public build ships without data (docs/CONTRACT.md §6), so a missing file
 // is an expected state with its own screen rather than an error.
 
-import { datasetShapeError, EngineUnavailableError } from './datasetCheck'
+import { datasetShapeError, deepFreeze, EngineUnavailableError } from './datasetCheck'
 import { generatedAtTime } from './generatedAge'
 import type { Dataset } from '../engine/types'
 import type { Manifest } from './types'
@@ -133,6 +133,18 @@ export async function loadData(baseUrl = dataBaseUrl(), fetcher: typeof fetch = 
   }
 }
 
+/**
+ * Fast main-thread structural check for served datasets. Full Rust `PreparedDataset` validation runs once inside the
+ * engine Worker on `load`, avoiding a duplicate 798 KB .wasm download and permanent main-thread WASM memory.
+ */
+function servedDatasetQuickError(value: unknown): string | null {
+  if (!isRecord(value)) return 'dataset.json이 JSON 객체가 아닙니다.'
+  if (value.schemaVersion !== 1) return `dataset.json: 지원하지 않는 schemaVersion입니다: ${String(value.schemaVersion)}`
+  if (!Array.isArray(value.dates)) return 'dataset.json에 dates 배열이 없습니다.'
+  if (!isRecord(value.assets)) return 'dataset.json에 assets 객체가 없습니다.'
+  return null
+}
+
 async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<LoadResult> {
   const [dataset, manifest] = await Promise.all([fetchJson(`${baseUrl}dataset.json`, fetcher), fetchJson(`${baseUrl}manifest.json`, fetcher)])
   const problems: string[] = []
@@ -143,18 +155,25 @@ async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<L
     const invalid = has('corrupt')
     return !invalid && has('unreached') ? { status: 'unreached' } : { status: 'missing', baseUrl, problems, invalid }
   }
-  const parsed = await parseData(dataset.value, manifest.value)
-  if ('engineError' in parsed) return { status: 'unavailable', kind: 'engine', message: parsed.engineError }
-  if ('problems' in parsed) return { status: 'missing', baseUrl, problems: parsed.problems, invalid: true }
-  const { generatedAt } = parsed.data.manifest
+  const datasetProblem = servedDatasetQuickError(dataset.value)
+  if (datasetProblem) problems.push(datasetProblem)
+  const manifestProblem = manifestError(manifest.value)
+  if (manifestProblem) problems.push(manifestProblem)
+  if (problems.length > 0) return { status: 'missing', baseUrl, problems, invalid: true }
+  const parsedDataset = dataset.value as Dataset
+  const parsedManifest = manifest.value as Manifest
+  const mismatch = pairError(parsedDataset, parsedManifest)
+  if (mismatch) return { status: 'missing', baseUrl, problems: [mismatch], invalid: true }
+  const { generatedAt } = parsedManifest
   if (!Number.isFinite(generatedAtTime(generatedAt))) {
     return { status: 'missing', baseUrl, problems: ['manifest.json의 생성 시각이 올바른 UTC 시각이 아닙니다.'], invalid: true }
   }
   // A publish can replace the two files between requests, even when the market cutoff stayed the same.
-  if (parsed.data.dataset.generatedAt !== generatedAt) {
+  if (parsedDataset.generatedAt !== generatedAt) {
     return { status: 'missing', baseUrl, problems: ['dataset.json과 manifest.json의 생성 시각이 다릅니다. 앱에 다시 돌아오면 서버 파일을 재확인합니다.'], invalid: true }
   }
-  return { status: 'ready', data: { ...parsed.data, origin: 'served' } }
+  deepFreeze(parsedDataset)
+  return { status: 'ready', data: { dataset: parsedDataset, manifest: parsedManifest, origin: 'served' } }
 }
 
 /** Reads the user's own files. They stay in this tab: nothing is uploaded or stored. Never rejects. */

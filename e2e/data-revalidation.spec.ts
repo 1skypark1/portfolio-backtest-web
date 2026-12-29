@@ -80,7 +80,7 @@ for (const width of [402, 768, 1024, 1440]) {
 
       await page.goto('/#/market')
       try {
-        await expect.poll(() => [marketReads, manifestReads]).toEqual([1, 1])
+        await expect.poll(() => [marketReads, manifestReads]).toEqual([1, 0])
         await foreground(page)
         await foreground(page)
       } finally {
@@ -90,9 +90,10 @@ for (const width of [402, 768, 1024, 1440]) {
       if (width < 768) await expect(page.getByTestId('market-summary-asof')).toContainText('2025-03-10')
       else await expect(page.getByTestId('market-row-SP500')).toContainText('6,123.45')
       await page.getByTestId('tab-lab').click()
+      await expect.poll(() => manifestReads).toBe(1)
       await expect(finalValue(page)).toBeVisible()
-      await expect(notice(page)).toHaveCount(1)
       await foreground(page)
+      await expect(notice(page)).toHaveCount(1)
       expect([marketReads, manifestReads, datasetReads]).toEqual([2, 2, 1])
     })
 
@@ -487,7 +488,7 @@ for (const width of [402, 768, 1024, 1440]) {
       }
       await page.goto('/#/market')
       await expect(page.getByTestId('market-unreached')).toBeVisible()
-      await expect(page.getByTestId('unreached')).toBeAttached()
+      await expect(page.getByTestId('unreached')).toHaveCount(0)
       offline = false
       await foreground(page)
       await expect(page.getByTestId(width < 768 ? 'phone-market-list' : 'market-table')).toBeVisible()

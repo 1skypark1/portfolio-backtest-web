@@ -61,6 +61,7 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
   // session that sent the request. `readSeq` orders the status reads.
   let epoch = 0
   let readSeq = 0
+  let statusController: AbortController | null = null
   let kind: Phase['kind'] = 'checking'
   /** The status of the last read that answered, while the session is open. */
   let lastStatus: Status | null = null
@@ -108,15 +109,19 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
   const load = async (options?: { keep?: boolean }): Promise<void> => {
     const mine = (readSeq += 1)
     const sent = nextOrdinal()
+    statusController?.abort()
+    const controller = new AbortController()
+    statusController = controller
     try {
-      const status = await adapter.getStatus()
+      const status = await adapter.getStatus(controller.signal)
       if (mine !== readSeq) return
       if (kind !== 'authed') epoch += 1
       lastStatus = markAsked(status, sent)
       emit({ kind: 'authed', status })
       statusRead(sent, status)
     } catch (error) {
-      if (mine !== readSeq) return
+      if (mine !== readSeq || controller.signal.aborted) return
+      if (error instanceof DOMException && error.name === 'AbortError') return
       if (error instanceof GatewayError && error.status === 401) {
         // Seen while signed in, the session ended since the last read: the owner is told. With none open, it is a plain login.
         const wasOpen = kind === 'authed'
@@ -160,6 +165,8 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
       disposed = true
       epoch += 1
       readSeq += 1
+      statusController?.abort()
+      statusController = null
     },
   }
 }

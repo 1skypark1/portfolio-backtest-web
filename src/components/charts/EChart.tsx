@@ -7,7 +7,7 @@ import { echarts } from '../../lib/echarts'
 export type EChartInstance = ReturnType<typeof echarts.init>
 export type EChartEvents = Record<string, (params: unknown) => void>
 
-interface EChartProps {
+export interface EChartProps {
   option: EChartsOption
   /** `series` is replaced rather than merged, so a removed portfolio really leaves the chart. */
   onEvents?: EChartEvents

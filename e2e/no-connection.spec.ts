@@ -87,10 +87,14 @@ test.describe('on a phone', () => {
     gw.force.set('GET /api/v1/status', { status: 502 })
     await open(page, gw)
     const said = page.locator('.phome__open')
-    // The backtest's data is read as the app starts, the market's when its tab is first opened.
-    await expect(said).toHaveText('백테스트는 연결 없이도 볼 수 있습니다.')
+    // Both the market's and the backtest's data are read when their tab is first opened.
+    await expect(said).toHaveCount(0)
     await tab(page, 'market')
     await expect(page.getByTestId('phone-market-list').first()).toBeVisible()
+    await tab(page, 'home')
+    await expect(said).toHaveText('시장은 연결 없이도 볼 수 있습니다.')
+    await tab(page, 'lab')
+    await expect(page.getByTestId('display')).toBeVisible()
     await tab(page, 'home')
     await expect(said).toHaveText('시장과 백테스트는 연결 없이도 볼 수 있습니다.')
   })
