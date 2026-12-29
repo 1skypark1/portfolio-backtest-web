@@ -48,7 +48,7 @@ const SEARCH_TIMEOUT_MS = 600_000
 
 /**
  * The retirement-age search runs apart from the forecast: it takes many times as long, and the first result of a changed
- * plan must not wait behind it. A search for a plan that is gone is cooperatively cancelled.
+ * plan must not wait behind it. A search for a plan that is gone is cancelled.
  */
 export function getSearchClient(): EngineClient {
   searching ??= ownClient(SEARCH_TIMEOUT_MS)
@@ -67,6 +67,11 @@ export function getSearchPool(): EngineClient[] {
     for (let i = 1; i < size; i++) searchPool.push(ownClient(SEARCH_TIMEOUT_MS))
   }
   return searchPool
+}
+
+/** `forget` for every worker a search was given a plan on, the pool's included. */
+export function forgetSearches(): void {
+  for (const client of searchPool ?? [getSearchClient()]) client.forget()
 }
 
 const Z95 = 1.959963984540054

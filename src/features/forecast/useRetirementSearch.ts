@@ -73,7 +73,7 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
     return () => {
       live = false
       clearTimeout(timer)
-      // Cooperative cancellation keeps the workers' loaded dataset and WASM module warm.
+      // A search that is nearly done keeps its worker warm; a longer one loses it (ABORT_GRACE_MS).
       if (usePool) for (const worker of pool) worker.abortChannel(FORECAST_CHANNEL)
       else client!.abortChannel(FORECAST_CHANNEL)
     }

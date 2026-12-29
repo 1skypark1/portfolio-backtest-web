@@ -45,6 +45,9 @@ type Request =
 
 export const DEFAULT_TIMEOUT_MS = 30_000
 
+/** How long a computation nobody waits for may keep its worker. Loading the dataset into a new one takes about as long. */
+export const ABORT_GRACE_MS = 300
+
 const IN_PROCESS_LOST = '계산 엔진이 이 페이지에서 비정상 종료했고 같은 페이지에서는 다시 시작할 수 없습니다. 페이지를 새로 고쳐 주세요.'
 
 export class EngineClient {
@@ -116,8 +119,9 @@ export class EngineClient {
   }
 
   /**
-   * Cooperative cancellation for `channel`: drops any waiting request and marks an inflight request on that channel as
-   * stale without terminating the worker, so its loaded dataset and WASM module stay warm.
+   * Cancels what is running or waiting on `channel`: it resolves as stale. A computation cannot be interrupted, so one that
+   * is nearly done is left to finish and its worker stays warm; one still running after `ABORT_GRACE_MS` loses its worker,
+   * or a search for a plan that is gone would hold up the one that follows.
    */
   abortChannel(channel: string = FORECAST_CHANNEL): void {
     this.generations.set(channel, (this.generations.get(channel) ?? 0) + 1)
@@ -126,6 +130,15 @@ export class EngineClient {
       this.waiting.delete(channel)
       waiting.resolve({ status: 'stale' })
     }
+    const running = this.inflight
+    if (running?.channel !== channel) return
+    setTimeout(() => {
+      if (this.inflight !== running) return
+      this.inflight = null
+      this.discardTransport()
+      running.resolve({ status: 'stale' })
+      this.pump()
+    }, ABORT_GRACE_MS)
   }
 
   private takeWaiting(): (Request & { generation: number }) | null {

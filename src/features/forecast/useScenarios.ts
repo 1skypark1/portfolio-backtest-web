@@ -118,7 +118,7 @@ export function ask(
   return () => {
     live = false
     clearTimeout(timer)
-    // Cooperative cancellation keeps the search worker's loaded dataset, SearchCache and WASM module alive.
+    // A search for a plan that is gone would hold up the one that follows; one that is nearly done keeps its worker warm.
     if (pending && search) client.abortChannel(channel ?? FORECAST_CHANNEL)
   }
 }

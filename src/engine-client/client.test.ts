@@ -3,7 +3,7 @@ import { makeDataset } from '../test-support/fixtures'
 import type { ComparisonRun } from '../state/runComparison'
 import type { PortfolioDraft, Settings } from '../state/types'
 import { DEFAULT_SETTINGS } from '../state/defaults'
-import { EngineClient } from './client'
+import { ABORT_GRACE_MS, EngineClient } from './client'
 import { inProcessTransport } from './inProcess'
 import { fakeHost } from './testing'
 import { EngineCrashedError, type EngineApi, type TransportFactory } from './types'
@@ -307,6 +307,21 @@ describe('cooperative cancellation', () => {
     expect(host.transports).toHaveLength(1)
     expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'forecast', 'forecast'])
     host.reply({ type: 'forecasted', id: 3, outcome: { status: 'ok' } as never })
+    await expect(next).resolves.toMatchObject({ status: 'ok' })
+  })
+
+  it('does not let a long search for a plan that is gone hold up the next one', async () => {
+    vi.useFakeTimers()
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const gone = client.searchShard(dataset, {} as never, { paths: 10, seed: 1 }, 0, 10, 'search')
+    client.abortChannel('search')
+    const next = client.searchShard(dataset, {} as never, { paths: 10, seed: 2 }, 0, 10, 'search')
+    await vi.advanceTimersByTimeAsync(ABORT_GRACE_MS)
+    await expect(gone).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(true)
+    expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'searchShard'])
+    host.reply({ type: 'searchSharded', id: 2, outcome: { status: 'ok' } as never })
     await expect(next).resolves.toMatchObject({ status: 'ok' })
   })
 })
