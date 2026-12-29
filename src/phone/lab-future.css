@@ -280,7 +280,6 @@
   left: 0;
   width: 1px;
   background: var(--ink);
-  will-change: transform;
 }
 
 /* On a short phone the plot gives up height, so that more of the card stays on the screen. */

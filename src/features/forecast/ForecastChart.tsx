@@ -276,9 +276,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
 
   // A tap or a sideways drag on the plot chooses an age; a drag up or down is the page's scroll (`pan-y`).
   const finger = useRef<{ id: number; x: number; y: number; dragging: boolean; box: DOMRect } | null>(null)
-  const plotWidthRef = useRef<number | null>(null)
   const choose = (box: DOMRect, x: number): void => {
-    plotWidthRef.current = box.width
     const grid = option?.grid as { left: number; right: number }
     const point = points[ageAt(x - box.left, box.width, grid, points.length)]
     if (point) setChosen((prev) => (prev === point.label ? prev : point.label))
@@ -286,7 +284,6 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
   const down = (event: React.PointerEvent): void => {
     if (event.button !== 0 || !(event.target instanceof HTMLCanvasElement)) return
     const box = event.target.getBoundingClientRect()
-    plotWidthRef.current = box.width
     finger.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, box }
   }
   const move = (event: React.PointerEvent): void => {
@@ -312,14 +309,9 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     phone && line !== null && option?.grid ? (() => {
       const grid = option.grid as { left: number; right: number; top: number; bottom: number }
       const share = points.length > 1 ? line / (points.length - 1) : 0
-      const boxWidth = plotWidthRef.current
-      const innerStyle =
-        boxWidth !== null
-          ? { transform: `translateX(${share * Math.max(0, boxWidth - grid.left - grid.right)}px)` }
-          : { left: `${share * 100}%` }
       return (
         <div className="pfut__cursor-box" style={{ top: grid.top, bottom: grid.bottom, left: grid.left, right: grid.right }} aria-hidden="true">
-          <div className="pfut__cursor" style={innerStyle} />
+          <div className="pfut__cursor" style={{ left: `${share * 100}%` }} />
         </div>
       )
     })() : null

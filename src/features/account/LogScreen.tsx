@@ -210,7 +210,7 @@ function Entries() {
           기록이 없습니다.
         </p>
       ) : null}
-      <ol ref={listRef} className="acct-list acct-log" style={listStyle}>
+      <ol ref={listRef} className="acct-list acct-log" start={virtualized ? start + 1 : undefined} style={listStyle}>
         {visible.map((item) => (
           <li className="acct-log__row" key={item.seq} data-testid="log-row">
             <div className="acct-log__head">

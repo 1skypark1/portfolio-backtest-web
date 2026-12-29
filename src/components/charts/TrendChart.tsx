@@ -113,6 +113,7 @@ export function TrendChart({ dates, values, unit, value, label, testId, note }: 
           onPointerMove={onMove}
           onPointerUp={clearRect}
           onPointerCancel={clearRect}
+          onPointerLeave={clearRect}
           onKeyDown={onKey}
         >
           {drawing ? (
