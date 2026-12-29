@@ -173,7 +173,8 @@ pub fn account(gw: &Gateway) -> Value {
         }
     }
     // Old is an observation whose next look is owed and still missing one check interval later, not one that waits for the open.
-    // A look that fails before that (the one at the start) is missing from its first failure on.
+    // A look that fails before that (the one at the start) is missing from its first failure on; one that stored this very
+    // observation and did not complete is not.
     let open = sched_open.filter(|_| sched_date == Some(snap.trading_date));
     let owed = SchedState::owed_after(
         snap.taken_at,
@@ -182,7 +183,9 @@ pub fn account(gw: &Gateway) -> Value {
         snap.session.close_at,
         &timing,
     );
-    let owed = failing_since.map_or(owed, |f| f.min(owed));
+    let owed = failing_since
+        .filter(|f| *f > snap.taken_at)
+        .map_or(owed, |f| f.min(owed));
     let grace = i64::from(timing.interval_min) * 60_000;
     let curve: Vec<Value> = v
         .curve

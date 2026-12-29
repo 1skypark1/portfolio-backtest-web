@@ -259,7 +259,13 @@ async fn a_look_that_keeps_failing_makes_the_account_old_before_the_next_schedul
     h.advance(1);
     assert!(stale(&h));
     // one that succeeds ends it
+    let failed = Millis(h.clock_ms());
+    h.advance(1);
     h.check(CheckKind::Probe).await;
+    assert!(!stale(&h));
+    // a failure from before the observation says nothing of it, also when the look that stored it did not complete
+    h.gw.sched.lock().unwrap().failing_since = Some(failed);
+    h.advance(31 * MIN);
     assert!(!stale(&h));
 }
 
