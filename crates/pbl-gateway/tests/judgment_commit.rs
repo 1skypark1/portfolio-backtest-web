@@ -251,7 +251,7 @@ fn fill_state(core: &Core) -> FillState {
     FillState {
         head_seq: v.head_seq,
         fills: v.fills.iter().map(|f| (f.seq, f.event.clone())).collect(),
-        order_fills: v.order_fills.clone(),
+        order_fills: (*v.order_fills).clone(),
         fill_conflicts: v.fill_conflicts,
         last_reconcile: v.last_reconcile.as_ref().map(|r| (r.at, r.ok)),
     }

@@ -443,7 +443,7 @@ pub fn contribution(gw: &Gateway, usd: &str) -> Result<Value, &'static str> {
         return Err("invalid_target");
     }
     let observed_at = snap.taken_at;
-    let mut snap = snap;
+    let mut snap = (*snap).clone();
     // The preview is arithmetic on the last observation, and the owner looks at it when the US market is closed. The gate would
     // refuse a snapshot taken after the close or before the open, so the inputs it checks are set to "just observed during the
     // session"; prices and holdings, which are what the sizing uses, are untouched.
@@ -571,21 +571,28 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
     let mut next = Value::Null;
     // walk backwards through the chain in windows until a page is full or the start is reached
     'outer: while cursor > 1 {
-        let from = cursor.saturating_sub(200).max(1);
-        let Ok(batch) = core.log_events(from - 1, (cursor - from) as usize) else {
-            break;
-        };
-        for (seq, at, ev) in batch.into_iter().rev() {
-            if kind.is_some_and(|k| ev.kind() != k) {
-                continue;
+        let (rows, next_cursor) = if let Some(k) = kind {
+            let Ok(batch) = core.log_events_of_kind_before(k, cursor, PAGE + 1) else {
+                break;
+            };
+            if batch.is_empty() {
+                break;
             }
+            let min_seq = batch.last().map(|(seq, _, _)| *seq).unwrap_or(1);
+            (batch, min_seq)
+        } else {
+            let from = cursor.saturating_sub((PAGE + 1) as u64).max(1);
+            let Ok(batch) = core.log_events(from - 1, (cursor - from) as usize) else {
+                break;
+            };
+            (batch.into_iter().rev().collect(), from)
+        };
+        for (seq, at, ev) in rows {
             // a fill written again with its close difference is the same fill: only its latest row is shown, on whatever page it is
             if let Event::FillObserved(f) = &ev
                 && core
                     .view
-                    .fills
-                    .iter()
-                    .any(|r| r.order_id == f.order_id && r.at == f.observed_at && r.seq != seq)
+                    .is_superseded_fill(&f.order_id, f.observed_at, seq)
             {
                 continue;
             }
@@ -664,7 +671,7 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
             }
             items.push(item);
         }
-        cursor = from;
+        cursor = next_cursor;
     }
     json!({"items": items, "next": next})
 }

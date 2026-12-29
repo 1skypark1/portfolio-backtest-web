@@ -565,8 +565,11 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     );
     let baseline = view.baseline().map(|b| {
         let mut b = b.clone();
-        for (id, in_holdings) in &j.late_orders {
-            b.order_fills.entry(id.clone()).or_insert(*in_holdings);
+        if !j.late_orders.is_empty() {
+            let fills = std::sync::Arc::make_mut(&mut b.order_fills);
+            for (id, in_holdings) in &j.late_orders {
+                fills.entry(id.clone()).or_insert(*in_holdings);
+            }
         }
         b
     });
@@ -1045,27 +1048,23 @@ impl<'a> LastShown<'a> {
 /// the baseline, so there is none after it.
 fn unlisted_orders(view: &dyn LedgerState, orders: &[BrokerOrder]) -> Vec<BrokerOrder> {
     let listed: BTreeSet<&str> = orders.iter().map(|b| b.order_id.as_str()).collect();
-    let in_baseline = |id: &str| view.baseline().and_then(|b| b.order_fills.get(id)).copied();
-    view.ledger_orders()
+    view.unlisted_unbaselined_orders(&listed)
         .into_iter()
-        .filter(|l| !listed.contains(l.order_id.as_str()))
-        .filter(|l| in_baseline(&l.order_id) != Some(l.listed_fill))
-        .filter_map(|l| {
-            let o = view.order(&l.order_id)?;
+        .map(|(o, listed_fill)| {
             // An order matched to a plan has no time in the ledger. One that the baseline did not see then counts as placed after it:
             // its fill must show in the holdings, or it is reported.
             let ordered_at = o.ordered_at.unwrap_or(o.recorded_at);
-            Some(BrokerOrder {
-                order_id: l.order_id,
+            BrokerOrder {
+                order_id: o.order_id.clone(),
                 symbol: o.symbol.clone(),
                 side: o.side,
                 qty: o.qty,
-                filled_qty: l.listed_fill,
+                filled_qty: listed_fill,
                 list: ListKind::Closed,
                 limit_price_usd: None,
                 ordered_at,
                 trading_date: nytime::ny_date(ordered_at),
-            })
+            }
         })
         .collect()
 }
@@ -1186,13 +1185,9 @@ fn note_first_fills(
     shown: LastShown<'_>,
     waits: &mut FillWaits,
 ) {
-    let ledger_orders = view.ledger_orders();
     for b in shown.orders() {
         // the ledger knows the order when the first reconcile runs again
-        let last_listed = ledger_orders
-            .iter()
-            .find(|l| l.order_id == b.order_id)
-            .map(|l| l.listed_fill);
+        let last_listed = view.listed_fill_qty(&b.order_id);
         let filled_day = fills.get(&b.order_id).and_then(FillInfo::filled_day);
         let may_lag = b.filled_qty > 0
             && (targets.contains(&b.order_id) || filled_day.is_none_or(|d| d >= creation_date));

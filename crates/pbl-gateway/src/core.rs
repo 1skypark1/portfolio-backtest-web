@@ -9,7 +9,7 @@ use crate::view::LedgerView;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, EventError, Halt, HaltBy};
 use pbl_account::time::Millis;
-use pbl_ledger::{Ledger, LedgerError, NewEvent};
+use pbl_ledger::{Ledger, LedgerError, NewEvent, OpenWithError};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -76,31 +76,24 @@ pub struct Core {
 }
 
 impl Core {
-    /// Opens an existing ledger (L8: never creates), verifies chain and anchor (L5) and folds every event. Halts that the last
-    /// process could not write are in force again (L3), in memory until [`Core::flush_system_halts`] writes them.
+    /// Opens an existing ledger (L8: never creates), verifies chain and anchor (L5) and folds every event in a single
+    /// scan. Halts that the last process could not write are in force again (L3), in memory until
+    /// [`Core::flush_system_halts`] writes them.
     pub fn open(dir: &Path) -> Result<Core, StartError> {
-        let (ledger, report) = Ledger::open(dir)
-            .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
         let mut view = LedgerView::default();
-        let mut after = 0u64;
-        loop {
-            let batch = ledger
-                .events_since(after, 500)
-                .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
-            if batch.is_empty() {
-                break;
+        let (ledger, report) = Ledger::open_with(dir, |seq, ts_ms, kind, v, payload| {
+            let ev = Event::from_parts_unchecked_canon(kind, v, payload).map_err(|err| {
+                StartError::Event(format!("seq {seq}: {}", event_error_name(&err)))
+            })?;
+            view.apply(seq, Millis(ts_ms), &ev);
+            Ok(())
+        })
+        .map_err(|e| match e {
+            OpenWithError::Ledger(l) => {
+                StartError::Ledger(ledger_error_code(&l), l.code().to_string())
             }
-            for e in &batch {
-                let at = pbl_ledger::parse_ts(&e.ts)
-                    .map(Millis)
-                    .ok_or_else(|| StartError::Event(format!("seq {} time", e.seq)))?;
-                let ev = Event::from_parts(&e.kind, e.v, &e.payload).map_err(|err| {
-                    StartError::Event(format!("seq {}: {}", e.seq, event_error_name(&err)))
-                })?;
-                view.apply(e.seq, at, &ev);
-                after = e.seq;
-            }
-        }
+            OpenWithError::Visitor(v) => v,
+        })?;
         let anchor_tail_is_one_commit = report.anchor_lag > 1
             && ledger
                 .events_since(
@@ -335,6 +328,30 @@ impl Core {
         let batch = self
             .ledger
             .events_since(after, limit)
+            .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
+        let mut out = Vec::with_capacity(batch.len());
+        for e in batch {
+            let at = pbl_ledger::parse_ts(&e.ts)
+                .map(Millis)
+                .ok_or_else(|| StartError::Event("time".into()))?;
+            let ev = Event::from_parts(&e.kind, e.v, &e.payload)
+                .map_err(|err| StartError::Event(event_error_name(&err).into()))?;
+            out.push((e.seq, at, ev));
+        }
+        Ok(out)
+    }
+
+    /// Up to `limit` events of `kind` with `seq < before`, descending by `seq`, via the L4
+    /// `proj_kind_seq` projection.
+    pub fn log_events_of_kind_before(
+        &self,
+        kind: &str,
+        before: u64,
+        limit: usize,
+    ) -> Result<Vec<(u64, Millis, Event)>, StartError> {
+        let batch = self
+            .ledger
+            .events_of_kind_before(kind, before, limit)
             .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
         let mut out = Vec::with_capacity(batch.len());
         for e in batch {

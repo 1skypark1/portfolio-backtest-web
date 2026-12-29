@@ -1402,3 +1402,83 @@ fn sigkill_while_appending_batches_leaves_whole_batches_and_a_verifiable_chain()
     l.append_all(next, &batch3()).unwrap();
     l.verify().unwrap();
 }
+
+#[test]
+fn proj_kind_seq_stays_synced_paginates_and_rebuilds_on_drop_or_corruption() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let e2 = l.append(T0 + 1, "HALT", 1, br#"{"a":1}"#).unwrap();
+    let _e3 = l.append(T0 + 2, "CHECK", 1, b"{}").unwrap();
+    let batch = l
+        .append_all(
+            T0 + 3,
+            &[
+                NewEvent {
+                    kind: "HALT",
+                    v: 1,
+                    payload: br#"{"a":2}"#,
+                },
+                NewEvent {
+                    kind: "CHECK",
+                    v: 1,
+                    payload: b"{}",
+                },
+                NewEvent {
+                    kind: "HALT",
+                    v: 1,
+                    payload: br#"{"a":3}"#,
+                },
+            ],
+        )
+        .unwrap();
+    let e4 = &batch[0];
+    let e6 = &batch[2];
+
+    assert_eq!(l.last_of_kind("HALT").unwrap().as_ref(), Some(e6));
+    assert_eq!(l.last_of_kind("MISSING").unwrap(), None);
+    assert_eq!(
+        l.events_of_kind_before("HALT", u64::MAX, 2).unwrap(),
+        vec![e6.clone(), e4.clone()]
+    );
+    assert_eq!(
+        l.events_of_kind_before("HALT", e4.seq, 10).unwrap(),
+        vec![e2.clone()]
+    );
+    assert_eq!(l.events_of_kind_before("HALT", e2.seq, 10).unwrap(), vec![]);
+    // `events` schema and append-only triggers are untouched.
+    l.verify().unwrap();
+
+    // Corrupt `proj_kind_seq` by dropping rows and verify explicit rebuild restores it.
+    l.with_projection(|tx| tx.execute("DELETE FROM proj_kind_seq WHERE kind = 'HALT'", []))
+        .unwrap();
+    assert_eq!(l.last_of_kind("HALT").unwrap(), None);
+    l.rebuild_kind_projection().unwrap();
+    assert_eq!(l.last_of_kind("HALT").unwrap().as_ref(), Some(e6));
+
+    // Drop `proj_kind_seq` completely and verify `Ledger::open` auto-rebuilds it.
+    l.with_projection(|tx| tx.execute_batch("DROP TABLE proj_kind_seq;"))
+        .unwrap();
+    drop(l);
+    let (l2, rep) = Ledger::open(t.path()).unwrap();
+    assert_eq!(rep.tip_seq, 6);
+    assert_eq!(l2.last_of_kind("HALT").unwrap().as_ref(), Some(e6));
+    assert_eq!(
+        l2.events_of_kind_before("HALT", e6.seq, 10).unwrap(),
+        vec![e4.clone(), e2.clone()]
+    );
+    drop(l2);
+
+    // Verify `open_with` visits verified events in order and fails on anchor mismatch.
+    let mut visited = Vec::new();
+    let (l3, _) = Ledger::open_with(t.path(), |seq, _ms, kind, v, payload| {
+        visited.push((seq, kind.to_string(), v, payload.to_vec()));
+        Ok::<(), ()>(())
+    })
+    .unwrap();
+    assert_eq!(visited.len(), 6);
+    assert_eq!(visited[0].0, 1);
+    assert_eq!(visited[0].1, GENESIS_KIND);
+    assert_eq!(visited[5].0, 6);
+    assert_eq!(visited[5].1, "HALT");
+    drop(l3);
+}

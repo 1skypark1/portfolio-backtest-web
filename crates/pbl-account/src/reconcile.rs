@@ -14,6 +14,7 @@ use crate::plan_state::PlanState;
 use crate::snapshot::Side;
 use crate::time::{Millis, TradingDate};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// An order as the broker lists it. `trading_date` is the New York trading day of `ordered_at`, which the caller derives
 /// from the calendar (the broker's `from`/`to` filters work in KST days, A9).
@@ -295,7 +296,7 @@ pub struct Baseline {
     pub holdings: BTreeMap<String, u64>,
     pub usd_cash: Decimal,
     /// `orderId → filled quantity` of every order seen then.
-    pub order_fills: BTreeMap<String, u64>,
+    pub order_fills: Arc<BTreeMap<String, u64>>,
 }
 
 impl Baseline {
@@ -1121,7 +1122,7 @@ mod tests {
             at: t("2000-01-03T14:00:00.000Z"),
             holdings: [("AAA".to_string(), 10u64)].into(),
             usd_cash: Decimal::parse("100").unwrap(),
-            order_fills: [("O1".to_string(), 0u64)].into(),
+            order_fills: Arc::new([("O1".to_string(), 0u64)].into()),
         }
     }
 

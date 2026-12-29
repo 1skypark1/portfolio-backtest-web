@@ -339,11 +339,46 @@ const TABLE_SQL: &str = "CREATE TABLE events(
 )";
 const TRIGGER_UPDATE_SQL: &str = "CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END";
 const TRIGGER_DELETE_SQL: &str = "CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END";
+/// L4 rebuildable side projection mapping `(kind, seq)` for O(log N + K) `last_of_kind` and kind-filtered log queries.
+/// Lives outside `events` so `check_schema` and the append-only triggers remain untouched.
+const PROJ_KIND_SEQ_SQL: &str = "CREATE TABLE IF NOT EXISTS proj_kind_seq(
+  kind TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  PRIMARY KEY(kind, seq)
+) WITHOUT ROWID";
 
 fn create_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(&format!(
         "{TABLE_SQL};\n{TRIGGER_UPDATE_SQL};\n{TRIGGER_DELETE_SQL};\n"
     ))
+}
+
+fn rebuild_kind_index(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(PROJ_KIND_SEQ_SQL)?;
+    conn.execute("DELETE FROM proj_kind_seq", [])?;
+    conn.execute(
+        "INSERT INTO proj_kind_seq(kind, seq) SELECT kind, seq FROM events",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Ensures `proj_kind_seq` exists and matches the verified chain tip. Rebuilds it automatically
+/// if missing, dropped, or out of sync with `events`.
+fn ensure_kind_index(conn: &Connection, tip_seq: u64) -> Result<(), LedgerError> {
+    let tx = conn.unchecked_transaction().map_err(sql_write_err)?;
+    tx.execute_batch(PROJ_KIND_SEQ_SQL).map_err(sql_write_err)?;
+    let (count, max_seq): (i64, i64) = tx
+        .query_row(
+            "SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM proj_kind_seq",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(sql_write_err)?;
+    if count as u64 != tip_seq || max_seq as u64 != tip_seq {
+        rebuild_kind_index(&tx).map_err(sql_write_err)?;
+    }
+    tx.commit().map_err(sql_write_err)
 }
 
 /// The event table and its two triggers must be exactly what `create_schema` made, and nothing else may hang off `events`
@@ -390,14 +425,6 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn row_hash(r: &rusqlite::Row<'_>, idx: usize, what: &str, seq: i64) -> Result<Hash, LedgerError> {
-    let b: Vec<u8> = r
-        .get(idx)
-        .map_err(|e| LedgerError::ChainBroken(format!("seq {seq}: {what}: {e}")))?;
-    <Hash>::try_from(b.as_slice())
-        .map_err(|_| LedgerError::ChainBroken(format!("seq {seq}: {what} is not 32 bytes")))
-}
-
 /// Last state a verification saw.
 #[derive(Clone, Debug)]
 struct Tip {
@@ -406,83 +433,155 @@ struct Tip {
     ts_ms: i64,
 }
 
+/// Error from [`Ledger::open_with`]: either a ledger error or a visitor error.
+#[derive(Debug)]
+pub enum OpenWithError<E> {
+    Ledger(LedgerError),
+    Visitor(E),
+}
+
 /// Verify the entire chain: required objects, gapless seq from 1, GENESIS first, prev links, recomputed hashes,
-/// well-formed non-decreasing timestamps. Returns the tip, or `None` for a table with no events.
-fn verify_chain(conn: &Connection) -> Result<Option<Tip>, LedgerError> {
-    check_schema(conn)?;
+/// well-formed non-decreasing timestamps. Invokes `on_event` strictly after each row's hash and metadata are verified.
+/// Returns the tip, or `None` for a table with no events.
+fn verify_chain_with<E>(
+    conn: &Connection,
+    mut on_event: impl FnMut(u64, i64, &str, u16, &[u8]) -> Result<(), E>,
+) -> Result<Option<Tip>, OpenWithError<E>> {
+    check_schema(conn).map_err(OpenWithError::Ledger)?;
     let mut stmt = conn
         .prepare("SELECT seq, ts, kind, v, payload, prev, hash, typeof(seq), typeof(v) FROM events ORDER BY seq")
-        .map_err(sql_open_err)?;
-    let mut rows = stmt.query([]).map_err(sql_open_err)?;
+        .map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?;
+    let mut rows = stmt
+        .query([])
+        .map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?;
     let mut expect_seq: u64 = 1;
     let mut prev = GENESIS_PREV;
     let mut last_ms: i64 = 0;
     let mut tip: Option<Tip> = None;
-    while let Some(r) = rows.next().map_err(sql_open_err)? {
+    let ref_err = |what: &str, seq: i64, e: rusqlite::types::FromSqlError| {
+        OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: {what}: {e}")))
+    };
+    while let Some(r) = rows
+        .next()
+        .map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?
+    {
         let seq: i64 = r
-            .get(0)
-            .map_err(|e| LedgerError::ChainBroken(format!("seq: {e}")))?;
-        let ts: String = r
-            .get(1)
-            .map_err(|e| LedgerError::ChainBroken(format!("seq {seq}: ts: {e}")))?;
-        let kind: String = r
-            .get(2)
-            .map_err(|e| LedgerError::ChainBroken(format!("seq {seq}: kind: {e}")))?;
+            .get_ref(0)
+            .map_err(|e| OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq: {e}"))))?
+            .as_i64()
+            .map_err(|e| OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq: {e}"))))?;
+        let ts: &str = r
+            .get_ref(1)
+            .map_err(|e| {
+                OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: ts: {e}")))
+            })?
+            .as_str()
+            .map_err(|e| ref_err("ts", seq, e))?;
+        let kind: &str = r
+            .get_ref(2)
+            .map_err(|e| {
+                OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: kind: {e}")))
+            })?
+            .as_str()
+            .map_err(|e| ref_err("kind", seq, e))?;
         let v: i64 = r
-            .get(3)
-            .map_err(|e| LedgerError::ChainBroken(format!("seq {seq}: v: {e}")))?;
-        let payload: Vec<u8> = r
-            .get(4)
-            .map_err(|e| LedgerError::ChainBroken(format!("seq {seq}: payload: {e}")))?;
-        let prev_col = row_hash(r, 5, "prev", seq)?;
-        let hash_col = row_hash(r, 6, "hash", seq)?;
-        let (t_seq, t_v): (String, String) =
-            (r.get(7).unwrap_or_default(), r.get(8).unwrap_or_default());
+            .get_ref(3)
+            .map_err(|e| {
+                OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: v: {e}")))
+            })?
+            .as_i64()
+            .map_err(|e| ref_err("v", seq, e))?;
+        let payload: &[u8] = r
+            .get_ref(4)
+            .map_err(|e| {
+                OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: payload: {e}")))
+            })?
+            .as_blob()
+            .map_err(|e| ref_err("payload", seq, e))?;
+        let prev_bytes: &[u8] = r
+            .get_ref(5)
+            .map_err(|e| {
+                OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: prev: {e}")))
+            })?
+            .as_blob()
+            .map_err(|e| ref_err("prev", seq, e))?;
+        let prev_col = <Hash>::try_from(prev_bytes).map_err(|_| {
+            OpenWithError::Ledger(LedgerError::ChainBroken(format!(
+                "seq {seq}: prev is not 32 bytes"
+            )))
+        })?;
+        let hash_bytes: &[u8] = r
+            .get_ref(6)
+            .map_err(|e| {
+                OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: hash: {e}")))
+            })?
+            .as_blob()
+            .map_err(|e| ref_err("hash", seq, e))?;
+        let hash_col = <Hash>::try_from(hash_bytes).map_err(|_| {
+            OpenWithError::Ledger(LedgerError::ChainBroken(format!(
+                "seq {seq}: hash is not 32 bytes"
+            )))
+        })?;
+        let t_seq = r
+            .get_ref(7)
+            .ok()
+            .and_then(|v| v.as_str().ok())
+            .unwrap_or("");
+        let t_v = r
+            .get_ref(8)
+            .ok()
+            .and_then(|v| v.as_str().ok())
+            .unwrap_or("");
         if t_seq != "integer" || t_v != "integer" {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq {seq}: column type changed"
-            )));
+            ))));
         }
         if seq < 1 || seq as u64 != expect_seq {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq gap or reorder: expected {expect_seq}, found {seq}"
-            )));
+            ))));
         }
         if (expect_seq == 1) != (kind == GENESIS_KIND) {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq {seq}: `{kind}` where {} is required",
                 if expect_seq == 1 {
                     "GENESIS as the first event"
                 } else {
                     "anything but a second GENESIS"
                 }
-            )));
+            ))));
         }
         if kind.is_empty() || kind.contains('\0') {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq {seq}: kind is empty or holds NUL"
-            )));
+            ))));
         }
-        let v16 = u16::try_from(v)
-            .map_err(|_| LedgerError::ChainBroken(format!("seq {seq}: v out of range")))?;
+        let v16 = u16::try_from(v).map_err(|_| {
+            OpenWithError::Ledger(LedgerError::ChainBroken(format!(
+                "seq {seq}: v out of range"
+            )))
+        })?;
         if prev_col != prev {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq {seq}: prev does not match the previous hash"
-            )));
+            ))));
         }
-        let ms = parse_ts(&ts)
-            .ok_or_else(|| LedgerError::ChainBroken(format!("seq {seq}: malformed ts")))?;
+        let ms = parse_ts(ts).ok_or_else(|| {
+            OpenWithError::Ledger(LedgerError::ChainBroken(format!("seq {seq}: malformed ts")))
+        })?;
         if ms < last_ms {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq {seq}: ts goes backwards"
-            )));
+            ))));
         }
-        let want = compute_hash(seq as u64, &ts, &kind, v16, &payload, &prev_col);
+        let want = compute_hash(seq as u64, ts, kind, v16, payload, &prev_col);
         if want != hash_col {
-            return Err(LedgerError::ChainBroken(format!(
+            return Err(OpenWithError::Ledger(LedgerError::ChainBroken(format!(
                 "seq {seq}: hash mismatch (content altered)"
-            )));
+            ))));
         }
+        on_event(seq as u64, ms, kind, v16, payload).map_err(OpenWithError::Visitor)?;
         prev = hash_col;
         last_ms = ms;
         tip = Some(Tip {
@@ -493,6 +592,15 @@ fn verify_chain(conn: &Connection) -> Result<Option<Tip>, LedgerError> {
         expect_seq += 1;
     }
     Ok(tip)
+}
+
+fn verify_chain(conn: &Connection) -> Result<Option<Tip>, LedgerError> {
+    verify_chain_with(conn, |_, _, _, _, _| Ok::<(), std::convert::Infallible>(())).map_err(|e| {
+        match e {
+            OpenWithError::Ledger(l) => l,
+            OpenWithError::Visitor(never) => match never {},
+        }
+    })
 }
 
 fn event_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
@@ -513,6 +621,7 @@ fn event_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
 }
 
 const EVENT_COLS: &str = "seq, ts, kind, v, payload, prev, hash";
+const EVENT_COLS_E: &str = "e.seq, e.ts, e.kind, e.v, e.payload, e.prev, e.hash";
 
 /// L5 check at open: the anchor names an event that exists with the same hash. An anchor *behind* the tip is the legal
 /// result of a crash between a commit and its anchor update; one *ahead* of it, missing, or disagreeing is not.
@@ -664,6 +773,13 @@ impl Ledger {
             params![ts, GENESIS_KIND, genesis_v, genesis_payload, GENESIS_PREV.as_slice(), hash.as_slice()],
         )
         .map_err(sql_write_err)?;
+        conn.execute_batch(PROJ_KIND_SEQ_SQL)
+            .map_err(sql_write_err)?;
+        conn.execute(
+            "INSERT INTO proj_kind_seq(kind, seq) VALUES (?1, 1)",
+            [GENESIS_KIND],
+        )
+        .map_err(sql_write_err)?;
         sync_dir(dir).map_err(|e| LedgerError::WriteFailed(format!("fsync dir: {e}")))?;
         write_anchor(dir, 1, &hash)
             .map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))?;
@@ -741,33 +857,53 @@ impl Ledger {
 
     /// Open for the gateway (L5, L7, L8): never creates. Takes the exclusive lock, verifies the whole chain, then the anchor.
     pub fn open(dir: &Path) -> Result<(Ledger, OpenReport), LedgerError> {
+        Self::open_with(dir, |_, _, _, _, _| Ok::<(), std::convert::Infallible>(())).map_err(|e| {
+            match e {
+                OpenWithError::Ledger(l) => l,
+                OpenWithError::Visitor(never) => match never {},
+            }
+        })
+    }
+
+    /// Like [`Ledger::open`], but invokes `on_event(seq, ts_ms, kind, v, payload)` for each event during the single
+    /// chain-verification scan. The caller must discard any accumulated state if this returns `Err` (for example, if
+    /// the anchor check after the scan fails).
+    pub fn open_with<E>(
+        dir: &Path,
+        on_event: impl FnMut(u64, i64, &str, u16, &[u8]) -> Result<(), E>,
+    ) -> Result<(Ledger, OpenReport), OpenWithError<E>> {
         let path = Self::ledger_path(dir);
         if fs::symlink_metadata(&path).is_err() {
-            return Err(LedgerError::Missing);
+            return Err(OpenWithError::Ledger(LedgerError::Missing));
         }
         let conn = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
-        .map_err(sql_open_err)?;
+        .map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?;
         // SQLite silently falls back to read-only when the file mode forbids writing; that is not a broken ledger.
         if conn.is_readonly("main").unwrap_or(true) {
-            return Err(LedgerError::OpenFailed(
+            return Err(OpenWithError::Ledger(LedgerError::OpenFailed(
                 "ledger file opened read-only (check its permissions)".into(),
-            ));
+            )));
         }
-        configure(&conn).map_err(sql_open_err)?;
+        configure(&conn).map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?;
         // Force the lock now rather than at the first write.
         conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
-            .map_err(sql_open_err)?;
-        let tip = verify_chain(&conn)?
-            .ok_or_else(|| LedgerError::ChainBroken("no events (not even GENESIS)".into()))?;
-        let aseq = check_anchor(dir, &conn, &tip)?;
+            .map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?;
+        let tip = verify_chain_with(&conn, on_event)?.ok_or_else(|| {
+            OpenWithError::Ledger(LedgerError::ChainBroken(
+                "no events (not even GENESIS)".into(),
+            ))
+        })?;
+        let aseq = check_anchor(dir, &conn, &tip).map_err(OpenWithError::Ledger)?;
         let repaired = aseq != tip.seq;
         if repaired {
-            write_anchor(dir, tip.seq, &tip.hash)
-                .map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))?;
+            write_anchor(dir, tip.seq, &tip.hash).map_err(|e| {
+                OpenWithError::Ledger(LedgerError::WriteFailed(format!("anchor: {e}")))
+            })?;
         }
+        ensure_kind_index(&conn, tip.seq).map_err(OpenWithError::Ledger)?;
         let report = OpenReport {
             events: tip.seq,
             tip_seq: tip.seq,
@@ -935,6 +1071,11 @@ impl Ledger {
                     "insert did not add exactly the new event".into(),
                 ));
             }
+            tx.execute(
+                "INSERT INTO proj_kind_seq(kind, seq) VALUES (?1, ?2)",
+                params![e.kind, e.seq as i64],
+            )
+            .map_err(sql_write_err)?;
         }
         if let Err(e) = tx.commit() {
             // The commit frame may have reached disk before the error (fsync failure). If the file now ends with exactly this
@@ -1004,10 +1145,43 @@ impl Ledger {
         rows.collect::<Result<Vec<_>, _>>().map_err(sql_open_err)
     }
 
+    /// Up to `limit` events of `kind` with `seq < before`, descending by `seq`.
+    /// Uses the L4 rebuildable `proj_kind_seq` projection.
+    pub fn events_of_kind_before(
+        &self,
+        kind: &str,
+        before: u64,
+        limit: usize,
+    ) -> Result<Vec<Event>, LedgerError> {
+        let mut s = self
+            .conn
+            .prepare(&format!(
+                "SELECT {EVENT_COLS_E} FROM proj_kind_seq p JOIN events e ON e.seq = p.seq \
+                 WHERE p.kind = ?1 AND p.seq < ?2 ORDER BY p.seq DESC LIMIT ?3"
+            ))
+            .map_err(sql_open_err)?;
+        let before_i64 = i64::try_from(before).unwrap_or(i64::MAX);
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = s
+            .query_map(params![kind, before_i64, limit_i64], event_from_row)
+            .map_err(sql_open_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql_open_err)
+    }
+
+    /// Rebuilds the L4 `proj_kind_seq` side projection from `events`.
+    pub fn rebuild_kind_projection(&mut self) -> Result<(), LedgerError> {
+        let tx = self.conn.transaction().map_err(sql_write_err)?;
+        rebuild_kind_index(&tx).map_err(sql_write_err)?;
+        tx.commit().map_err(sql_write_err)
+    }
+
     /// Latest event of a kind (e.g. the last `RESUME` for H1, the last `RECONCILE` for L8).
     pub fn last_of_kind(&self, kind: &str) -> Result<Option<Event>, LedgerError> {
         match self.conn.query_row(
-            &format!("SELECT {EVENT_COLS} FROM events WHERE kind = ?1 ORDER BY seq DESC LIMIT 1"),
+            &format!(
+                "SELECT {EVENT_COLS_E} FROM proj_kind_seq p JOIN events e ON e.seq = p.seq \
+                 WHERE p.kind = ?1 ORDER BY p.seq DESC LIMIT 1"
+            ),
             [kind],
             event_from_row,
         ) {

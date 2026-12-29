@@ -305,6 +305,10 @@ fn parse<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T, EventError>
     Ok(v)
 }
 
+fn parse_unchecked_canon<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, EventError> {
+    serde_json::from_slice(bytes).map_err(|_| EventError::Payload)
+}
+
 macro_rules! kinds {
     ($( $var:ident($ty:ty) = $name:literal ),* $(,)?) => {
         impl Event {
@@ -334,6 +338,34 @@ macro_rules! kinds {
                     $( $name => Ok(Event::$var(parse::<$ty>(payload)?.into())), )*
                     k if RESERVED_KINDS.contains(&k) => {
                         let payload_v: serde_json::Value = parse(payload)?;
+                        Ok(Event::Reserved(Reserved { kind: k.to_string(), payload: payload_v }))
+                    }
+                    other => Err(EventError::UnknownKind(other.to_string())),
+                }?;
+                // the payload has exactly the fields of its version
+                if event.version() != v {
+                    return Err(EventError::Payload);
+                }
+                Ok(event)
+            }
+            /// Decodes a payload already verified by the L2 SHA-256 chain and L5 anchor, skipping
+            /// the redundant `canon::jcs` DOM allocation and re-serialization. Still validates
+            /// `kind`, `v`, `deny_unknown_fields`, all field types, and `event.version() == v`.
+            /// Callers that accept untrusted payloads or verify canonical encoding must use
+            /// [`Event::from_parts`].
+            pub fn from_parts_unchecked_canon(
+                kind: &str,
+                v: u16,
+                payload: &[u8],
+            ) -> Result<Event, EventError> {
+                let known = v == CURRENT_VERSION || (kind == "RECONCILE" && v == RECONCILE_WITH_FILLS_VERSION);
+                if !known {
+                    return Err(EventError::UnsupportedVersion { kind: kind.to_string(), v });
+                }
+                let event = match kind {
+                    $( $name => Ok(Event::$var(parse_unchecked_canon::<$ty>(payload)?.into())), )*
+                    k if RESERVED_KINDS.contains(&k) => {
+                        let payload_v: serde_json::Value = parse_unchecked_canon(payload)?;
                         Ok(Event::Reserved(Reserved { kind: k.to_string(), payload: payload_v }))
                     }
                     other => Err(EventError::UnknownKind(other.to_string())),
@@ -678,5 +710,43 @@ mod tests {
             assert!(m6.contains(k), "{k}");
         }
         assert_eq!(m6.len() + RESERVED_KINDS.len(), 29);
+    }
+
+    #[test]
+    fn unchecked_canon_matches_valid_and_still_rejects_malformed() {
+        for e in samples() {
+            let (k, v, bytes) = e.to_parts().unwrap();
+            assert_eq!(
+                Event::from_parts_unchecked_canon(&k, v, &bytes),
+                Ok(e.clone()),
+                "{k}"
+            );
+        }
+        // Strict `from_parts` rejects non-canonical whitespace.
+        let spaced = br#"{"codes": ["OWNER_HALT"]}"#;
+        assert_eq!(
+            Event::from_parts("RESUME", 1, spaced),
+            Err(EventError::NotCanonical)
+        );
+        // Fast path still enforces schema/version/unknown-field checks.
+        assert!(matches!(
+            Event::from_parts_unchecked_canon("RESUME", 1, br#"{"codes":["NOPE"]}"#),
+            Err(EventError::Payload)
+        ));
+        assert!(matches!(
+            Event::from_parts_unchecked_canon("RESUME", 1, br#"{"codes":[],"extra":1}"#),
+            Err(EventError::Payload)
+        ));
+        assert_eq!(
+            Event::from_parts_unchecked_canon("RESUME", 2, b"{}"),
+            Err(EventError::UnsupportedVersion {
+                kind: "RESUME".into(),
+                v: 2
+            })
+        );
+        assert_eq!(
+            Event::from_parts_unchecked_canon("WHAT", 1, b"{}"),
+            Err(EventError::UnknownKind("WHAT".into()))
+        );
     }
 }
