@@ -188,12 +188,13 @@ fn mark_steps(plan: &Plan, timeline: &Timeline) -> [(&'static str, Vec<usize>); 
 }
 
 impl Years {
-    pub fn new(plan: &Plan, timeline: &Timeline) -> Years {
+    pub fn new(plan: &Plan, timeline: &Timeline, paths: usize) -> Years {
         let mut years: Vec<Year> = Vec::new();
         let mut year_of = vec![0];
         for t in 1..=timeline.steps {
             let year = (plan.as_of + t as i64).div_euclid(12);
             if years.last().is_none_or(|y| y.year != year) {
+                let v = || Vec::with_capacity(paths);
                 years.push(Year {
                     year,
                     first: t,
@@ -204,7 +205,7 @@ impl Years {
                     one_off: [0.0; 2],
                     marks: Vec::new(),
                     failed: 0,
-                    values: Default::default(),
+                    values: [[v(), v(), v()], [v(), v(), v()]],
                 });
             }
             let at = years.len() - 1;

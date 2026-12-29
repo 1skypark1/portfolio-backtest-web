@@ -14,7 +14,7 @@
 import type { ForecastOptions, LifePlan } from '../engine/forecastTypes'
 import type { Dataset } from '../engine/types'
 import type { PortfolioDraft, Settings } from '../state/types'
-import type { CompareJob, CompareOutcome, ForecastReply, FromWorker, RunOutcome, ToWorker, Transport, TransportFactory } from './types'
+import type { CompareJob, CompareOutcome, ForecastReply, FromWorker, RunOutcome, SearchShardReply, ToWorker, Transport, TransportFactory } from './types'
 
 export interface ClientOptions {
   /** Where requests go. */
@@ -41,6 +41,7 @@ type Request =
   | (RequestBase & { kind: 'run'; drafts: PortfolioDraft[]; settings: Settings; resolve(outcome: RunOutcome): void })
   | (RequestBase & { kind: 'compare'; jobs: CompareJob[]; resolve(outcome: CompareOutcome): void })
   | (RequestBase & { kind: 'forecast'; plan: LifePlan; options: ForecastOptions; resolve(outcome: ForecastReply): void })
+  | (RequestBase & { kind: 'searchShard'; plan: LifePlan; options: ForecastOptions; pathStart: number; pathEnd: number; resolve(outcome: SearchShardReply): void })
 
 export const DEFAULT_TIMEOUT_MS = 30_000
 
@@ -53,8 +54,9 @@ export class EngineClient {
   private loaded: Dataset | null = null
   private nextId = 0
   private readonly applied = new Map<string, number>()
-  private inflight: Request | null = null
-  private readonly waiting = new Map<string, Request>()
+  private readonly generations = new Map<string, number>()
+  private inflight: (Request & { generation: number }) | null = null
+  private readonly waiting = new Map<string, Request & { generation: number }>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly timeoutMs: number
   /** Set when the in-process engine crashed: its wasm module cannot be replaced, so nothing runs again until a reload. */
@@ -71,7 +73,7 @@ export class EngineClient {
   run(dataset: Dataset, drafts: readonly PortfolioDraft[], settings: Settings, channel: string = MAIN_CHANNEL): Promise<RunOutcome> {
     return new Promise((resolve, reject) => {
       this.waiting.get(channel)?.resolve({ status: 'stale' })
-      this.waiting.set(channel, { kind: 'run', id: ++this.nextId, channel, dataset, drafts: [...drafts], settings, resolve, reject })
+      this.waiting.set(channel, { kind: 'run', id: ++this.nextId, channel, dataset, drafts: [...drafts], settings, resolve, reject, generation: this.generations.get(channel) ?? 0 })
       this.pump()
     })
   }
@@ -83,7 +85,7 @@ export class EngineClient {
   compare(dataset: Dataset, jobs: readonly CompareJob[], channel: string): Promise<CompareOutcome> {
     return new Promise((resolve, reject) => {
       this.waiting.get(channel)?.resolve({ status: 'stale' })
-      this.waiting.set(channel, { kind: 'compare', id: ++this.nextId, channel, dataset, jobs: [...jobs], resolve, reject })
+      this.waiting.set(channel, { kind: 'compare', id: ++this.nextId, channel, dataset, jobs: [...jobs], resolve, reject, generation: this.generations.get(channel) ?? 0 })
       this.pump()
     })
   }
@@ -92,12 +94,41 @@ export class EngineClient {
   forecast(dataset: Dataset, plan: LifePlan, options: ForecastOptions, channel: string = FORECAST_CHANNEL): Promise<ForecastReply> {
     return new Promise((resolve, reject) => {
       this.waiting.get(channel)?.resolve({ status: 'stale' })
-      this.waiting.set(channel, { kind: 'forecast', id: ++this.nextId, channel, dataset, plan, options, resolve, reject })
+      this.waiting.set(channel, { kind: 'forecast', id: ++this.nextId, channel, dataset, plan, options, resolve, reject, generation: this.generations.get(channel) ?? 0 })
       this.pump()
     })
   }
 
-  private takeWaiting(): Request | null {
+  /** One path shard of the retirement-age search on `channel`. */
+  searchShard(
+    dataset: Dataset,
+    plan: LifePlan,
+    options: ForecastOptions,
+    pathStart: number,
+    pathEnd: number,
+    channel: string = FORECAST_CHANNEL,
+  ): Promise<SearchShardReply> {
+    return new Promise((resolve, reject) => {
+      this.waiting.get(channel)?.resolve({ status: 'stale' })
+      this.waiting.set(channel, { kind: 'searchShard', id: ++this.nextId, channel, dataset, plan, options, pathStart, pathEnd, resolve, reject, generation: this.generations.get(channel) ?? 0 })
+      this.pump()
+    })
+  }
+
+  /**
+   * Cooperative cancellation for `channel`: drops any waiting request and marks an inflight request on that channel as
+   * stale without terminating the worker, so its loaded dataset and WASM module stay warm.
+   */
+  abortChannel(channel: string = FORECAST_CHANNEL): void {
+    this.generations.set(channel, (this.generations.get(channel) ?? 0) + 1)
+    const waiting = this.waiting.get(channel)
+    if (waiting) {
+      this.waiting.delete(channel)
+      waiting.resolve({ status: 'stale' })
+    }
+  }
+
+  private takeWaiting(): (Request & { generation: number }) | null {
     const next = this.waiting.get(MAIN_CHANNEL) ?? this.waiting.values().next().value ?? null
     if (next) this.waiting.delete(next.channel)
     return next
@@ -178,12 +209,14 @@ export class EngineClient {
       } else if (message.datasetLost) this.loaded = null
       // The engine's own text promises a fresh engine on the next try, which an in-process crash cannot give.
       request.reject(new Error(inProcessCrash ? IN_PROCESS_LOST : message.message))
-    } else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
-    else {
+    } else if (message.id < (this.applied.get(request.channel) ?? 0) || request.generation !== (this.generations.get(request.channel) ?? 0)) {
+      request.resolve({ status: 'stale' })
+    } else {
       this.applied.set(request.channel, message.id)
       if (request.kind === 'run' && message.type === 'result') request.resolve({ status: 'ok', run: message.run })
       else if (request.kind === 'compare' && message.type === 'compared') request.resolve({ status: 'ok', results: message.results })
       else if (request.kind === 'forecast' && message.type === 'forecasted') request.resolve({ status: 'ok', outcome: message.outcome })
+      else if (request.kind === 'searchShard' && message.type === 'searchSharded') request.resolve({ status: 'ok', outcome: message.outcome })
       else request.reject(new Error('계산 워커가 요청과 다른 종류의 응답을 보냈습니다.'))
     }
     this.pump()
@@ -259,5 +292,7 @@ function messageFor(request: Request): ToWorker {
       return { type: 'compare', id: request.id, jobs: request.jobs }
     case 'forecast':
       return { type: 'forecast', id: request.id, plan: request.plan, options: request.options }
+    case 'searchShard':
+      return { type: 'searchShard', id: request.id, plan: request.plan, options: request.options, pathStart: request.pathStart, pathEnd: request.pathEnd }
   }
 }

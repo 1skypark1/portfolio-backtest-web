@@ -288,3 +288,25 @@ describe('forget', () => {
     expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'run'])
   })
 })
+
+describe('cooperative cancellation', () => {
+  it('marks stale requests without terminating the worker or reloading the dataset', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const first = client.forecast(dataset, {} as never, { paths: 10, seed: 1 }, 'search')
+    const waiting = client.forecast(dataset, {} as never, { paths: 10, seed: 2 }, 'search')
+    expect(host.transports[0]!.terminated).toBe(false)
+    client.abortChannel('search')
+    await expect(waiting).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(false)
+    host.reply({ type: 'forecasted', id: 1, outcome: { status: 'ok' } as never })
+    await expect(first).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(false)
+    // Next request reuses the exact same worker and does NOT resend the dataset.
+    const next = client.forecast(dataset, {} as never, { paths: 10, seed: 3 }, 'search')
+    expect(host.transports).toHaveLength(1)
+    expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'forecast', 'forecast'])
+    host.reply({ type: 'forecasted', id: 3, outcome: { status: 'ok' } as never })
+    await expect(next).resolves.toMatchObject({ status: 'ok' })
+  })
+})

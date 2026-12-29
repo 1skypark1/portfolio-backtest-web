@@ -275,9 +275,8 @@ pub fn run_forecast(
     run_forecast_cached(dataset, plan, options, &mut SearchCache::default())
 }
 
-/// The retirement search of the last base plan that was searched. A request that adds scenarios to it repeats that search,
-/// which takes many times as long as the rest, and the same plan and paths give the same answer (10.1). It belongs to one
-/// dataset.
+/// The retirement search of the last base plan that was searched, plus the base `ScenarioRun` when available so a
+/// scenario comparison request with `skipBase: true` does not recompute the base plan (`main` + `lowered`).
 #[derive(Debug, Default)]
 pub struct SearchCache(Option<Searched>);
 
@@ -286,6 +285,8 @@ struct Searched {
     key: String,
     main: RetirementSearch,
     lowered: RetirementSearch,
+    base_key: Option<String>,
+    base: Option<ScenarioRun>,
 }
 
 /// Everything the base plan's search depends on: the plan without its scenarios, and the paths.
@@ -295,6 +296,105 @@ fn search_key(plan: &serde_json::Value, options: &input::Options) -> String {
         map.remove("scenarios");
     }
     format!("{} {} {plan}", options.paths, options.seed)
+}
+
+/// Everything the base plan's full `ScenarioRun` depends on.
+fn base_run_key(search_key: &str, options: &input::Options) -> String {
+    format!(
+        "{} {} {:?} {}",
+        options.retirement_search, options.cashflow, options.trace_paths, search_key
+    )
+}
+
+/// One path shard of the retirement-age search (CONTRACT 10.12). Summing the integer success counts across disjoint
+/// shards covering `0..paths` yields the exact single-threaded result.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchShardResult {
+    pub status: &'static str,
+    pub ages: Vec<i64>,
+    pub main_successes: Vec<usize>,
+    pub lowered_successes: Vec<usize>,
+    pub path_start: usize,
+    pub path_end: usize,
+    pub paths: usize,
+    pub threshold_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum SearchShardOutcome {
+    Ok(SearchShardResult),
+    Failure {
+        status: &'static str,
+        #[serde(flatten)]
+        failure: ForecastFailure,
+    },
+}
+
+/// Runs the retirement-age search for `path_start..path_end` on the base plan (both `main` and `lowered`).
+pub fn run_search_shard(
+    dataset: &PreparedDataset,
+    plan_json: &serde_json::Value,
+    options_json: &serde_json::Value,
+    path_start: usize,
+    path_end: usize,
+) -> SearchShardOutcome {
+    match search_shard(dataset, plan_json, options_json, path_start, path_end) {
+        Ok(result) => SearchShardOutcome::Ok(result),
+        Err(failure) => SearchShardOutcome::Failure {
+            status: "failure",
+            failure,
+        },
+    }
+}
+
+fn search_shard(
+    dataset: &PreparedDataset,
+    plan_json: &serde_json::Value,
+    options_json: &serde_json::Value,
+    path_start: usize,
+    path_end: usize,
+) -> Result<SearchShardResult, ForecastFailure> {
+    let options = input::options(options_json)?;
+    if path_start > path_end || path_end > options.paths {
+        return Err(ForecastFailure::new(
+            ForecastFailureReason::InvalidOptions,
+            Some("options.paths"),
+            "경로 분할 범위가 올바르지 않습니다.",
+        ));
+    }
+    let plan = input::plan(plan_json, dataset)?;
+    let months = material::Months::of(dataset)?;
+    let factors = months.factors(dataset, &plan.asset_ids)?;
+    let _ = crash_returns(&plan, &factors)?;
+    let timeline = simulate::Timeline::new(&plan, plan.retirement_age);
+    let run_side = |adjust_pct: f64| {
+        let input = simulate::Input {
+            plan: &plan,
+            timeline: &timeline,
+            factors: &factors,
+            options: &options,
+            adjust_pct,
+            searched: None,
+        };
+        let market = simulate::Market::new(&input);
+        simulate::search_range(&input, &market, path_start, path_end)
+    };
+    let current_age = plan.age_months / 12;
+    let ages: Vec<i64> = (current_age..plan.end_age).collect();
+    let main_successes = run_side(plan.return_adjust_pct);
+    let lowered_successes = run_side(plan.return_adjust_pct - LOWERED_BY_PCT);
+    Ok(SearchShardResult {
+        status: "ok",
+        ages,
+        main_successes,
+        lowered_successes,
+        path_start,
+        path_end,
+        paths: options.paths,
+        threshold_pct: plan.success_threshold_pct,
+    })
 }
 
 /// [`run_forecast`], keeping the base plan's retirement search for the next call.
@@ -325,24 +425,37 @@ fn forecast(
     let key = options
         .retirement_search
         .then(|| search_key(plan_json, &options));
+    let base_key = key.as_ref().map(|k| base_run_key(k, &options));
     let known = cache.0.as_ref().filter(|s| Some(&s.key) == key.as_ref());
-    let base = run_plan(
-        &plan,
-        &months,
-        dataset,
-        &options,
-        None,
-        known.map(|s| (&s.main, &s.lowered)),
-    )?;
-    if let (Some(key), Some(main), Some(lowered)) =
-        (key, &base.main.retirement, &base.lowered.retirement)
-    {
-        cache.0 = Some(Searched {
-            key,
-            main: main.clone(),
-            lowered: lowered.clone(),
-        });
-    }
+    let base = if options.skip_base
+        && let Some(cached_base) = known.and_then(|s| {
+            (s.base_key == base_key)
+                .then_some(s.base.as_ref())
+                .flatten()
+        }) {
+        cached_base.clone()
+    } else {
+        let computed = run_plan(
+            &plan,
+            &months,
+            dataset,
+            &options,
+            None,
+            known.map(|s| (&s.main, &s.lowered)),
+        )?;
+        if let (Some(key), Some(main), Some(lowered)) =
+            (key, &computed.main.retirement, &computed.lowered.retirement)
+        {
+            cache.0 = Some(Searched {
+                key,
+                main: main.clone(),
+                lowered: lowered.clone(),
+                base_key,
+                base: Some(computed.clone()),
+            });
+        }
+        computed
+    };
 
     let scenarios = chosen
         .iter()
@@ -539,4 +652,249 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod kernel_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn synth_dataset() -> PreparedDataset {
+        let mut dates = Vec::new();
+        let mut rets_a = Vec::new();
+        let mut rets_b = Vec::new();
+        let mut rf = Vec::new();
+        let mut fx = Vec::new();
+        let mut cpi_months = Vec::new();
+        let mut cpi_values = Vec::new();
+        let mut first = true;
+        for y in 2020..2025 {
+            for m in 1..=12 {
+                cpi_months.push(format!("{y:04}-{m:02}"));
+                cpi_values.push(100.0 + ((y - 2020) * 12 + m) as f64 * 0.2);
+                for d in [1, 15, 28] {
+                    dates.push(format!("{y:04}-{m:02}-{d:02}"));
+                    if first {
+                        rets_a.push(None);
+                        rets_b.push(None);
+                        rf.push(None);
+                        first = false;
+                    } else {
+                        let swing = if (m + d) % 3 == 0 { -0.02 } else { 0.025 };
+                        rets_a.push(Some(swing));
+                        rets_b.push(Some(0.005));
+                        rf.push(Some(0.0001));
+                    }
+                    fx.push(1200.0 + ((m * 3 + d) % 50) as f64);
+                }
+            }
+        }
+        let json = json!({
+            "schemaVersion": 1,
+            "generatedAt": "test",
+            "dates": dates,
+            "assets": {
+                "A": {
+                    "returns": rets_a,
+                    "distributions": { "i": [], "y": [] },
+                    "segments": [{ "start": dates[0], "end": dates[dates.len() - 1], "level": "ACTUAL_ETF", "sourceId": "a", "sourceLabel": "A" }],
+                    "actualFrom": dates[0]
+                },
+                "B": {
+                    "returns": rets_b,
+                    "distributions": { "i": [], "y": [] },
+                    "segments": [{ "start": dates[0], "end": dates[dates.len() - 1], "level": "ACTUAL_ETF", "sourceId": "b", "sourceLabel": "B" }],
+                    "actualFrom": dates[0]
+                }
+            },
+            "riskFree": { "returns": rf, "sourceId": "r", "sourceLabel": "rf" },
+            "fx": { "usdkrw": fx, "sourceLabel": "fx" },
+            "cpi": { "months": cpi_months, "values": cpi_values, "sourceLabel": "cpi", "seasonallyAdjusted": true }
+        });
+        PreparedDataset::from_json_str(&json.to_string()).expect("valid dataset")
+    }
+
+    fn synth_plan(threshold_pct: f64) -> serde_json::Value {
+        json!({
+            "kind": "life-plan",
+            "schemaVersion": 1,
+            "asOf": "2026-11",
+            "currentAge": 50,
+            "currentAgeMonths": 0,
+            "endAge": 62,
+            "retirementAge": 55,
+            "inflationPct": 2.0,
+            "returnAdjustPct": 0.0,
+            "successThresholdPct": threshold_pct,
+            "fiMultiple": 25,
+            "cash": { "amountKrw": 10_000_000, "annualRatePct": 2.0 },
+            "assets": [
+                {
+                    "id": "inv",
+                    "name": "Inv",
+                    "kind": "investment",
+                    "amountKrw": 150_000_000,
+                    "costBasisKrw": 120_000_000,
+                    "growth": {
+                        "kind": "portfolio",
+                        "weights": { "A": 60, "B": 40 },
+                        "rebalance": { "kind": "band", "bandPct": 5, "policy": "full" }
+                    }
+                }
+            ],
+            "incomes": [{ "id": "w", "name": "Work", "kind": "work", "monthlyKrw": 4_000_000 }],
+            "expenses": [{ "id": "e", "name": "Living", "monthlyKrw": 3_000_000 }],
+            "tax": { "capitalGainsPct": 22, "deductionKrw": 2_500_000, "withholdingPct": 15, "pensionPct": 5.5 },
+            "scenarios": [
+                { "id": "s1", "name": "Crash", "changes": { "crash": { "kind": "custom", "at": "retirement", "dropPct": 40, "months": 6 } } }
+            ]
+        })
+    }
+
+    #[test]
+    fn earliest_age_only_matches_full_scan_and_handles_edge_thresholds() {
+        let dataset = synth_dataset();
+        for threshold in [10.0, 50.0, 80.0, 90.0, 100.0] {
+            let plan = synth_plan(threshold);
+            let full_opts = json!({
+                "paths": 64,
+                "seed": 42,
+                "scenarioIds": ["s1"],
+                "retirementSearch": true
+            });
+            let early_opts = json!({
+                "paths": 64,
+                "seed": 42,
+                "scenarioIds": ["s1"],
+                "retirementSearch": true,
+                "earliestAgeOnly": true
+            });
+            let ForecastOutcome::Ok(full) = run_forecast(&dataset, &plan, &full_opts) else {
+                panic!("full forecast failed");
+            };
+            let ForecastOutcome::Ok(early) = run_forecast(&dataset, &plan, &early_opts) else {
+                panic!("early forecast failed");
+            };
+            assert_eq!(
+                early.base.main.retirement.as_ref().unwrap().earliest_age,
+                full.base.main.retirement.as_ref().unwrap().earliest_age,
+                "base main threshold={threshold}"
+            );
+            assert_eq!(
+                early.base.lowered.retirement.as_ref().unwrap().earliest_age,
+                full.base.lowered.retirement.as_ref().unwrap().earliest_age,
+                "base lowered threshold={threshold}"
+            );
+            assert!(
+                early
+                    .base
+                    .main
+                    .retirement
+                    .as_ref()
+                    .unwrap()
+                    .by_age
+                    .is_empty(),
+                "earliestAgeOnly should omit byAge"
+            );
+            let ScenarioOutcome::Ok(sf) = &full.scenarios[0] else {
+                panic!("scenario full failed");
+            };
+            let ScenarioOutcome::Ok(se) = &early.scenarios[0] else {
+                panic!("scenario early failed");
+            };
+            assert_eq!(
+                se.main.retirement.as_ref().unwrap().earliest_age,
+                sf.main.retirement.as_ref().unwrap().earliest_age,
+                "scenario main threshold={threshold}"
+            );
+            assert_eq!(
+                se.lowered.retirement.as_ref().unwrap().earliest_age,
+                sf.lowered.retirement.as_ref().unwrap().earliest_age,
+                "scenario lowered threshold={threshold}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_shards_sum_to_single_threaded_counts_bit_for_bit() {
+        let dataset = synth_dataset();
+        let plan = synth_plan(80.0);
+        let opts = json!({
+            "paths": 100,
+            "seed": 20261224,
+            "retirementSearch": true
+        });
+        let ForecastOutcome::Ok(full) = run_forecast(&dataset, &plan, &opts) else {
+            panic!("full forecast failed");
+        };
+        let want_main: Vec<usize> = full
+            .base
+            .main
+            .retirement
+            .as_ref()
+            .unwrap()
+            .by_age
+            .iter()
+            .map(|a| a.success.successes)
+            .collect();
+        let want_lowered: Vec<usize> = full
+            .base
+            .lowered
+            .retirement
+            .as_ref()
+            .unwrap()
+            .by_age
+            .iter()
+            .map(|a| a.success.successes)
+            .collect();
+        let mut got_main = vec![0usize; want_main.len()];
+        let mut got_lowered = vec![0usize; want_lowered.len()];
+        for (start, end) in [(0, 25), (25, 50), (50, 75), (75, 100)] {
+            let SearchShardOutcome::Ok(shard) =
+                run_search_shard(&dataset, &plan, &opts, start, end)
+            else {
+                panic!("shard {start}..{end} failed");
+            };
+            for (dst, &n) in got_main.iter_mut().zip(&shard.main_successes) {
+                *dst += n;
+            }
+            for (dst, &n) in got_lowered.iter_mut().zip(&shard.lowered_successes) {
+                *dst += n;
+            }
+        }
+        assert_eq!(got_main, want_main);
+        assert_eq!(got_lowered, want_lowered);
+    }
+
+    #[test]
+    fn skip_base_reuses_cached_base_plan_identically() {
+        let dataset = synth_dataset();
+        let plan = synth_plan(80.0);
+        let mut cache = SearchCache::default();
+        let base_opts = json!({
+            "paths": 48,
+            "seed": 7,
+            "retirementSearch": true
+        });
+        let ForecastOutcome::Ok(first) =
+            run_forecast_cached(&dataset, &plan, &base_opts, &mut cache)
+        else {
+            panic!("first forecast failed");
+        };
+        let scen_opts = json!({
+            "paths": 48,
+            "seed": 7,
+            "scenarioIds": ["s1"],
+            "retirementSearch": true,
+            "earliestAgeOnly": true,
+            "skipBase": true
+        });
+        let ForecastOutcome::Ok(second) =
+            run_forecast_cached(&dataset, &plan, &scen_opts, &mut cache)
+        else {
+            panic!("second forecast failed");
+        };
+        assert_eq!(second.base, first.base);
+        assert_eq!(second.scenarios.len(), 1);
+    }
 }

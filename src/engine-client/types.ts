@@ -1,7 +1,7 @@
 // The engine seam. Everything the app needs from a backtest engine goes through this interface (the Rust/WASM engine is
 // the one adapter, wasmEngine.ts). The shared result types live in src/engine/types.ts.
 
-import type { ForecastOptions, ForecastOutcome, LifePlan } from '../engine/forecastTypes'
+import type { ForecastOptions, ForecastOutcome, LifePlan, SearchShardOutcome } from '../engine/forecastTypes'
 import type { BacktestOptions, CompareResult, Dataset, Portfolio } from '../engine/types'
 import type { ComparisonRun } from '../state/runComparison'
 import type { PortfolioDraft, Settings } from '../state/types'
@@ -23,6 +23,8 @@ export interface EngineApi {
   compare(portfolios: Portfolio[], options: BacktestOptions): CompareResult | Promise<CompareResult>
   /** The forecast of one life plan over the dataset loaded last (CONTRACT section 10). A refusal is an outcome. */
   forecast?(plan: LifePlan, options: ForecastOptions): ForecastOutcome | Promise<ForecastOutcome>
+  /** One path shard of the retirement-age search (CONTRACT 10.12). */
+  searchShard?(plan: LifePlan, options: ForecastOptions, pathStart: number, pathEnd: number): SearchShardOutcome | Promise<SearchShardOutcome>
   /**
    * True when every typed array in a result owns its whole ArrayBuffer and nothing else (engine caches, WASM memory)
    * reads it, so the worker may transfer instead of copy. Leave unset when unsure: the default is a safe copy.
@@ -44,6 +46,7 @@ export type ToWorker =
   /** Several raw comparisons in one round trip, answered in order (the SCHD sensitivity). */
   | { type: 'compare'; id: number; jobs: CompareJob[] }
   | { type: 'forecast'; id: number; plan: LifePlan; options: ForecastOptions }
+  | { type: 'searchShard'; id: number; plan: LifePlan; options: ForecastOptions; pathStart: number; pathEnd: number }
 
 export type FromWorker =
   /** The worker script ran and is listening. */
@@ -51,6 +54,7 @@ export type FromWorker =
   | { type: 'result'; id: number; run: ComparisonRun }
   | { type: 'compared'; id: number; results: CompareResult[] }
   | { type: 'forecasted'; id: number; outcome: ForecastOutcome }
+  | { type: 'searchSharded'; id: number; outcome: SearchShardOutcome }
   /**
    * A run that threw. `message` is ready to show. Unless one of the flags says otherwise the worker stays usable.
    * `fatal`: the engine instance crashed, so the client replaces the worker. `datasetLost`: the worker has no usable
@@ -80,3 +84,5 @@ export type RunOutcome =
 export type CompareOutcome = { status: 'ok'; results: CompareResult[] } | { status: 'stale' }
 
 export type ForecastReply = { status: 'ok'; outcome: ForecastOutcome } | { status: 'stale' }
+
+export type SearchShardReply = { status: 'ok'; outcome: SearchShardOutcome } | { status: 'stale' }

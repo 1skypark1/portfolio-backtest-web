@@ -3,7 +3,7 @@
 // ages. The second runs on the search's Worker, which kept the base plan's search (the engine does not repeat it).
 
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
-import { getForecastClient, getSearchClient } from '../../engine-client'
+import { FORECAST_CHANNEL, getForecastClient, getSearchClient } from '../../engine-client'
 import type { ForecastResult, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
@@ -92,7 +92,16 @@ export function ask(
     setState((previous) => ({ ...previous, failed: null }))
     pending = true
     client
-      .forecast(dataset, { ...plan, scenarios }, { ...FORECAST_OPTIONS, scenarioIds: scenarios.map((s) => s.id), ...(search ? { retirementSearch: true } : {}) }, channel)
+      .forecast(
+        dataset,
+        { ...plan, scenarios },
+        {
+          ...FORECAST_OPTIONS,
+          scenarioIds: scenarios.map((s) => s.id),
+          ...(search ? { retirementSearch: true, earliestAgeOnly: true, skipBase: true } : {}),
+        },
+        channel,
+      )
       .then((reply) => {
         pending = false
         if (!live || reply.status === 'stale') return
@@ -109,7 +118,7 @@ export function ask(
   return () => {
     live = false
     clearTimeout(timer)
-    // A search for a plan that is gone would hold up the one that follows; the quick request is short enough to finish.
-    if (pending && search) client.cancel()
+    // Cooperative cancellation keeps the search worker's loaded dataset, SearchCache and WASM module alive.
+    if (pending && search) client.abortChannel(channel ?? FORECAST_CHANNEL)
   }
 }

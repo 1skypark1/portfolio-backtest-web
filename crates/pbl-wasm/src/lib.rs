@@ -20,6 +20,7 @@
 use pbl_engine::{
     BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, FailureReason,
     Portfolio, PreparedDataset, ResultMeta, SearchCache, compare_backtests, run_forecast_cached,
+    run_search_shard,
 };
 use serde::Serialize;
 use std::cell::RefCell;
@@ -72,6 +73,30 @@ impl Engine {
             &read(plan_json)?,
             &read(options_json)?,
             &mut self.searched.borrow_mut(),
+        );
+        serde_json::to_string(&outcome).map_err(|e| format!("전망 결과를 쓰지 못했습니다: {e}"))
+    }
+
+    pub fn try_search_shard(
+        &self,
+        plan_json: &str,
+        options_json: &str,
+        path_start: usize,
+        path_end: usize,
+    ) -> Result<String, String> {
+        let Some(prepared) = &self.prepared else {
+            return Err(String::from("데이터셋이 로드되지 않았습니다."));
+        };
+        let read = |text: &str| {
+            serde_json::from_str::<serde_json::Value>(text)
+                .map_err(|e| format!("전망 요청 형식이 올바르지 않습니다: {e}"))
+        };
+        let outcome = run_search_shard(
+            prepared,
+            &read(plan_json)?,
+            &read(options_json)?,
+            path_start,
+            path_end,
         );
         serde_json::to_string(&outcome).map_err(|e| format!("전망 결과를 쓰지 못했습니다: {e}"))
     }
@@ -138,6 +163,19 @@ impl Engine {
     /// The forecast of `plan_json` (CONTRACT section 10) as a `ForecastOutcome` in JSON.
     pub fn forecast(&self, plan_json: &str, options_json: &str) -> Result<String, JsError> {
         self.try_forecast(plan_json, options_json)
+            .map_err(|m| JsError::new(&m))
+    }
+
+    /// One path shard of the retirement-age search (CONTRACT section 10.12) as JSON.
+    #[wasm_bindgen(js_name = searchShard)]
+    pub fn search_shard(
+        &self,
+        plan_json: &str,
+        options_json: &str,
+        path_start: usize,
+        path_end: usize,
+    ) -> Result<String, JsError> {
+        self.try_search_shard(plan_json, options_json, path_start, path_end)
             .map_err(|m| JsError::new(&m))
     }
 
