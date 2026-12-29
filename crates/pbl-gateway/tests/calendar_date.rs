@@ -238,6 +238,31 @@ async fn a_night_after_korean_midnight(n: &Night) {
     assert!(stale(&h));
 }
 
+/// A look that fails when none was owed yet (the one at the start) makes the values old one interval after its first failure.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_keeps_failing_makes_the_account_old_before_the_next_scheduled_one() {
+    let n = &WINTER;
+    let start = n.ny(n.monday, "12:00");
+    let h = balanced_world(scenario(start), start, "0").await;
+    run_until(&h, n.ny(n.monday, "17:00")).await;
+    assert!(!stale(&h));
+    let fail = |h: &Harness| {
+        let at = Millis(h.clock_ms());
+        let mut sched = h.gw.sched.lock().unwrap();
+        sched.record(CheckKind::Probe, at, None, false);
+    };
+    fail(&h);
+    h.advance(25 * MIN);
+    fail(&h);
+    h.advance(5 * MIN);
+    assert!(!stale(&h));
+    h.advance(1);
+    assert!(stale(&h));
+    // one that succeeds ends it
+    h.check(CheckKind::Probe).await;
+    assert!(!stale(&h));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn winter_the_night_runs_on_new_york_s_day_past_korean_midnight() {
     a_night_after_korean_midnight(&WINTER).await;

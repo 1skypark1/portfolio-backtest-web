@@ -91,9 +91,9 @@ pub fn account(gw: &Gateway) -> Value {
     let now = gw.clock.now();
     let cfg = gw.config();
     let timing = gw.timing(&cfg);
-    let (sched_date, sched_open) = {
+    let (sched_date, sched_open, failing_since) = {
         let sched = gw.sched.lock().unwrap();
-        (sched.date, sched.open)
+        (sched.date, sched.open, sched.failing_since)
     };
     let core = gw.core.lock().unwrap();
     let v = &core.view;
@@ -172,7 +172,8 @@ pub fn account(gw: &Gateway) -> Value {
             }
         }
     }
-    // Old is an observation whose next look is owed and still missing one check interval later, not one that waits for the open
+    // Old is an observation whose next look is owed and still missing one check interval later, not one that waits for the open.
+    // A look that fails before that (the one at the start) is missing from its first failure on.
     let open = sched_open.filter(|_| sched_date == Some(snap.trading_date));
     let owed = SchedState::owed_after(
         snap.taken_at,
@@ -181,6 +182,7 @@ pub fn account(gw: &Gateway) -> Value {
         snap.session.close_at,
         &timing,
     );
+    let owed = failing_since.map_or(owed, |f| f.min(owed));
     let grace = i64::from(timing.interval_min) * 60_000;
     let curve: Vec<Value> = v
         .curve

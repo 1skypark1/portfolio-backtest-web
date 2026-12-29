@@ -100,6 +100,8 @@ pub struct SchedState {
     pub close: Option<Millis>,
     pub last_regular: Option<Millis>,
     pub last_attempt: Option<Millis>,
+    /// The first of the attempts that have failed since the last one that did not.
+    pub failing_since: Option<Millis>,
     pub post_close_done: Option<TradingDate>,
 }
 
@@ -187,8 +189,12 @@ impl SchedState {
             date: Some(date),
             open: close.and(open.or(Some(seen))),
             close,
-            last_regular: Some(seen),
+            // a look before the first regular check does not stand in for it
+            last_regular: open
+                .is_none_or(|o| seen.0 >= o.0 + i64::from(t.first_after_open_min) * MIN)
+                .then_some(seen),
             last_attempt: None,
+            failing_since: None,
             post_close_done: after_post.then_some(date),
         };
         state.next(seen, t).0
@@ -204,8 +210,10 @@ impl SchedState {
     pub fn record(&mut self, kind: CheckKind, at: Millis, date: Option<TradingDate>, ok: bool) {
         self.last_attempt = Some(at);
         if !ok {
+            self.failing_since.get_or_insert(at);
             return;
         }
+        self.failing_since = None;
         match kind {
             CheckKind::Regular => self.last_regular = Some(at),
             CheckKind::PostClose => self.post_close_done = date.or(self.date),
@@ -441,6 +449,7 @@ mod tests {
         for (seen, open, close, owed) in [
             // the probe at New York midnight: the first check after the open
             ("05:00", open, close, "2026-11-05T14:40:00.000Z"),
+            ("14:20", open, close, "2026-11-05T14:40:00.000Z"),
             // in the session: one interval later
             ("15:10", open, close, "2026-11-05T15:40:00.000Z"),
             // the last check before the cutoff, and a look between the close and the post-close look
