@@ -1482,3 +1482,23 @@ fn proj_kind_seq_stays_synced_paginates_and_rebuilds_on_drop_or_corruption() {
     assert_eq!(visited[5].1, "HALT");
     drop(l3);
 }
+
+#[test]
+fn a_start_never_reads_the_kind_projection_an_earlier_one_left() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let halt = l.append(T0 + 1, "HALT", 1, b"{}").unwrap();
+    l.append(T0 + 2, "CHECK", 1, b"{}").unwrap();
+    drop(l);
+    // A table of the same size and tip, but wrong: counting its rows cannot tell.
+    let c = rusqlite::Connection::open(Ledger::ledger_path(t.path())).unwrap();
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS proj_kind_seq(kind TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(kind, seq)) WITHOUT ROWID;
+         DELETE FROM proj_kind_seq;
+         INSERT INTO proj_kind_seq VALUES ('GENESIS', 1), ('CHECK', 2), ('HALT', 3);",
+    )
+    .unwrap();
+    drop(c);
+    let (l, _) = Ledger::open(t.path()).unwrap();
+    assert_eq!(l.last_of_kind("HALT").unwrap(), Some(halt));
+}

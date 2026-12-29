@@ -339,9 +339,10 @@ const TABLE_SQL: &str = "CREATE TABLE events(
 )";
 const TRIGGER_UPDATE_SQL: &str = "CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END";
 const TRIGGER_DELETE_SQL: &str = "CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END";
-/// L4 rebuildable side projection mapping `(kind, seq)` for O(log N + K) `last_of_kind` and kind-filtered log queries.
-/// Lives outside `events` so `check_schema` and the append-only triggers remain untouched.
-const PROJ_KIND_SEQ_SQL: &str = "CREATE TABLE IF NOT EXISTS proj_kind_seq(
+/// L4 side projection mapping `(kind, seq)` for O(log N + K) `last_of_kind` and kind-filtered log queries. L4 has every
+/// projection rebuilt at each start: a temporary table lives only as long as the connection, so no start can read what an
+/// earlier one left, and the ledger file holds nothing but the events.
+const PROJ_KIND_SEQ_SQL: &str = "CREATE TEMP TABLE IF NOT EXISTS proj_kind_seq(
   kind TEXT NOT NULL,
   seq INTEGER NOT NULL,
   PRIMARY KEY(kind, seq)
@@ -361,24 +362,6 @@ fn rebuild_kind_index(conn: &Connection) -> rusqlite::Result<()> {
         [],
     )?;
     Ok(())
-}
-
-/// Ensures `proj_kind_seq` exists and matches the verified chain tip. Rebuilds it automatically
-/// if missing, dropped, or out of sync with `events`.
-fn ensure_kind_index(conn: &Connection, tip_seq: u64) -> Result<(), LedgerError> {
-    let tx = conn.unchecked_transaction().map_err(sql_write_err)?;
-    tx.execute_batch(PROJ_KIND_SEQ_SQL).map_err(sql_write_err)?;
-    let (count, max_seq): (i64, i64) = tx
-        .query_row(
-            "SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM proj_kind_seq",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .map_err(sql_write_err)?;
-    if count as u64 != tip_seq || max_seq as u64 != tip_seq {
-        rebuild_kind_index(&tx).map_err(sql_write_err)?;
-    }
-    tx.commit().map_err(sql_write_err)
 }
 
 /// The event table and its two triggers must be exactly what `create_schema` made, and nothing else may hang off `events`
@@ -422,6 +405,8 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
     // L3: macOS only honours these; elsewhere they are no-ops.
     conn.pragma_update(None, "fullfsync", 1)?;
     conn.pragma_update(None, "checkpoint_fullfsync", 1)?;
+    // The projections are temporary tables: small, and never worth a file.
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
     Ok(())
 }
 
@@ -903,7 +888,7 @@ impl Ledger {
                 OpenWithError::Ledger(LedgerError::WriteFailed(format!("anchor: {e}")))
             })?;
         }
-        ensure_kind_index(&conn, tip.seq).map_err(OpenWithError::Ledger)?;
+        rebuild_kind_index(&conn).map_err(|e| OpenWithError::Ledger(sql_open_err(e)))?;
         let report = OpenReport {
             events: tip.seq,
             tip_seq: tip.seq,
