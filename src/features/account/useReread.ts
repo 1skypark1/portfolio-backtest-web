@@ -15,11 +15,13 @@ export function useReread(again: () => void, tapped: () => void = again): void {
       if ((event.data as { pbl?: unknown } | null)?.pbl === 'notification') onTapped()
     }
     document.addEventListener('visibilitychange', back)
+    window.addEventListener('online', onBack)
     // Absent where the page is not a secure context.
     const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
     worker?.addEventListener('message', told)
     return () => {
       document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('online', onBack)
       worker?.removeEventListener('message', told)
     }
   }, [])

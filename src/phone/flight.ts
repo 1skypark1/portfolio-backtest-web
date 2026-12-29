@@ -59,6 +59,8 @@ let epoch = 0
 /** What the live session sends a halt through (useMenuSession), and what the last one was sent through. */
 let sender: Pick<Gateway, 'postHalt'> | null = null
 let used: Pick<Gateway, 'postHalt'> | null = null
+/** Aborts a hung prior halt before sending a retry so it cannot starve the browser connection pool. */
+let activeHaltController: AbortController | null = null
 let hearers = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
 const listeners = new Set<() => void>()
@@ -95,6 +97,9 @@ export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<v
   const id = nextOrdinal()
   const mine = epoch
   const request = { moot: false }
+  activeHaltController?.abort()
+  const controller = new AbortController()
+  activeHaltController = controller
   open.set(id, request)
   newest = id
   used = gateway
@@ -103,7 +108,7 @@ export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<v
     if (flight.sending?.id === id) set({ sending: { id, slow: true } })
   })
   try {
-    await gateway.postHalt()
+    await gateway.postHalt(controller.signal)
     if (!open.delete(id)) return
     // Halts add up: one taken answers for every one still on its way.
     for (const other of open.values()) other.moot = true
@@ -112,7 +117,7 @@ export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<v
     // The session that sent it is still the one: there is a login.
     if (mine === epoch) set({ loggedOut: false })
   } catch (error) {
-    if (!open.delete(id) || id !== newest) return
+    if (!open.delete(id) || id !== newest || controller.signal.aborted) return
     if (request.moot || flight.halt) {
       set({ sending: null })
       return
@@ -120,6 +125,7 @@ export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<v
     const ended = error instanceof GatewayError && error.status === 401
     set({ sending: null, failed: { id: nextOrdinal(), message: ended ? HALT_REFUSED : errorText(error), ended } })
   } finally {
+    if (activeHaltController === controller) activeHaltController = null
     stop()
   }
 }
@@ -203,6 +209,8 @@ export function dismissSignOutFailed(): void {
 export function forgetFlight(): void {
   epoch += 1
   open.clear()
+  activeHaltController?.abort()
+  activeHaltController = null
   newest = 0
   sender = used = null
   timers.forEach(clearTimeout)

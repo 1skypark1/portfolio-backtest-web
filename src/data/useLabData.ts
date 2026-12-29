@@ -8,12 +8,15 @@ import type { Manifest } from './types'
 import { newDataAvailable, newestServerGeneration } from './foregroundRevalidation'
 import { revalidationFetch, useForegroundRevalidation } from './useForegroundRevalidation'
 
-export function useLabData() {
+export function useLabData(enabled = true) {
   const [load, setLoad] = useState<LoadResult | null>(null)
+  const [visited, setVisited] = useState(enabled)
+  if (enabled && !visited) setVisited(true)
   // Files that were not received are asked for again by hand: the newest request is the one that counts.
   const [attempt, setAttempt] = useState(0)
   const [settled, setSettled] = useState(-1)
   useEffect(() => {
+    if (!visited) return
     let current = true
     // loadData does not reject, but the gate must never outlive a surprise: a rejection becomes a screen too.
     void loadData(undefined, attempt === 0 ? fetch : revalidationFetch)
@@ -26,7 +29,7 @@ export function useLabData() {
     return () => {
       current = false
     }
-  }, [attempt])
+  }, [visited, attempt])
   const again = { reading: settled !== attempt, read: () => setAttempt((n) => n + 1) }
   const served = load?.status === 'ready' && load.data.origin === 'served' ? load.data : null
   // Newest server generation seen by a check or a reload; the notice compares it with the screen when rendering.
@@ -35,7 +38,7 @@ export function useLabData() {
   const [reloading, setReloading] = useState(false)
   const reloadInProgress = useRef(false)
 
-  const canCheck = load?.status !== 'ready' || served !== null
+  const canCheck = visited && (load?.status !== 'ready' || served !== null)
   useForegroundRevalidation({ enabled: canCheck, requestInProgress: load === null || reloading }, async (fetcher) => {
     if (!served) {
       const recovered = await loadData(undefined, fetcher)

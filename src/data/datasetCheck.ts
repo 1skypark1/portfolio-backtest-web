@@ -24,7 +24,15 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function deepFreeze(value: unknown): void {
+/** True when loading the wasm module failed due to a transient network/fetch/abort error rather than an incompatible engine. */
+export function isWasmNetworkError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === 'AbortError') return true
+  if (error instanceof TypeError) return true
+  const message = describe(error).toLowerCase()
+  return /failed to fetch|network|err_connection|load failed|aborted|timeout/.test(message)
+}
+
+export function deepFreeze(value: unknown): void {
   if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return
   Object.freeze(value)
   for (const child of Object.values(value)) deepFreeze(child)

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  DEFAULT_TIMEOUT_MS,
   GatewayError,
   deletePendingTarget,
   getAccount,
@@ -200,6 +201,40 @@ describe('errors', () => {
     const error = await getStatus().catch((e: unknown) => e)
     expect(error).not.toBeInstanceOf(GatewayError)
     expect((error as DOMException).name).toBe('AbortError')
+  })
+
+  it('turns a timed-out request into a network GatewayError so hung sockets cannot block forever', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+          }),
+      )
+      const pending = getStatus().catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS)
+      expect(await pending).toMatchObject({ status: 0, code: 'network' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('forwards an AbortSignal to postHalt', async () => {
+    let seen: AbortSignal | undefined
+    let resolveFetch!: (r: Response) => void
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+      seen = init?.signal ?? undefined
+      return new Promise<Response>((resolve) => { resolveFetch = resolve })
+    })
+    const controller = new AbortController()
+    const pending = postHalt(controller.signal)
+    expect(seen).toBeInstanceOf(AbortSignal)
+    controller.abort()
+    expect(seen?.aborted).toBe(true)
+    resolveFetch(new Response(null, { status: 204 }))
+    await pending
   })
 })
 

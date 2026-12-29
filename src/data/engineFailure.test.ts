@@ -44,15 +44,16 @@ describe('an engine that cannot load', () => {
     await expect(datasetShapeError(dataset())).rejects.toThrow('계산 엔진을 불러오지 못했습니다')
   })
 
-  it('shows the engine screen, not the corrupt-data one, when the page loads data', async () => {
+  it('does not load wasm on the main thread when reading served data', async () => {
     failingLoad()
-    const result = await loadData('/d/', served())
-    expect(result.status).toBe('unavailable')
-    if (result.status !== 'unavailable') return
-    expect(result.kind).toBe('engine')
-    expect(result.message).toContain('계산 엔진을 불러오지 못했습니다')
-    expect(result.message).not.toContain('믿을 수 없')
-    expect(result.message).toContain('wasm fetch failed')
+    const validManifest = { ...manifest(), generatedAt: '2020-01-06T09:00:00Z' }
+    const validDataset = { ...dataset(), generatedAt: '2020-01-06T09:00:00Z' }
+    const validServed: typeof fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith('dataset.json') ? Response.json(validDataset) : Response.json(validManifest)) as typeof fetch
+    const result = await loadData('/d/', validServed)
+    expect(result.status).toBe('ready')
+    expect(wasm.loadWasm).not.toHaveBeenCalled()
+    if (result.status === 'ready') expect(Object.isFrozen(result.data.dataset)).toBe(true)
   })
 
   it('answers a picked file with an engine error, not a list of problems with the file', async () => {
@@ -70,12 +71,11 @@ describe('an engine that cannot load', () => {
 })
 
 describe('a validator that traps', () => {
-  it('becomes an engine message, so the splash cannot hang', async () => {
+  it('becomes an engine message in parseData, so the splash cannot hang', async () => {
     trappingValidate()
     await expect(datasetShapeError(dataset())).rejects.toThrow('엔진이 멈췄습니다')
     expect(await parseData(dataset(), manifest())).toEqual({ engineError: expect.stringContaining('엔진이 멈췄습니다') })
-    const result = await loadData('/d/', served())
-    expect(result).toMatchObject({ status: 'unavailable', kind: 'engine' })
+    expect(wasm.loadWasm).toHaveBeenCalled()
   })
 
   it('does not freeze a dataset it could not check', async () => {

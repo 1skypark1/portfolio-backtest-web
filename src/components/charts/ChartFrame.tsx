@@ -1,14 +1,46 @@
 // The frame every chart sits in: title, one-sentence explanation, PNG export, optional table view, responsive canvas.
 // Holds the previous drawing through recalculation (the dashboard dims it) rather than flashing a skeleton.
 
-import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useCallback, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { EChartsOption } from 'echarts'
 import { downloadDataUrl, safeFilename } from '../../lib/export'
 import { HelpTip } from '../HelpTip'
 import { hasZoomSlider, ZOOM_SLIDER_NAME } from './chartBase'
-import type { EChartEvents, EChartInstance } from './EChart'
+import type { EChartEvents, EChartInstance, EChartProps } from './EChart'
 
-const EChart = lazy(() => import('./EChart'))
+const loadEChart = () => import('./EChart')
+const initialEChart = lazy(loadEChart)
+
+interface ChartErrorBoundaryState {
+  failed: boolean
+  Chart: ComponentType<EChartProps>
+}
+
+class ChartErrorBoundary extends Component<{ children: (Chart: ComponentType<EChartProps>) => ReactNode }, ChartErrorBoundaryState> {
+  state: ChartErrorBoundaryState = { failed: false, Chart: initialEChart }
+
+  static getDerivedStateFromError(): Partial<ChartErrorBoundaryState> {
+    return { failed: true }
+  }
+
+  private retry = (): void => {
+    this.setState({ failed: false, Chart: lazy(loadEChart) })
+  }
+
+  render(): ReactNode {
+    if (this.state.failed) {
+      return (
+        <div className="chart-frame__loading" role="alert" data-testid="chart-load-error">
+          <p>그래프 도구를 불러오지 못했습니다.</p>
+          <button type="button" className="btn btn--quiet" onClick={this.retry}>
+            다시 시도
+          </button>
+        </div>
+      )
+    }
+    return this.props.children(this.state.Chart)
+  }
+}
 
 /** The table twin of a chart. Colour-blind, print and screen-reader readers get the same numbers here. */
 export interface ChartTable {
@@ -146,9 +178,13 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
               {ZOOM_SLIDER_NAME}
             </span>
           ) : null}
-          <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
-            <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
-          </Suspense>
+          <ChartErrorBoundary>
+            {(EChart) => (
+              <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
+                <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
+              </Suspense>
+            )}
+          </ChartErrorBoundary>
         </div>
       ) : emptyMessage === null ? null : (
         <div className="chart-frame__empty" style={compact ? undefined : { minHeight: Math.min(height, 200) }}>

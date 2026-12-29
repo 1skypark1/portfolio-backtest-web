@@ -22,7 +22,7 @@ export function useMarketData(open: boolean): { load: MarketLoad | null; again: 
     return () => { current = false }
   }, [visited, attempt])
 
-  useForegroundRevalidation({ enabled: visited, requestInProgress: load === null }, async (fetcher) => {
+  useForegroundRevalidation({ enabled: open, requestInProgress: load === null }, async (fetcher) => {
     const result = await loadMarket(undefined, fetcher)
     if (result.status !== 'ready') {
       // An answer also ends "not received": it may be that the file is not there.
