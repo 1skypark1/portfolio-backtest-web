@@ -26,7 +26,12 @@ function actualHistoryError(dataset: Dataset, assetId: string, end: string): str
   return null
 }
 
-export function previewActualOnly(dataset: Dataset, drafts: readonly PortfolioDraft[], settings: Settings): ActualOnlyPreview {
+export function previewActualOnly(
+  dataset: Dataset,
+  drafts: readonly PortfolioDraft[],
+  settings: Settings,
+  excludedPortfolioIds?: ReadonlySet<string>,
+): ActualOnlyPreview {
   const { dates } = dataset
   const period = resolvePeriod(settings, dates)
   let requested = period.start
@@ -34,9 +39,15 @@ export function previewActualOnly(dataset: Dataset, drafts: readonly PortfolioDr
   const noActualFailures: { portfolioId: string; message: string }[] = []
 
   for (const draft of drafts) {
+    if (excludedPortfolioIds?.has(draft.id)) continue
     if (!isWeightValid(draft.assets)) continue
-    const held = draft.assets.filter((a) => a.weight > 0)
+    const held = draft.assets
+      .filter((a) => a.weight > 0)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     if (held.length === 0) continue
+
+    // Mirror resolve_portfolio ordering: unknown assets fail before actualOnly checks.
+    if (held.some((a) => !(a.id in dataset.assets))) continue
 
     let refused: string | null = null
     for (const asset of held) {
@@ -61,7 +72,7 @@ export function previewActualOnly(dataset: Dataset, drafts: readonly PortfolioDr
   const s = lowerBound(dates, requested)
   const e = upperBound(dates, period.end) - 1
   if (eligibleCount === 0 || s >= dates.length || e < 0 || e < s + 1) {
-    return { start: dates[s] ?? requested, resultCount: 0, noActualFailures }
+    return { start: period.start, resultCount: 0, noActualFailures }
   }
   return { start: dates[s]!, resultCount: eligibleCount, noActualFailures }
 }

@@ -120,9 +120,13 @@ export function ReliabilitySummary() {
   // The switch applies to the whole comparison, so any compared portfolio with replaced data makes it available.
   const anyReplaced = view.results.some((r) => replacedShare(r) > 0)
   const needsPreview = !actualOnly && anyReplaced
+  const excludedIds = useMemo(
+    () => new Set(view.failures.filter((f) => f.reason !== 'no_actual_data' && f.reason !== 'invalid_weights').map((f) => f.portfolioId)),
+    [view.failures],
+  )
   const preview = useMemo(
-    () => (needsPreview ? previewActualOnly(data.dataset, state.portfolios, settings) : null),
-    [needsPreview, data.dataset, state.portfolios, settings],
+    () => (needsPreview ? previewActualOnly(data.dataset, state.portfolios, settings, excludedIds) : null),
+    [needsPreview, data.dataset, state.portfolios, settings, excludedIds],
   )
 
   const switchTo = (dataMode: 'extended' | 'actualOnly'): void => dispatch({ type: 'setSettings', patch: { dataMode } })

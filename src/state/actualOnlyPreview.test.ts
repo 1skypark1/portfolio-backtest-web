@@ -58,9 +58,44 @@ describe('previewActualOnly', () => {
     expect(out.noActualFailures[0]!.portfolioId).toBe('tooLate')
   })
 
-  it('ignores weight-invalid portfolios and reports zero results when none are eligible', () => {
+  it('ignores weight-invalid portfolios and reports zero results falling back to requested start', () => {
     const out = previewActualOnly(dataset, [draft('invalid', { EARLY: 90 }), draft('bad', { NONE: 100 })], settings())
+    expect(out.start).toBe('2020-01-02')
     expect(out.resultCount).toBe(0)
     expect(out.noActualFailures.map((f) => f.portfolioId)).toEqual(['bad'])
+  })
+
+  it('skips portfolios holding unknown asset IDs instead of reporting no_actual_data', () => {
+    const out = previewActualOnly(dataset, [draft('ok', { EARLY: 100 }), draft('ghost', { UNKNOWN: 100 })], settings())
+    expect(out.start).toBe('2020-01-02')
+    expect(out.resultCount).toBe(1)
+    expect(out.noActualFailures).toEqual([])
+  })
+
+  it('skips portfolios excluded by prior rule/bounds validation failures', () => {
+    const excluded = new Set(['badRule'])
+    const out = previewActualOnly(
+      dataset,
+      [draft('ok', { EARLY: 100 }), draft('badRule', { LATE: 50, NONE: 50 })],
+      settings(),
+      excluded,
+    )
+    expect(out.start).toBe('2020-01-02')
+    expect(out.resultCount).toBe(1)
+    expect(out.noActualFailures).toEqual([])
+  })
+
+  it('checks held assets in sorted ID order to match engine deterministic failure ordering', () => {
+    const ds = makeDataset({
+      dates,
+      assets: {
+        ZZZ: { returns: [null, 0.01, 0.01, 0.01, 0.01], actualFrom: null },
+        AAA: { returns: [null, 0.01, 0.01, 0.01, 0.01], actualFrom: null },
+      },
+    })
+    const out = previewActualOnly(ds, [draft('multi', { ZZZ: 50, AAA: 50 })], settings())
+    expect(out.resultCount).toBe(0)
+    expect(out.noActualFailures).toHaveLength(1)
+    expect(out.noActualFailures[0]!.message).toContain('AAA')
   })
 })
