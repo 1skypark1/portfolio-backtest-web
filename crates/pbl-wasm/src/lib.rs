@@ -18,8 +18,9 @@
 #![deny(unsafe_code)]
 
 use pbl_engine::{
-    BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, FailureReason,
-    Portfolio, PreparedDataset, ResultMeta, SearchCache, compare_backtests, run_forecast_cached,
+    BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, ExploreJob,
+    FailureReason, Portfolio, PreparedDataset, ResultMeta, SearchCache, compare_backtests,
+    evaluate_summaries, run_forecast_cached,
 };
 use serde::Serialize;
 use std::cell::RefCell;
@@ -121,6 +122,16 @@ impl Engine {
             warnings: compared.warnings,
         })
     }
+
+    pub fn try_evaluate_summaries(&self, jobs_json: &str) -> Result<String, String> {
+        let Some(prepared) = &self.prepared else {
+            return Err(String::from("데이터셋이 로드되지 않았습니다."));
+        };
+        let jobs: Vec<ExploreJob> = serde_json::from_str(jobs_json)
+            .map_err(|e| format!("탐색 요청 형식이 올바르지 않습니다: {e}"))?;
+        let summaries = evaluate_summaries(prepared, &jobs);
+        serde_json::to_string(&summaries).map_err(|e| format!("탐색 결과를 쓰지 못했습니다: {e}"))
+    }
 }
 
 #[wasm_bindgen]
@@ -149,6 +160,13 @@ impl Engine {
         options_json: &str,
     ) -> Result<Comparison, JsError> {
         self.try_compare(portfolios_json, options_json)
+            .map_err(|m| JsError::new(&m))
+    }
+
+    /// Evaluates a batch of summary-only exploration jobs in one call, returning JSON of `(ExploreSummary | null)[]`.
+    #[wasm_bindgen(js_name = evaluateSummaries)]
+    pub fn evaluate_summaries(&self, jobs_json: &str) -> Result<String, JsError> {
+        self.try_evaluate_summaries(jobs_json)
             .map_err(|m| JsError::new(&m))
     }
 }

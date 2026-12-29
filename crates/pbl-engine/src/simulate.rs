@@ -131,6 +131,13 @@ struct Execution {
 }
 
 pub fn simulate(input: &SimInput) -> Simulation {
+    simulate_with_options(input, true)
+}
+
+/// Runs the daily loop, optionally recording the per-day trade ledger for the FIFO reference columns.
+/// Summary-only evaluation passes `record_ledger = false` to skip allocating the ledger while keeping the exact
+/// moving-average tax path.
+pub fn simulate_with_options(input: &SimInput, record_ledger: bool) -> Simulation {
     let SimInput {
         prepared,
         assets,
@@ -162,8 +169,16 @@ pub fn simulate(input: &SimInput) -> Simulation {
     let display = |i: usize| deflator.map_or(1.0, |d| d[i]);
 
     let funded = first_funded_row(prepared, s, e, initial);
-    let mut korea =
-        korea_params.map(|p| KoreaState::new(k, year_of(&dates[s]), year_of(&dates[e]), p));
+    let mut korea = korea_params.map(|p| {
+        KoreaState::with_capacity(
+            k,
+            year_of(&dates[s]),
+            year_of(&dates[e]),
+            p,
+            n.saturating_sub(funded),
+            record_ledger,
+        )
+    });
     // Won per engine unit: the day's rate, or with `fxApplied` (engine unit = dollars at the start rate) the start rate.
     let kappa = |i: usize| if fx_applied { fx[s] } else { fx[i] };
 
@@ -208,11 +223,11 @@ pub fn simulate(input: &SimInput) -> Simulation {
             sim.weights[a] = held / total;
         }
         if let Some(kr) = korea.as_mut() {
-            kr.begin_day(0, kappa(s), k);
+            kr.begin_day(0, kappa(s));
             for (a, held) in holdings.iter().enumerate() {
                 kr.basis[a] = held * kappa(s);
             }
-            kr.today().contribution.copy_from_slice(&holdings);
+            kr.set_contributions(&holdings);
         }
     } else {
         sim.weights[..k].copy_from_slice(target);
@@ -239,7 +254,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
             0
         };
         if let Some(kr) = korea.as_mut() {
-            kr.begin_day(d, kappa(i), k);
+            kr.begin_day(d, kappa(i));
         }
         let mut market = 0.0;
         let mut excess_sum = 0.0;
@@ -261,7 +276,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
                     r
                 };
                 if let Some(kr) = korea.as_mut() {
-                    kr.today().movement[a] = movement;
+                    kr.set_movement(a, movement);
                 }
                 let held = holdings[a];
                 let gain = held * movement;
@@ -329,7 +344,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
                 for (a, buy) in buys.iter().enumerate() {
                     kr.basis[a] += buy * kappa(i);
                 }
-                kr.today().contribution.copy_from_slice(&buys);
+                kr.set_contributions(&buys);
             }
             day_cost += c * net;
             sim.invested += flow_gross * day;
@@ -591,7 +606,7 @@ fn execute(
             } else {
                 kr.basis[a] += trades[a] * *kappa;
             }
-            kr.today().trade[a] = trades[a];
+            kr.set_trade(a, trades[a]);
         }
         holdings[a] = next;
     }

@@ -39,13 +39,16 @@ pub fn realized_gain(holdings: &[f64], basis: &[f64], weights: &[f64], v: f64, k
     gain
 }
 
-/// What happened to the positions on one trading day, for the FIFO reference columns (interpretation 16). All
-/// per-asset vectors are in engine units and aligned with the held assets; `row` is the day offset from the start.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DayRecord {
-    pub row: usize,
-    /// Won per engine unit on this day.
-    pub kappa: f64,
+/// Flat structure-of-arrays record of what happened to the positions on each funded trading day, for the FIFO
+/// reference columns (interpretation 16). Storing all days in contiguous `Vec<f64>` slices avoids per-day heap
+/// allocations while keeping every field aligned at `day * k + asset`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TradeLedger {
+    pub k: usize,
+    /// Day offset from the start for each recorded day.
+    pub rows: Vec<usize>,
+    /// Won per engine unit on each recorded day.
+    pub kappas: Vec<f64>,
     /// Market move applied in step ① (`fxApplied` includes the currency).
     pub movement: Vec<f64>,
     /// Distribution yield `y` of step ②.
@@ -58,6 +61,75 @@ pub struct DayRecord {
     pub trade: Vec<f64>,
 }
 
+impl TradeLedger {
+    pub fn with_capacity(days: usize, k: usize) -> Self {
+        let cells = days.saturating_mul(k);
+        TradeLedger {
+            k,
+            rows: Vec::with_capacity(days),
+            kappas: Vec::with_capacity(days),
+            movement: Vec::with_capacity(cells),
+            yield_rate: Vec::with_capacity(cells),
+            paid: Vec::with_capacity(cells),
+            contribution: Vec::with_capacity(cells),
+            trade: Vec::with_capacity(cells),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    pub fn last_kappa(&self) -> f64 {
+        self.kappas.last().copied().unwrap_or(0.0)
+    }
+
+    #[inline]
+    fn current_offset(&self) -> usize {
+        (self.rows.len() - 1) * self.k
+    }
+
+    pub fn push_day(&mut self, row: usize, kappa: f64) {
+        self.rows.push(row);
+        self.kappas.push(kappa);
+        let new_len = self.rows.len() * self.k;
+        self.movement.resize(new_len, 0.0);
+        self.yield_rate.resize(new_len, 0.0);
+        self.paid.resize(new_len, 0.0);
+        self.contribution.resize(new_len, 0.0);
+        self.trade.resize(new_len, 0.0);
+    }
+
+    #[inline]
+    pub fn set_movement(&mut self, a: usize, value: f64) {
+        let idx = self.current_offset() + a;
+        self.movement[idx] = value;
+    }
+
+    #[inline]
+    pub fn set_distribution(&mut self, a: usize, y: f64, paid: f64) {
+        let idx = self.current_offset() + a;
+        self.yield_rate[idx] = y;
+        self.paid[idx] = paid;
+    }
+
+    #[inline]
+    pub fn set_contributions(&mut self, values: &[f64]) {
+        let start = self.current_offset();
+        self.contribution[start..start + self.k].copy_from_slice(values);
+    }
+
+    #[inline]
+    pub fn set_trade(&mut self, a: usize, value: f64) {
+        let idx = self.current_offset() + a;
+        self.trade[idx] = value;
+    }
+}
+
 /// What the loop leaves behind for the result assembly.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KoreaOutcome {
@@ -66,7 +138,7 @@ pub struct KoreaOutcome {
     /// `sum_a (h_a * kappa_end - B_a)` at the last close, assets only.
     pub unrealized_moving_average_krw: f64,
     pub basis_clipped: bool,
-    pub ledger: Vec<DayRecord>,
+    pub ledger: TradeLedger,
 }
 
 /// The calendar year of a `YYYY-MM-DD` date.
@@ -84,12 +156,32 @@ pub struct KoreaState {
     x: f64,
     years: Vec<YearRow>,
     basis_clipped: bool,
-    ledger: Vec<DayRecord>,
+    record_ledger: bool,
+    ledger: TradeLedger,
 }
 
 impl KoreaState {
     pub fn new(k: usize, start_year: i32, end_year: i32, params: KoreaParams) -> Self {
+        Self::with_capacity(k, start_year, end_year, params, 0, true)
+    }
+
+    pub fn with_capacity(
+        k: usize,
+        start_year: i32,
+        end_year: i32,
+        params: KoreaParams,
+        days: usize,
+        record_ledger: bool,
+    ) -> Self {
         let rows = (end_year - start_year + 1).max(1) as usize;
+        let ledger = if record_ledger {
+            TradeLedger::with_capacity(days, k)
+        } else {
+            TradeLedger {
+                k,
+                ..TradeLedger::default()
+            }
+        };
         KoreaState {
             params,
             basis: vec![0.0; k],
@@ -98,7 +190,8 @@ impl KoreaState {
             x: 0.0,
             years: vec![YearRow::default(); rows],
             basis_clipped: false,
-            ledger: Vec::new(),
+            record_ledger,
+            ledger,
         }
     }
 
@@ -113,20 +206,32 @@ impl KoreaState {
     }
 
     /// Opens the record of a new day (the loop calls this once per funded row).
-    pub fn begin_day(&mut self, row: usize, kappa: f64, k: usize) {
-        self.ledger.push(DayRecord {
-            row,
-            kappa,
-            movement: vec![0.0; k],
-            yield_rate: vec![0.0; k],
-            paid: vec![0.0; k],
-            contribution: vec![0.0; k],
-            trade: vec![0.0; k],
-        });
+    #[inline]
+    pub fn begin_day(&mut self, row: usize, kappa: f64) {
+        if self.record_ledger {
+            self.ledger.push_day(row, kappa);
+        }
     }
 
-    pub fn today(&mut self) -> &mut DayRecord {
-        self.ledger.last_mut().expect("begin_day was called")
+    #[inline]
+    pub fn set_movement(&mut self, a: usize, value: f64) {
+        if self.record_ledger {
+            self.ledger.set_movement(a, value);
+        }
+    }
+
+    #[inline]
+    pub fn set_contributions(&mut self, values: &[f64]) {
+        if self.record_ledger {
+            self.ledger.set_contributions(values);
+        }
+    }
+
+    #[inline]
+    pub fn set_trade(&mut self, a: usize, value: f64) {
+        if self.record_ledger {
+            self.ledger.set_trade(a, value);
+        }
     }
 
     /// A distribution of `paid` engine units (signed) on a date of `year`. Only a positive one is money received.
@@ -149,9 +254,9 @@ impl KoreaState {
             }
             self.basis[a] = next.max(0.0);
         }
-        let record = self.today();
-        record.yield_rate[a] = y;
-        record.paid[a] = paid;
+        if self.record_ledger {
+            self.ledger.set_distribution(a, y, paid);
+        }
     }
 
     /// Solves `V' = V - c * sum|w_a V' - h_a| - tax(V')` with `tax(V') = (f(X + gain(V')) - f(X)) / kappa`.

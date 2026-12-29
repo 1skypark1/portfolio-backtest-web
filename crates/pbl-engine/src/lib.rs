@@ -22,6 +22,9 @@ pub mod tax_korea;
 pub mod types;
 
 pub use dataset::{DatasetError, PreparedDataset};
-pub use engine::{compare_backtests, run_backtest};
+pub use engine::{
+    ExploreJob, ExploreSummary, ExploreSummaryMetrics, compare_backtests, evaluate_summaries,
+    evaluate_summary, run_backtest,
+};
 pub use forecast::{ForecastOutcome, SearchCache, run_forecast, run_forecast_cached};
 pub use types::*;

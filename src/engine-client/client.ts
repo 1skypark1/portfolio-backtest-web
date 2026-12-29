@@ -14,7 +14,7 @@
 import type { ForecastOptions, LifePlan } from '../engine/forecastTypes'
 import type { Dataset } from '../engine/types'
 import type { PortfolioDraft, Settings } from '../state/types'
-import type { CompareJob, CompareOutcome, ForecastReply, FromWorker, RunOutcome, ToWorker, Transport, TransportFactory } from './types'
+import type { CompareJob, CompareOutcome, ExploreJob, ForecastReply, FromWorker, RunOutcome, SummariesOutcome, ToWorker, Transport, TransportFactory } from './types'
 
 export interface ClientOptions {
   /** Where requests go. */
@@ -40,6 +40,7 @@ interface RequestBase {
 type Request =
   | (RequestBase & { kind: 'run'; drafts: PortfolioDraft[]; settings: Settings; resolve(outcome: RunOutcome): void })
   | (RequestBase & { kind: 'compare'; jobs: CompareJob[]; resolve(outcome: CompareOutcome): void })
+  | (RequestBase & { kind: 'summaries'; jobs: ExploreJob[]; resolve(outcome: SummariesOutcome): void })
   | (RequestBase & { kind: 'forecast'; plan: LifePlan; options: ForecastOptions; resolve(outcome: ForecastReply): void })
 
 export const DEFAULT_TIMEOUT_MS = 30_000
@@ -84,6 +85,17 @@ export class EngineClient {
     return new Promise((resolve, reject) => {
       this.waiting.get(channel)?.resolve({ status: 'stale' })
       this.waiting.set(channel, { kind: 'compare', id: ++this.nextId, channel, dataset, jobs: [...jobs], resolve, reject })
+      this.pump()
+    })
+  }
+
+  /**
+   * Summary-only exploration jobs in one round trip, on their own channel.
+   */
+  summaries(dataset: Dataset, jobs: readonly ExploreJob[], channel: string): Promise<SummariesOutcome> {
+    return new Promise((resolve, reject) => {
+      this.waiting.get(channel)?.resolve({ status: 'stale' })
+      this.waiting.set(channel, { kind: 'summaries', id: ++this.nextId, channel, dataset, jobs: [...jobs], resolve, reject })
       this.pump()
     })
   }
@@ -183,6 +195,7 @@ export class EngineClient {
       this.applied.set(request.channel, message.id)
       if (request.kind === 'run' && message.type === 'result') request.resolve({ status: 'ok', run: message.run })
       else if (request.kind === 'compare' && message.type === 'compared') request.resolve({ status: 'ok', results: message.results })
+      else if (request.kind === 'summaries' && message.type === 'summarized') request.resolve({ status: 'ok', summaries: message.summaries })
       else if (request.kind === 'forecast' && message.type === 'forecasted') request.resolve({ status: 'ok', outcome: message.outcome })
       else request.reject(new Error('계산 워커가 요청과 다른 종류의 응답을 보냈습니다.'))
     }
@@ -257,6 +270,8 @@ function messageFor(request: Request): ToWorker {
       return { type: 'run', id: request.id, drafts: request.drafts, settings: request.settings }
     case 'compare':
       return { type: 'compare', id: request.id, jobs: request.jobs }
+    case 'summaries':
+      return { type: 'summaries', id: request.id, jobs: request.jobs }
     case 'forecast':
       return { type: 'forecast', id: request.id, plan: request.plan, options: request.options }
   }

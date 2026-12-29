@@ -11,10 +11,11 @@ use crate::calendar::{is_calendar_date, lower_bound, month_label, upper_bound};
 use crate::dataset::{CpiStatus, PreparedAsset, PreparedDataset};
 use crate::metrics::{
     MetricsInput, compute_correlation, compute_drawdown, compute_metrics, compute_period_returns,
-    compute_reliability, compute_rolling,
+    compute_reliability, compute_reliability_actual_share, compute_rolling,
 };
 use crate::simulate::{
     AssetBounds, Rule, SimInput, SimParams, Simulation, first_funded_row, simulate,
+    simulate_with_options,
 };
 use crate::tax_estimate::{FifoReference, fifo_reference};
 use crate::tax_korea::{KoreaOutcome, KoreaParams};
@@ -800,7 +801,7 @@ fn run_resolved(
             options.reinvest_distributions,
             options.tax_deduction_krw,
             options.tax_rate_pct / 100.0,
-            outcome.ledger.last().map_or(0.0, |record| record.kappa),
+            outcome.ledger.last_kappa(),
         );
         build_tax_estimate(outcome, options, &fifo)
     });
@@ -1085,6 +1086,174 @@ pub fn compare_backtests(
         failures: collect(failures),
         warnings,
     }
+}
+
+/// Compact metrics returned by [`evaluate_summary`] / [`evaluate_summaries`] for exploration and walk-forward.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExploreSummaryMetrics {
+    pub cagr: f64,
+    pub mdd: f64,
+    pub sharpe: Option<f64>,
+    pub calmar: Option<f64>,
+    pub twr_end: f64,
+}
+
+/// Summary-only backtest outcome for exploration and walk-forward: omits all per-day series, rolling windows,
+/// period returns, monthly correlation, and FIFO reference columns.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExploreSummary {
+    pub portfolio_id: String,
+    pub metrics: ExploreSummaryMetrics,
+    /// `reliability.byLevel.ACTUAL_ETF`.
+    pub actual_share: f64,
+}
+
+/// One job in [`evaluate_summaries`].
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExploreJob {
+    pub portfolio: Portfolio,
+    pub options: BacktestOptions,
+}
+
+/// Evaluates one portfolio and returns only the summary fields read by exploration and walk-forward, or `None` if
+/// the engine refuses the run (matching `run_backtest` failure conditions exactly).
+pub fn evaluate_summary(
+    prepared: &PreparedDataset,
+    portfolio: &Portfolio,
+    options: &BacktestOptions,
+) -> Option<ExploreSummary> {
+    if options_error(options).is_some() {
+        return None;
+    }
+    let held = resolve_portfolio(prepared, portfolio, options).ok()?;
+    let range = resolve_range(prepared, &held.assets, options, &portfolio.id).ok()?;
+    let (s, e) = (range.s, range.e);
+    let fx_applied = options.fx_mode == "fxApplied";
+    let gaps = find_null_gaps(
+        prepared,
+        &held,
+        fx_applied,
+        options.tax_mode == "korea",
+        s,
+        e,
+    );
+    if !gaps.is_empty() {
+        return None;
+    }
+    if options.initial_usd == 0.0 && first_funded_row(prepared, s, e, 0.0) + s >= e {
+        return None;
+    }
+    let deflator = if options.real {
+        Some(build_deflator(prepared, s, e, held.id).ok()?.0)
+    } else {
+        None
+    };
+    let params = SimParams {
+        initial: options.initial_usd,
+        contribution: options.monthly_contribution_usd,
+        cost_rate: (options.fee_bps + options.slippage_bps) / 10_000.0,
+        tax_rate: options.tax_rate_pct / 100.0,
+        reinvest: options.reinvest_distributions,
+        fx_applied,
+        shortfall: options.contribution_policy == "shortfall",
+        korea: (options.tax_mode == "korea").then_some(KoreaParams {
+            rate: options.tax_rate_pct / 100.0,
+            deduction_krw: options.tax_deduction_krw,
+            withholding_pct: options.dividend_withholding_pct,
+        }),
+    };
+    let sim: Simulation = simulate_with_options(
+        &SimInput {
+            prepared,
+            assets: &held.assets,
+            target: &held.target,
+            bounds: &held.bounds,
+            start: s,
+            end: e,
+            params,
+            rule: held.parsed_rule,
+            deflator: deflator.as_deref(),
+        },
+        false,
+    );
+    if sim.total_loss_row.is_some() {
+        return None;
+    }
+    let funded = sim.funded_row;
+    let drawdown = compute_drawdown(&sim.twr, funded);
+    let final_value = sim.value[sim.value.len() - 1];
+    let metrics = compute_metrics(
+        &MetricsInput {
+            prepared,
+            s,
+            e,
+            twr: &sim.twr,
+            daily_returns: &sim.daily_returns,
+            excess: &sim.excess,
+            final_value,
+            flows: &sim.flows,
+            longest_losing_months: 0,
+            funded_row: funded,
+        },
+        &drawdown,
+    );
+    let scalars = [
+        final_value,
+        sim.invested,
+        sim.total_cost,
+        sim.total_tax,
+        sim.cash_pnl,
+        metrics.cagr,
+        metrics.mdd,
+        metrics.twr_end,
+    ];
+    let broken = first_non_finite(
+        &[
+            ("scalars", &scalars),
+            ("contributionUsd", &sim.pnl),
+            ("value", &sim.value),
+            ("twr", &sim.twr),
+            ("dailyReturns", &sim.daily_returns),
+            ("weights", &sim.weights),
+            ("cashWeight", &sim.cash_weight),
+            ("drawdown", &drawdown.drawdown),
+        ],
+        &[
+            ("volatility", metrics.volatility),
+            ("sharpe", metrics.sharpe),
+            ("sortino", metrics.sortino),
+            ("calmar", metrics.calmar),
+            ("mwr", metrics.mwr),
+        ],
+    );
+    if broken.is_some() {
+        return None;
+    }
+    let actual_share = compute_reliability_actual_share(&held.assets, &held.target, s + funded, e);
+    Some(ExploreSummary {
+        portfolio_id: held.id.to_string(),
+        metrics: ExploreSummaryMetrics {
+            cagr: metrics.cagr,
+            mdd: metrics.mdd,
+            sharpe: metrics.sharpe,
+            calmar: metrics.calmar,
+            twr_end: metrics.twr_end,
+        },
+        actual_share,
+    })
+}
+
+/// Evaluates a batch of summary-only exploration jobs in order.
+pub fn evaluate_summaries(
+    prepared: &PreparedDataset,
+    jobs: &[ExploreJob],
+) -> Vec<Option<ExploreSummary>> {
+    jobs.iter()
+        .map(|job| evaluate_summary(prepared, &job.portfolio, &job.options))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1885,5 +2054,53 @@ mod tests {
         assert!((ev.pre_weights[0] - 70.0 / 125.0).abs() < 1e-12);
         assert!((ev.post_weights[0] - 0.5).abs() < 1e-15);
         assert!((ev.trades[0] + (70.0 - 62.5)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn evaluate_summary_matches_run_backtest_across_normal_korea_and_failing_cases() {
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 0.01, -0.02, 0.03, 0.01, -0.005, 0.02, 0.01]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.01, -0.01, 0.005, 0.01, -0.005, 0.02]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p_ok = portfolio(json!({ "A": 60, "B": 40 }));
+        let p_bad = portfolio(json!({ "ZZZ": 100 }));
+        let opts_cases = [
+            options(json!({})),
+            options(json!({ "taxMode": "korea", "fxMode": "fxApplied", "taxRatePct": 22 })),
+            options(
+                json!({ "taxMode": "korea", "rebalance": { "kind": "calendar", "period": "monthly" }, "monthlyContributionUsd": 100 }),
+            ),
+            options(json!({ "start": "2023-02-01", "end": "2023-01-30" })),
+        ];
+        for o in &opts_cases {
+            for p in [&p_ok, &p_bad] {
+                let full = run_backtest(&prepared, p, o);
+                let summary = evaluate_summary(&prepared, p, o);
+                match (full.ok(), summary) {
+                    (Some(r), Some(s)) => {
+                        assert_eq!(s.portfolio_id, r.portfolio_id);
+                        assert_eq!(s.metrics.cagr, r.metrics.cagr);
+                        assert_eq!(s.metrics.mdd, r.metrics.mdd);
+                        assert_eq!(s.metrics.sharpe, r.metrics.sharpe);
+                        assert_eq!(s.metrics.calmar, r.metrics.calmar);
+                        assert_eq!(s.metrics.twr_end, r.metrics.twr_end);
+                        assert_eq!(
+                            s.actual_share,
+                            *r.reliability.by_level.get("ACTUAL_ETF").unwrap()
+                        );
+                    }
+                    (None, None) => {}
+                    (full_res, sum_res) => {
+                        panic!(
+                            "mismatch: full={:?}, summary={sum_res:?}",
+                            full_res.is_some()
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -209,7 +209,8 @@ pub fn compute_period_returns(
 }
 
 /// Rolling CAGR and volatility over `window` daily returns, sampled on trading month-ends. `twr` and `daily` start at
-/// the first funded row (date index `s`).
+/// the first funded row (date index `s`). Uses shifted Neumaier-compensated prefix sums for O(1) variance per month-end,
+/// falling back to two-pass `mean_and_std` whenever a window contains non-finite values or shows heavy cancellation.
 pub fn compute_rolling(
     prepared: &PreparedDataset,
     twr: &[f64],
@@ -229,6 +230,57 @@ pub fn compute_rolling(
         return out;
     }
     let days = prepared.day_numbers();
+    let sqrt_252 = TRADING_DAYS_PER_YEAR.sqrt();
+
+    // Shift by the mean of finite values to avoid cancellation when the series carries a large constant offset.
+    let mut finite_count = 0usize;
+    let mut finite_sum = 0.0;
+    for &v in &daily[1..=count] {
+        if v.is_finite() {
+            finite_sum += v;
+            finite_count += 1;
+        }
+    }
+    let shift = if finite_count > 0 {
+        finite_sum / finite_count as f64
+    } else {
+        0.0
+    };
+
+    // Neumaier-compensated prefix sums of `(x - shift)` and `(x - shift)^2`.
+    let mut prefix_sum = vec![0.0f64; count + 1];
+    let mut prefix_sq = vec![0.0f64; count + 1];
+    let mut non_finite = vec![0usize; count + 1];
+    let (mut s1, mut c1) = (0.0f64, 0.0f64);
+    let (mut s2, mut c2) = (0.0f64, 0.0f64);
+    let mut nf = 0usize;
+    for row in 1..=count {
+        let v = daily[row];
+        if v.is_finite() {
+            let d = v - shift;
+            let t1 = s1 + d;
+            if s1.abs() >= d.abs() {
+                c1 += (s1 - t1) + d;
+            } else {
+                c1 += (d - t1) + s1;
+            }
+            s1 = t1;
+            let sq = d * d;
+            let t2 = s2 + sq;
+            if s2.abs() >= sq.abs() {
+                c2 += (s2 - t2) + sq;
+            } else {
+                c2 += (sq - t2) + s2;
+            }
+            s2 = t2;
+        } else {
+            nf += 1;
+        }
+        prefix_sum[row] = s1 + c1;
+        prefix_sq[row] = s2 + c2;
+        non_finite[row] = nf;
+    }
+
     for row in window..=count {
         let i = s + row;
         if !prepared.is_last_of_month(i) {
@@ -236,14 +288,51 @@ pub fn compute_rolling(
         }
         let from = row - window;
         let elapsed = (days[i] - days[s + from]) as f64;
-        let (_, std) = mean_and_std(&daily[from + 1..=row]);
+        let std = rolling_window_std(
+            &daily[from + 1..=row],
+            window,
+            prefix_sum[row] - prefix_sum[from],
+            prefix_sq[row] - prefix_sq[from],
+            non_finite[row] - non_finite[from],
+            shift,
+        );
         out.dates.push(prepared.dates()[i].clone());
         out.cagr
             .push((twr[row] / twr[from]).powf(DAYS_PER_YEAR_CAGR / elapsed) - 1.0);
-        out.volatility
-            .push(std.unwrap_or(f64::NAN) * TRADING_DAYS_PER_YEAR.sqrt());
+        out.volatility.push(std.unwrap_or(f64::NAN) * sqrt_252);
     }
     out
+}
+
+/// Sample standard deviation for one rolling window using precomputed shifted sums, falling back to exact two-pass
+/// `mean_and_std` on non-finite entries, non-positive variance, or heavy cancellation (`ss <= 1e-3 * sum_sq`).
+#[inline]
+fn rolling_window_std(
+    slice: &[f64],
+    window: usize,
+    sum_d: f64,
+    sum_sq: f64,
+    non_finite_in_window: usize,
+    shift: f64,
+) -> Option<f64> {
+    if window < 2 {
+        return None;
+    }
+    if non_finite_in_window > 0 || !sum_d.is_finite() || !sum_sq.is_finite() {
+        return mean_and_std(slice).1;
+    }
+    let w = window as f64;
+    let mean_d = sum_d / w;
+    let ss = sum_sq - sum_d * mean_d;
+    let shift_sq = shift * shift;
+    if !ss.is_finite()
+        || ss < 0.0
+        || (sum_sq > 0.0 && ss <= 1e-3 * sum_sq)
+        || (shift_sq > 0.0 && ss <= 1e-4 * w * shift_sq)
+    {
+        return mean_and_std(slice).1;
+    }
+    Some((ss / (window - 1) as f64).sqrt())
 }
 
 pub struct MetricsInput<'a> {
@@ -457,6 +546,32 @@ pub fn compute_reliability(
     Reliability { by_level, segments }
 }
 
+/// Zero-allocation computation of `reliability.byLevel.ACTUAL_ETF` for summary-only exploration.
+pub fn compute_reliability_actual_share(
+    assets: &[&PreparedAsset],
+    target: &[f64],
+    first: usize,
+    last: usize,
+) -> f64 {
+    let total = (last - first) as f64;
+    let mut share = 0.0f64;
+    for (a, asset) in assets.iter().enumerate() {
+        for prepared_segment in &asset.segments {
+            if prepared_segment.segment.level != crate::types::DataLevel::ActualEtf {
+                continue;
+            }
+            let from = prepared_segment.from.max(first + 1);
+            let to = prepared_segment.to.min(last);
+            if from > to {
+                continue;
+            }
+            let days = to - from + 1;
+            share += days as f64 / total * target[a];
+        }
+    }
+    share
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -557,5 +672,100 @@ mod tests {
     fn xirr_that_cannot_be_represented_is_none() {
         // Doubling in one day is 2^365 a year, far beyond the double range.
         assert_eq!(xirr(&[0, 1], &[-1.0, 1e300]), None);
+    }
+
+    #[test]
+    fn rolling_window_std_matches_two_pass_across_edge_cases() {
+        let cases: Vec<(&str, Vec<f64>)> = vec![
+            ("constant", vec![0.005; 100]),
+            ("constant_huge_offset", vec![1.0e8; 100]),
+            (
+                "tiny_variance_huge_offset",
+                (0..100).map(|i| 1.0e8 + (i as f64) * 1.0e-6).collect(),
+            ),
+            (
+                "huge_variance",
+                (0..100)
+                    .map(|i| if i % 2 == 0 { 1.0e6 } else { -1.0e6 })
+                    .collect(),
+            ),
+            (
+                "mixed_daily_returns",
+                (0..200)
+                    .map(|i| 0.0004 + 0.012 * ((i as f64) * 0.13).sin())
+                    .collect(),
+            ),
+            (
+                "with_nan",
+                (0..100)
+                    .map(|i| if i == 42 { f64::NAN } else { 0.001 * i as f64 })
+                    .collect(),
+            ),
+        ];
+        for (name, series) in cases {
+            let n = series.len();
+            let finite: Vec<f64> = series.iter().copied().filter(|v| v.is_finite()).collect();
+            let shift = if finite.is_empty() {
+                0.0
+            } else {
+                finite.iter().sum::<f64>() / finite.len() as f64
+            };
+            let mut ps = vec![0.0; n + 1];
+            let mut pq = vec![0.0; n + 1];
+            let mut nf = vec![0usize; n + 1];
+            let (mut s1, mut c1, mut s2, mut c2, mut bad) =
+                (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0usize);
+            for (i, &v) in series.iter().enumerate() {
+                if v.is_finite() {
+                    let d = v - shift;
+                    let t1 = s1 + d;
+                    c1 += if s1.abs() >= d.abs() {
+                        (s1 - t1) + d
+                    } else {
+                        (d - t1) + s1
+                    };
+                    s1 = t1;
+                    let sq = d * d;
+                    let t2 = s2 + sq;
+                    c2 += if s2.abs() >= sq.abs() {
+                        (s2 - t2) + sq
+                    } else {
+                        (sq - t2) + s2
+                    };
+                    s2 = t2;
+                } else {
+                    bad += 1;
+                }
+                ps[i + 1] = s1 + c1;
+                pq[i + 1] = s2 + c2;
+                nf[i + 1] = bad;
+            }
+            for win in [2usize, 20, 60] {
+                for end in win..=n {
+                    let from = end - win;
+                    let fast = rolling_window_std(
+                        &series[from..end],
+                        win,
+                        ps[end] - ps[from],
+                        pq[end] - pq[from],
+                        nf[end] - nf[from],
+                        shift,
+                    );
+                    let expected = mean_and_std(&series[from..end]).1;
+                    match (fast, expected) {
+                        (Some(a), Some(b)) if a.is_nan() && b.is_nan() => {}
+                        (Some(a), Some(b)) => {
+                            let scale = b.abs().max(1.0);
+                            assert!(
+                                (a - b).abs() <= 1e-12 * scale,
+                                "{name} win={win} end={end}: {a} vs {b}"
+                            );
+                        }
+                        (None, None) => {}
+                        _ => panic!("{name} win={win} end={end}: {fast:?} vs {expected:?}"),
+                    }
+                }
+            }
+        }
     }
 }

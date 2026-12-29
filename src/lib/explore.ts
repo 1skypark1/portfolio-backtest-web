@@ -3,6 +3,7 @@
 // one history in hand supports is visible as one. The engine is reached only through an injected `compare`, so the
 // functions run against the Worker client in the app and the wasm engine directly in tests.
 
+import type { ExploreJob, ExploreSummary } from '../engine-client/types'
 import type { AssetSeries, BacktestOptions, BacktestResult, CompareResult, Portfolio, RebalanceRule } from '../engine/types'
 import { yearsBefore } from '../state/period'
 
@@ -22,9 +23,25 @@ export const MAX_VARIED = 4
 export const CHUNK = 48
 
 export type Compare = (jobs: { portfolios: Portfolio[]; options: BacktestOptions }[]) => Promise<CompareResult[] | null>
+export type Summarize = (jobs: ExploreJob[]) => Promise<(ExploreSummary | null)[] | null>
+
+function summaryOf(result: BacktestResult | null): ExploreSummary | null {
+  if (!result) return null
+  return {
+    portfolioId: result.portfolioId,
+    metrics: {
+      cagr: result.metrics.cagr,
+      mdd: result.metrics.mdd,
+      sharpe: result.metrics.sharpe,
+      calmar: result.metrics.calmar,
+      twrEnd: result.metrics.twrEnd,
+    },
+    actualShare: result.reliability.byLevel.ACTUAL_ETF,
+  }
+}
 
 /** Higher is better for every objective: the drawdown is a negative decimal, so a shallower one is larger. */
-export function objectiveValue(result: BacktestResult | null, objective: Objective): number | null {
+export function objectiveValue(result: BacktestResult | ExploreSummary | null, objective: Objective): number | null {
   if (!result) return null
   const m = result.metrics
   const value = objective === 'cagr' ? m.cagr : objective === 'sharpe' ? m.sharpe : objective === 'calmar' ? m.calmar : m.mdd
@@ -127,15 +144,21 @@ export class Cancelled extends Error {
   }
 }
 
-/** Runs one-portfolio jobs in chunks. `null` entries are failures (the engine refused that window). Throws Cancelled. */
-async function runJobs(compare: Compare, jobs: { portfolio: Portfolio; options: BacktestOptions }[], isCancelled: () => boolean, tick: (n: number) => void): Promise<(BacktestResult | null)[]> {
-  const out: (BacktestResult | null)[] = []
+/** Runs one-portfolio jobs in chunks using the summary-only API when available. `null` entries are failures. Throws Cancelled. */
+async function runJobs(compare: Compare, summarize: Summarize | undefined, jobs: ExploreJob[], isCancelled: () => boolean, tick: (n: number) => void): Promise<(ExploreSummary | null)[]> {
+  const out: (ExploreSummary | null)[] = []
   for (let at = 0; at < jobs.length; at += CHUNK) {
     if (isCancelled()) throw new Cancelled()
     const slice = jobs.slice(at, at + CHUNK)
-    const answers = await compare(slice.map((j) => ({ portfolios: [j.portfolio], options: j.options })))
-    if (isCancelled() || answers === null) throw new Cancelled()
-    for (const a of answers) out.push(a.results[0] ?? null)
+    if (summarize) {
+      const answers = await summarize(slice)
+      if (isCancelled() || answers === null) throw new Cancelled()
+      for (const a of answers) out.push(a ?? null)
+    } else {
+      const answers = await compare(slice.map((j) => ({ portfolios: [j.portfolio], options: j.options })))
+      if (isCancelled() || answers === null) throw new Cancelled()
+      for (const a of answers) out.push(summaryOf(a.results[0] ?? null))
+    }
     tick(slice.length)
   }
   return out
@@ -207,6 +230,8 @@ export interface ExploreParams {
   actualStart: string
   /** Start of the window without synthetic stretches (`afterSyntheticStart`). */
   noSyntheticStart: string
+  /** Optional summary-only batch API (avoids transferring daily series across WASM/Worker). */
+  summarize?: Summarize
 }
 
 export interface ExploreRow {
@@ -243,8 +268,9 @@ export function splitDateFor(options: Pick<BacktestOptions, 'start' | 'end'>, ho
 }
 
 /** Real-history share of a result, from its reliability breakdown. */
-export function actualShareOf(result: BacktestResult | null): number | null {
-  return result ? result.reliability.byLevel.ACTUAL_ETF : null
+export function actualShareOf(result: BacktestResult | ExploreSummary | null): number | null {
+  if (!result) return null
+  return 'actualShare' in result ? result.actualShare : result.reliability.byLevel.ACTUAL_ETF
 }
 
 export async function explore(compare: Compare, params: ExploreParams, isCancelled: () => boolean, onProgress: (p: Progress) => void, now: () => number = () => performance.now()): Promise<ExploreResult> {
@@ -260,11 +286,11 @@ export async function explore(compare: Compare, params: ExploreParams, isCancell
   ]
   const jobs = candidates.flatMap((c) => windows.map((w) => ({ portfolio: portfolioOf(c, params.rebalance), options: w })))
   let done = 0
-  const answers = await runJobs(compare, jobs, isCancelled, (n) => {
+  const answers = await runJobs(compare, params.summarize, jobs, isCancelled, (n) => {
     done += n
     onProgress({ done, total: jobs.length })
   })
-  const at = (i: number, w: number): BacktestResult | null => answers[i * windows.length + w] ?? null
+  const at = (i: number, w: number): ExploreSummary | null => answers[i * windows.length + w] ?? null
   const full = candidates.map((_, i) => objectiveValue(at(i, 0), objective))
   const train = candidates.map((_, i) => objectiveValue(at(i, 1), objective))
   const test = candidates.map((_, i) => objectiveValue(at(i, 2), objective))
@@ -346,6 +372,8 @@ export interface WalkParams {
   testYears: number
   /** The dataset calendar, so fold boundaries land on trading days. */
   dates?: readonly string[]
+  /** Optional summary-only batch API (avoids transferring daily series across WASM/Worker). */
+  summarize?: Summarize
 }
 
 export interface FoldResult {
@@ -392,6 +420,7 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
   for (const fold of folds) {
     const train = await runJobs(
       compare,
+      params.summarize,
       candidates.map((c) => ({ portfolio: portfolioOf(c, baseline.rebalance), options: { ...options, start: fold.trainStart, end: fold.trainEnd } })),
       isCancelled,
       tick,
@@ -405,6 +434,7 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
     const testOptions = { ...options, start: fold.testStart, end: fold.testEnd }
     const [chosenRun, baseRun] = await runJobs(
       compare,
+      params.summarize,
       [{ portfolio: chosen ? portfolioOf(chosen, baseline.rebalance) : baseline, options: testOptions }, { portfolio: baseline, options: testOptions }],
       isCancelled,
       tick,
