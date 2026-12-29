@@ -2,7 +2,7 @@
 // Log/linear axis, zoom, an in-chart legend, a tooltip that lists every portfolio in the active currency, and shaded
 // zones that mark where any visible line stops being a real product return (see dataZones.ts).
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import { compactAmount, fullAmount } from '../../lib/format'
 import { Segmented } from '../controls'
@@ -10,7 +10,7 @@ import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
 import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
-import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
+import { chartIndices, computeDataZonesCached, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import type { ChartProps } from './types'
 import { COARSE_POINTER_QUERY, hasPeriodButtons, NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
@@ -52,10 +52,10 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
   const names = useMemo(() => uniqueNames(visibleResults.map((r) => r.portfolioName)), [visibleResults])
   const nameOfAsset = (assetId: string): string => manifest.assets[assetId]?.ticker ?? assetId
 
-  const zones = useMemo(() => zonesForRuns(visibleResults, (id) => dataset.assets[id]?.segments), [visibleResults, dataset])
+  const zones = useMemo(() => zonesForRuns(visibleResults, (id) => dataset.assets[id]?.segments, dataset), [visibleResults, dataset])
   // Each line's own level for the tooltip: one shared zone cannot say which of two lines is the synthetic one.
   const zonesByName = useMemo(
-    () => new Map(visibleResults.map((r, k) => [names[k]!, computeDataZones(r.dates, r.assetIds, (id) => dataset.assets[id]?.segments)])),
+    () => new Map(visibleResults.map((r, k) => [names[k]!, computeDataZonesCached(dataset, r.dates, r.assetIds, (id) => dataset.assets[id]?.segments)])),
     [visibleResults, names, dataset],
   )
 
@@ -181,7 +181,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     [zoom.onEvents, onSelectPortfolio],
   )
 
-  const table = useMemo<ChartTable | undefined>(() => {
+  const buildTable = useCallback<() => ChartTable | undefined>(() => {
     const first = visibleResults[0]
     if (!first) return undefined
     return {
@@ -231,7 +231,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
         </>
       }
       footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} dashed={phone} /> : undefined}
-      table={table}
+      buildTable={visibleResults.length > 0 ? buildTable : undefined}
       onEvents={onEvents}
       zoomReset={zoom}
       exportName="누적 자산 성장"

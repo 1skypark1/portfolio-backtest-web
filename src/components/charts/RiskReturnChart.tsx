@@ -2,7 +2,7 @@
 // Dots are sparse, so names are drawn next to them while there are few; the footer buttons give keyboard and touch
 // readers the same selection, and the table twin carries every number.
 
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { pct, ratio } from '../../lib/format'
 import { useStore } from '../../state/store'
@@ -124,7 +124,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
     [onSelectPortfolio],
   )
 
-  const table = useMemo(
+  const buildTable = useCallback(
     () => ({
       columns: ['포트폴리오', '변동성', 'CAGR', 'MDD', '샤프'],
       rows: data.points.map((p) => [p.name, pct(p.volatility), pct(p.cagr), pct(p.mdd), ratio(p.sharpe)]),
@@ -166,7 +166,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
       emptyMessage={emptyMessage}
       height={320}
       onEvents={onEvents}
-      table={option ? table : undefined}
+      buildTable={option ? buildTable : undefined}
       footer={footer}
       exportName="수익률-대-위험"
       testId="chart-risk-return"

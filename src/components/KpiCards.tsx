@@ -1,6 +1,6 @@
 // Every required metric side by side, then the contribution table. The six headline readouts live on the pinned display.
 
-import { memo } from 'react'
+import { memo, useCallback } from 'react'
 import type { BacktestResult } from '../engine/types'
 import { MISSING, pct, plain, ratio, signedPct, taxText, tone, type Money } from '../lib/format'
 import { seriesColorVar } from '../lib/palette'
@@ -181,6 +181,7 @@ export function KpiCards() {
   const { results, failures } = view
   const active = results.find((r) => r.portfolioId === state.ui.activePortfolioId) ?? results[0] ?? null
   const draft = state.portfolios.find((p) => p.id === active?.portfolioId)
+  const onSelect = useCallback((id: string) => dispatch({ type: 'setActive', id }), [dispatch])
 
   if (!active) {
     return (
@@ -202,7 +203,7 @@ export function KpiCards() {
         </p>
       </header>
       <h3 className="subsection-title">포트폴리오 비교</h3>
-      <ComparisonTable results={results} failures={view.held ? [] : failures} drafts={state.portfolios} money={money} activeId={active.portfolioId} onSelect={(id) => dispatch({ type: 'setActive', id })} />
+      <ComparisonTable results={results} failures={view.held ? [] : failures} drafts={state.portfolios} money={money} activeId={active.portfolioId} onSelect={onSelect} />
       <ContributionTable result={active} money={money} tickerOf={(id) => { const meta = data.manifest.assets[id]; return meta && meta.ticker !== id ? meta.nameKo : (meta?.ticker ?? id) }} />
     </section>
   )

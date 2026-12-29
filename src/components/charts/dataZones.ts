@@ -147,6 +147,36 @@ export function computeDataZones(
   return zones
 }
 
+const zonesCache = new WeakMap<object, WeakMap<readonly string[], Map<string, DataZone[]>>>()
+
+/**
+ * Memoized `computeDataZones` keyed by `(owner, dates, assetIds)`. Passing `dataset.assets` (or `dataset`) as `owner`
+ * lets every chart in a run share one calculation instead of scanning all daily dates 8-10 times per edit.
+ */
+export function computeDataZonesCached(
+  owner: object,
+  dates: readonly string[],
+  assetIds: readonly string[],
+  segmentsOf: (assetId: string) => readonly Segment[] | undefined,
+): DataZone[] {
+  let byDates = zonesCache.get(owner)
+  if (!byDates) {
+    byDates = new WeakMap()
+    zonesCache.set(owner, byDates)
+  }
+  let byAssets = byDates.get(dates)
+  if (!byAssets) {
+    byAssets = new Map()
+    byDates.set(dates, byAssets)
+  }
+  const key = [...new Set(assetIds)].sort().join('\0')
+  const hit = byAssets.get(key)
+  if (hit) return hit
+  const computed = computeDataZones(dates, assetIds, segmentsOf)
+  byAssets.set(key, computed)
+  return computed
+}
+
 /**
  * Zones for lines drawn together, classified by every asset any of them holds. One line built on a proxy keeps the
  * shading on, so a real-history line next to it never labels the whole chart as real.
@@ -154,10 +184,12 @@ export function computeDataZones(
 export function zonesForRuns(
   runs: readonly { dates: readonly string[]; assetIds: readonly string[] }[],
   segmentsOf: (assetId: string) => readonly Segment[] | undefined,
+  cacheOwner?: object,
 ): DataZone[] {
   const first = runs[0]
   if (!first) return []
-  return computeDataZones(first.dates, [...new Set(runs.flatMap((r) => r.assetIds))], segmentsOf)
+  const ids = [...new Set(runs.flatMap((r) => r.assetIds))]
+  return cacheOwner ? computeDataZonesCached(cacheOwner, first.dates, ids, segmentsOf) : computeDataZones(first.dates, ids, segmentsOf)
 }
 
 export interface ReplacedSummary {

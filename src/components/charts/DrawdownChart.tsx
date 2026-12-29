@@ -2,7 +2,7 @@
 // The deepest point of each visible portfolio is marked, and the selected one is labelled, straight from
 // `metrics.mdd`. Period shortcuts only zoom; the reader reads the 2000-2002, 2008, 2020 and 2022 declines off the lines.
 
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import { pct } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, yearAxisLabel } from './chartBase'
@@ -10,7 +10,7 @@ import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
 import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
-import { chartIndices, computeDataZones, drawdownFloor, drawdownStep, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
+import { chartIndices, computeDataZonesCached, drawdownFloor, drawdownStep, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
 import { NARROW_QUERY, PeriodShortcuts, hasPeriodButtons, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
 import { largeText, textPx } from './textSize'
@@ -30,10 +30,10 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
   const names = useMemo(() => uniqueNames(visibleResults.map((r) => r.portfolioName)), [visibleResults])
   const nameOfAsset = (assetId: string): string => manifest.assets[assetId]?.ticker ?? assetId
 
-  const zones = useMemo(() => zonesForRuns(visibleResults, (id) => dataset.assets[id]?.segments), [visibleResults, dataset])
+  const zones = useMemo(() => zonesForRuns(visibleResults, (id) => dataset.assets[id]?.segments, dataset), [visibleResults, dataset])
   // Each line's own level for the tooltip: one shared zone cannot say which of two lines is the synthetic one.
   const zonesByName = useMemo(
-    () => new Map(visibleResults.map((r, k) => [names[k]!, computeDataZones(r.dates, r.assetIds, (id) => dataset.assets[id]?.segments)])),
+    () => new Map(visibleResults.map((r, k) => [names[k]!, computeDataZonesCached(dataset, r.dates, r.assetIds, (id) => dataset.assets[id]?.segments)])),
     [visibleResults, names, dataset],
   )
 
@@ -185,7 +185,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
   )
 
   // The table twin: the deepest point of each calendar year, then the deepest of the whole range with its date.
-  const table = useMemo<ChartTable | undefined>(() => {
+  const buildTable = useCallback<() => ChartTable | undefined>(() => {
     const first = visibleResults[0]
     if (!first) return undefined
     const perYear = visibleResults.map((r) => yearlyMinimum(r.dates, r.drawdown))
@@ -215,7 +215,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
       height={compact ? undefined : narrow ? 320 : 360}
       controls={<PeriodShortcuts zoom={zoom} />}
       footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} dashed={phone} /> : undefined}
-      table={table}
+      buildTable={visibleResults.length > 0 ? buildTable : undefined}
       onEvents={onEvents}
       zoomReset={zoom}
       exportName="drawdown"

@@ -27,7 +27,12 @@ export default function EChart({ option, onEvents, onReady, ariaLabel }: EChartP
     const instance = echarts.init(element, undefined, { renderer: 'canvas' })
     chart.current = instance
     notifyReady.current?.(instance)
-    const observer = new ResizeObserver(() => instance.resize())
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect
+      if (rect && (rect.width === 0 || rect.height === 0)) return
+      if (element.clientWidth === 0 || element.clientHeight === 0) return
+      instance.resize()
+    })
     observer.observe(element)
     // ECharts cancels every wheel event over a grid with an inside dataZoom, even one set to zoom only with Ctrl, which
     // traps page scrolling on the chart. A plain wheel is the page's, so it never reaches ECharts. A trackpad pinch

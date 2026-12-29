@@ -41,7 +41,7 @@ import type { Conversion } from '../state/currency'
 import { useStore } from '../state/store'
 import { Day, wholeFigures } from './Day'
 import { HelpTip } from './HelpTip'
-import { useComparisonRun } from '../state/useComparisonRun'
+import { previewActualOnly } from '../state/actualOnlyPreview'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
 import { EDITOR_TAB_LABEL, ENGINE_ERROR_LEAD, NO_RESULT_LEAD, REASON_IS_ON_THE_CARD, excludedSegment } from './resultLine'
@@ -115,13 +115,15 @@ export function ReliabilitySummary() {
   const { settings } = state
   const actualOnly = settings.dataMode === 'actualOnly'
 
-  // What switching would do, computed before the click so the button can say where the start moves to. It runs in the
-  // engine worker after the main run, and only when there is something to switch away from.
+  // What switching would do, computed directly from each asset's actualFrom metadata so the button can say where the
+  // start moves to without spawning a full background backtest on every edit.
   // The switch applies to the whole comparison, so any compared portfolio with replaced data makes it available.
   const anyReplaced = view.results.some((r) => replacedShare(r) > 0)
   const needsPreview = !actualOnly && anyReplaced
-  const previewSettings = useMemo(() => (needsPreview ? { ...settings, dataMode: 'actualOnly' as const } : null), [needsPreview, settings])
-  const preview = useComparisonRun(data.dataset, state.portfolios, previewSettings)
+  const preview = useMemo(
+    () => (needsPreview ? previewActualOnly(data.dataset, state.portfolios, settings) : null),
+    [needsPreview, data.dataset, state.portfolios, settings],
+  )
 
   const switchTo = (dataMode: 'extended' | 'actualOnly'): void => dispatch({ type: 'setSettings', patch: { dataMode } })
   const requestedStart = resolvePeriod(settings, data.dataset.dates).start
@@ -159,16 +161,15 @@ export function ReliabilitySummary() {
   let previewHint: ReactNode = null
   let canSwitch = true
   if (preview) {
-    if (preview.results.length === 0) {
+    if (preview.resultCount === 0) {
       canSwitch = false
       // A reason that is already on a portfolio's card (a weight or limit that fails every run, as when the last result is held) is not
       // written here a second time (#60). One that is on no card (no actual data, a start the data cannot cover) still is.
-      const onCards = new Set(view.failures.map((f) => f.message))
-      const own = preview.failures.find((f) => f.reason === 'no_actual_data') ?? preview.failures.find((f) => !onCards.has(f.message))
+      const own = preview.noActualFailures[0]
       previewHint = `실제 데이터만으로는 결과를 만들 수 없습니다. ${own ? own.message : `“${EDITOR_TAB_LABEL}”에서 비중이나 한도를 먼저 고치세요.`}`
     } else {
       // Only the portfolios this switch itself drops. One already failing for its weights is said elsewhere.
-      const excluded = preview.failures.filter((f) => f.reason === 'no_actual_data').length
+      const excluded = preview.noActualFailures.length
       previewHint = `${preview.start === view.start ? '시작일은 그대로입니다.' : `시작일이 ${view.start}에서 ${preview.start}로 바뀝니다.`}${excluded > 0 ? ` 실제 데이터가 부족한 ${excluded}개 포트폴리오는 비교에서 빠집니다.` : ''}`
     }
   }
@@ -620,6 +621,8 @@ const SENSITIVITY_CHANNEL = 'sensitivity'
  * The sensitivity runs in the engine worker once the screen is settled; the last settled rows stay up while a newer
  * edit computes, and an answer for inputs that have since changed is dropped.
  */
+const SENSITIVITY_DEBOUNCE_MS = 250
+
 function useSensitivity(): SensitivityRow[] {
   const { state } = useStore()
   const { view, data } = useRun()
@@ -627,20 +630,23 @@ function useSensitivity(): SensitivityRow[] {
   useEffect(() => {
     if (view.isStale) return
     let current = true
-    const options = { ...buildOptions(data.dataset, state.settings, view.conversion), start: view.start, end: view.end }
-    const compare: CompareJobs = async (jobs) => {
-      const outcome = await getEngineClient().compare(data.dataset, jobs, SENSITIVITY_CHANNEL)
-      return outcome.status === 'ok' ? outcome.results : null
-    }
-    computeSensitivity(compare, state.portfolios, view.results, options).then(
-      (next) => {
-        if (current && next) setRows(next)
-      },
-      // A hint is allowed to be missing; the main run reports real engine failures.
-      () => undefined,
-    )
+    const timer = setTimeout(() => {
+      const options = { ...buildOptions(data.dataset, state.settings, view.conversion), start: view.start, end: view.end }
+      const compare: CompareJobs = async (jobs) => {
+        const outcome = await getEngineClient().compare(data.dataset, jobs, SENSITIVITY_CHANNEL)
+        return outcome.status === 'ok' ? outcome.results : null
+      }
+      computeSensitivity(compare, state.portfolios, view.results, options).then(
+        (next) => {
+          if (current && next) setRows(next)
+        },
+        // A hint is allowed to be missing; the main run reports real engine failures.
+        () => undefined,
+      )
+    }, SENSITIVITY_DEBOUNCE_MS)
     return () => {
       current = false
+      clearTimeout(timer)
     }
   }, [view, data.dataset, state.portfolios, state.settings])
   return rows

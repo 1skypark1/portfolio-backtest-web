@@ -2,7 +2,7 @@
 // The point is how much the result depends on when you started, so the table twin lists each run's worst and best
 // window. A range shorter than the window has no samples at all, and the chart says so instead of drawing nothing.
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { pct } from '../../lib/format'
 import { useStore } from '../../state/store'
@@ -88,7 +88,7 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
     }
   }, [availability, span, metric, colorOf, theme])
 
-  const table = useMemo(() => {
+  const buildTable = useCallback(() => {
     const { withData } = availability
     return {
       columns: ['포트폴리오', '최저', '최저 시점', '중앙값', '최고', '최고 시점', '표본 수(월말)'],
@@ -142,7 +142,7 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
       emptyMessage={emptyMessage}
       height={320}
       controls={controls}
-      table={option ? table : undefined}
+      buildTable={option ? buildTable : undefined}
       footer={footer}
       exportName={`rolling-${WINDOW_LABEL[span]}-${METRIC_LABEL[metric]}`}
       testId="chart-rolling"

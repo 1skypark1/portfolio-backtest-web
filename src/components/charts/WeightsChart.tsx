@@ -2,7 +2,7 @@
 // the latest events (weights before and after, turnover, cost). docs/SPEC_UI.md §대시보드 7.
 // Weights and events come straight from the BacktestResult. Money goes through `money` and nothing is recomputed.
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import type { BacktestResult, RebalanceEvent } from '../../engine/types'
 import { downsampleIndices } from '../../lib/downsample'
@@ -211,7 +211,7 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
     }
   }, [activeResult, columns, labels, money, theme, width])
 
-  const table = useMemo<ChartTable | undefined>(() => {
+  const buildTable = useCallback<() => ChartTable | undefined>(() => {
     if (!activeResult || columns.length === 0) return undefined
     const rows = yearEndIndices(activeResult.dates).map((i) => [activeResult.dates[i]!, ...columns.map((c) => pctText(c.values[i]!))])
     return { columns: ['날짜 (연말 마지막 거래일)', ...columns.map((c) => labels.of(c.id))], rows }
@@ -230,7 +230,7 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
       emptyMessage={activeResult ? (columns.length === 1 ? '종목이 하나뿐이라 비중이 늘 100%입니다. 그릴 내용이 없습니다.' : '비중을 그릴 수 있는 기간이 아닙니다. 기간을 늘려 보세요.') : null}
       height={320}
       controls={<PortfolioPicker results={results} activeId={activeResult?.portfolioId ?? null} onSelect={onSelectPortfolio} />}
-      table={table}
+      buildTable={activeResult && columns.length > 0 ? buildTable : undefined}
       exportName="비중 변동"
       testId="chart-weights"
       footer={

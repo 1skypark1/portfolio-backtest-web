@@ -2,7 +2,7 @@
 // A year the run only partly covers is drawn hollow with a dashed edge and starred on the axis, so a half-year result
 // is never read as a full year.
 
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { signedPct, pct } from '../../lib/format'
 import { useStore } from '../../state/store'
@@ -95,7 +95,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
     }
   }, [matrix, partial, replaced, visibleResults, colorOf, theme])
 
-  const table = useMemo(() => {
+  const buildTable = useCallback(() => {
     const { years, byPortfolio } = matrix
     return {
       columns: ['연도', ...visibleResults.map((r) => r.portfolioName)],
@@ -138,7 +138,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
       option={option}
       emptyMessage={emptyMessage}
       height={340}
-      table={option ? table : undefined}
+      buildTable={option ? buildTable : undefined}
       footer={footer}
       exportName="연도별-수익률"
       testId="chart-annual"

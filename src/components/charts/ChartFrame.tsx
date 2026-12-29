@@ -36,6 +36,8 @@ export interface ChartFrameProps {
   /** Under the canvas, for a legend or a note. */
   footer?: ReactNode
   table?: ChartTable
+  /** Lazily builds the table twin only when the user opens table view. */
+  buildTable?: () => ChartTable | undefined
   onEvents?: EChartEvents
   /** Set for a zoomable chart: shows 「원래대로」 while `zoomed`, and a double click on the canvas calls it too. */
   zoomReset?: { zoomed: boolean; reset(): void }
@@ -52,13 +54,17 @@ export interface ChartFrameProps {
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, buildTable, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
+  const [everDrawn, setEverDrawn] = useState(option !== null)
+  if (option !== null && !everDrawn) setEverDrawn(true)
   const canvas = useRef<HTMLDivElement>(null)
   const onReady = useCallback((next: EChartInstance | null) => {
     instance.current = next
   }, [])
+  const hasTable = Boolean(table || buildTable)
+  const activeTable = showTable ? (table ?? buildTable?.()) : undefined
 
   const exportPng = (): void => {
     const chart = instance.current
@@ -69,7 +75,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
 
   const tools = (
     <>
-      {table ? (
+      {hasTable ? (
         <button type="button" className="btn btn--quiet" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>
           {showTable ? '그래프로 보기' : '표로 보기'}
         </button>
@@ -79,6 +85,8 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
       </button>
     </>
   )
+
+  const hideCanvas = showTable || !option
 
   return (
     <section className={compact ? 'chart-frame chart-frame--compact' : wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'} data-testid={testId} aria-label={title}>
@@ -95,12 +103,12 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
         )}
       </header>
       {compact || !shown ? null : <p className="chart-frame__note">{shown}</p>}
-      {showTable && table ? (
+      {showTable && activeTable ? (
         <div className="scroll-x chart-frame__table" tabIndex={0} role="region" aria-label={`${title} 표`}>
           <table className="data-table">
             <thead>
               <tr>
-                {table.columns.map((column) => (
+                {activeTable.columns.map((column) => (
                   <th key={column} scope="col">
                     {column}
                   </th>
@@ -108,7 +116,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
               </tr>
             </thead>
             <tbody>
-              {table.rows.map((row, r) => (
+              {activeTable.rows.map((row, r) => (
                 <tr key={r}>
                   {row.map((cell, c) => (c === 0 ? <th key={c} scope="row">{cell}</th> : <td key={c}>{cell}</td>))}
                 </tr>
@@ -116,12 +124,13 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
             </tbody>
           </table>
         </div>
-      ) : option ? (
+      ) : null}
+      {everDrawn ? (
         <div
           ref={canvas}
           tabIndex={zoomReset ? -1 : undefined}
           className="chart-frame__canvas"
-          style={compact ? undefined : { height }}
+          style={hideCanvas ? { display: 'none' } : compact ? undefined : { height }}
           onDoubleClick={zoomReset?.zoomed ? zoomReset.reset : undefined}
         >
           {zoomReset?.zoomed ? (
@@ -139,22 +148,25 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
               원래대로
             </button>
           ) : null}
-          {hasZoomSlider(option) ? (
+          {option && hasZoomSlider(option) ? (
             // The slider is drawn on the canvas and has no text of its own. This names it in the room the slider leaves on its
             // left, so an explanation can call it by what the screen shows (#56). Its visible text is its accessible name.
             <span className="chart-frame__zoom-name" data-testid="zoom-slider-name">
               {ZOOM_SLIDER_NAME}
             </span>
           ) : null}
-          <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
-            <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
-          </Suspense>
+          {option ? (
+            <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
+              <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
+            </Suspense>
+          ) : null}
         </div>
-      ) : emptyMessage === null ? null : (
+      ) : null}
+      {!showTable && !option && emptyMessage !== null ? (
         <div className="chart-frame__empty" style={compact ? undefined : { minHeight: Math.min(height, 200) }}>
           {emptyMessage ?? '표시할 데이터가 없습니다.'}
         </div>
-      )}
+      ) : null}
       {compact ? (
         <details className="chart-frame__more">
           <summary>{moreLabel}</summary>

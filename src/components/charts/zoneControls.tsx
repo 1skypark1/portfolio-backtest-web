@@ -25,7 +25,7 @@ export function useMediaQuery(query: string): boolean {
 /** Whether the values of these runs lean on anything but real product history, for charts that carry no shading. */
 export function useReplacedSummary(runs: readonly BacktestResult[], dataset: Dataset, manifest: Manifest): ReplacedSummary | null {
   return useMemo(
-    () => replacedSummary(zonesForRuns(runs, (id) => dataset.assets[id]?.segments), (id) => manifest.assets[id]?.ticker ?? id),
+    () => replacedSummary(zonesForRuns(runs, (id) => dataset.assets[id]?.segments, dataset), (id) => manifest.assets[id]?.ticker ?? id),
     [runs, dataset, manifest],
   )
 }

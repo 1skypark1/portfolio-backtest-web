@@ -2,7 +2,7 @@
 // Colour is diverging with a neutral zero, but every cell also prints its number and the table view has the same
 // values, so the colour is never the only carrier. Cell text adapts to the measured width (down to a phone).
 
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { pct, signedPct } from '../../lib/format'
 import { baseOption, tooltipRows } from './chartBase'
@@ -105,7 +105,7 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
     }
   }, [activeResult, grid, limit, digits, wide, cellWidth, theme])
 
-  const table = useMemo<ChartTable | undefined>(() => {
+  const buildTable = useCallback<() => ChartTable | undefined>(() => {
     if (grid.cells.length === 0) return undefined
     const byKey = new Map(grid.cells.map((c) => [`${c.year}-${c.month}`, c]))
     return {
@@ -133,7 +133,7 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
       emptyMessage={emptyMessage}
       height={height}
       controls={<PortfolioPicker results={results} activeId={activeResult?.portfolioId ?? null} onSelect={onSelectPortfolio} />}
-      table={table}
+      buildTable={grid.cells.length > 0 ? buildTable : undefined}
       exportName="월간 수익률"
       testId="chart-monthly"
       footer={

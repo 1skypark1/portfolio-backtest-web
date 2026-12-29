@@ -2,7 +2,7 @@
 // Numbers come from BacktestResult.correlation only. The union view takes each pair from the first visible portfolio
 // that holds both assets; a pair that no portfolio holds together is shown as such, never estimated here.
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { baseOption, escapeHtml, tooltipRows } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
@@ -152,7 +152,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
     }
   }, [view, manifest, theme, digits, showText, rotated, top, cellPx])
 
-  const table = useMemo<ChartTable | undefined>(() => {
+  const buildTable = useCallback<() => ChartTable | undefined>(() => {
     if (!view || view.assetIds.length === 0) return undefined
     const labels = view.assetIds.map((id) => manifest.assets[id]?.ticker ?? id)
     return {
@@ -187,7 +187,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
           {effective === 'portfolio' ? <PortfolioPicker results={results} activeId={activeResult?.portfolioId ?? null} onSelect={onSelectPortfolio} /> : null}
         </>
       }
-      table={table}
+      buildTable={view && view.assetIds.length > 0 ? buildTable : undefined}
       exportName="자산 상관관계"
       testId="chart-correlation"
       footer={

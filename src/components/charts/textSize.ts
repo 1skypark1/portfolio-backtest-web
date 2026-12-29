@@ -10,8 +10,25 @@ export const TEXT_REM: Readonly<Record<TextSize, number>> = REM
 /** Whether the reader's text is large enough that words drawn inside a small plot would run into each other. */
 export const largeText = (): boolean => textPx('cap') > 16
 
+let cachedRootPx: number | null = null
+let listening = false
+
+function readRootPx(): number {
+  if (typeof document === 'undefined') return 16
+  if (!listening && typeof window !== 'undefined') {
+    listening = true
+    window.addEventListener('resize', () => {
+      cachedRootPx = null
+    })
+  }
+  if (cachedRootPx === null) {
+    const parsed = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    cachedRootPx = parsed > 0 ? parsed : 16
+  }
+  return cachedRootPx
+}
+
 /** The size in pixels at the reader's root size. */
 export function textPx(size: TextSize): number {
-  const root = typeof document === 'undefined' ? NaN : parseFloat(getComputedStyle(document.documentElement).fontSize)
-  return REM[size] * (root > 0 ? root : 16)
+  return REM[size] * readRootPx()
 }
