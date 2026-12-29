@@ -930,7 +930,8 @@ async fn the_app_is_served_without_login_under_the_policy() {
     assert_eq!(r.status, 200);
     assert_eq!(r.json(), serde_json::json!({"lab": true}));
     assert_eq!(r.header("content-type"), Some("application/json"));
-    assert_eq!(r.header("cache-control"), Some("no-store"));
+    assert_eq!(r.header("cache-control"), Some("private, no-cache"));
+    assert!(r.header("etag").is_some());
     // the policy is on errors too
     let r = w.req("GET", "/api/v1/status", None, None).await;
     assert_eq!(r.status, 401);
@@ -963,7 +964,8 @@ async fn a_separate_data_dir_serves_only_data_requests_without_falling_back() {
     assert_eq!(series.status, 200);
     assert_eq!(series.json(), serde_json::json!({"lab": "fresh"}));
     assert_eq!(series.header("content-type"), Some("application/json"));
-    assert_eq!(series.header("cache-control"), Some("no-store"));
+    assert_eq!(series.header("cache-control"), Some("private, no-cache"));
+    assert!(series.header("etag").is_some());
 
     let html = w.req("GET", "/data/index.html", None, None).await;
     assert_eq!(html.status, 200);
@@ -1382,4 +1384,214 @@ async fn no_marker_reaches_target_push_key_post_or_error_answers() {
             "a planted marker is in an answer"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn static_cache_control_etag_gzip_head_and_invalidation() {
+    use flate2::read::GzDecoder;
+    use std::io::Read;
+
+    let w = start_web(fixed()).await;
+    let assets_dir = w.app_dir.join("assets");
+    std::fs::create_dir_all(&assets_dir).unwrap();
+
+    // Large compressible JSON (> 1024 bytes)
+    let large_json = format!(
+        r#"{{"items":[{}]}}"#,
+        (0..200)
+            .map(|i| format!(r#"{{"id":{i},"name":"asset-{i}","value":123.456}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    std::fs::write(w.app_dir.join("data/big.json"), &large_json).unwrap();
+    // Hashed immutable assets
+    let js_body = "export const hello = 'world';\n".repeat(100);
+    std::fs::write(assets_dir.join("index-DaHEWX83.js"), &js_body).unwrap();
+    let wasm_body: Vec<u8> = (0..4096).map(|i| (i % 16) as u8).collect();
+    std::fs::write(assets_dir.join("pbl_wasm_bg-JKPy2CJ-.wasm"), &wasm_body).unwrap();
+    // Root helper files
+    std::fs::write(
+        w.app_dir.join("theme-init.js"),
+        "document.documentElement.dataset.theme='dark';",
+    )
+    .unwrap();
+    std::fs::write(w.app_dir.join("sw.js"), "// service worker").unwrap();
+
+    // 1. Cache-Control policies
+    let home = w.raw("GET", "/", &[("host", HOST.into())], None).await;
+    assert_eq!(home.status, 200);
+    assert_eq!(home.header("cache-control"), Some("no-cache"));
+    assert!(home.header("etag").is_some());
+
+    for p in ["/index.html", "/theme-init.js", "/sw.js"] {
+        let r = w.raw("GET", p, &[("host", HOST.into())], None).await;
+        assert_eq!(r.status, 200, "{p}");
+        assert_eq!(r.header("cache-control"), Some("no-cache"), "{p}");
+        assert!(r.header("etag").is_some(), "{p}");
+    }
+
+    for p in [
+        "/assets/index-DaHEWX83.js",
+        "/assets/pbl_wasm_bg-JKPy2CJ-.wasm",
+    ] {
+        let r = w.raw("GET", p, &[("host", HOST.into())], None).await;
+        assert_eq!(r.status, 200, "{p}");
+        assert_eq!(
+            r.header("cache-control"),
+            Some("public, max-age=31536000, immutable"),
+            "{p}"
+        );
+        assert!(r.header("etag").is_some(), "{p}");
+        assert_eq!(r.header("vary"), Some("Accept-Encoding"), "{p}");
+    }
+
+    // 2. If-None-Match -> 304 Not Modified (single, list, *, mismatch -> 200)
+    let big = w
+        .raw("GET", "/data/big.json", &[("host", HOST.into())], None)
+        .await;
+    assert_eq!(big.status, 200);
+    assert_eq!(big.header("cache-control"), Some("private, no-cache"));
+    assert_eq!(big.header("content-encoding"), None);
+    assert_eq!(big.header("vary"), Some("Accept-Encoding"));
+    assert_eq!(big.text(), large_json);
+    let etag = big.header("etag").unwrap().to_string();
+
+    for inm in [
+        etag.clone(),
+        format!("\"other\", {etag}, \"third\""),
+        "*".to_string(),
+    ] {
+        let r = w
+            .raw(
+                "GET",
+                "/data/big.json",
+                &[("host", HOST.into()), ("if-none-match", inm.clone())],
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 304, "inm={inm}");
+        assert!(r.body.is_empty(), "inm={inm}");
+        assert_eq!(r.header("etag"), Some(etag.as_str()));
+        assert_eq!(r.header("cache-control"), Some("private, no-cache"));
+        assert_eq!(r.header("vary"), Some("Accept-Encoding"));
+        assert!(r.header("content-security-policy").is_some());
+    }
+
+    let mismatch = w
+        .raw(
+            "GET",
+            "/data/big.json",
+            &[
+                ("host", HOST.into()),
+                ("if-none-match", "\"deadbeef\"".into()),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(mismatch.status, 200);
+    assert_eq!(mismatch.text(), large_json);
+
+    // 3. Accept-Encoding: gzip negotiation
+    let gz = w
+        .raw(
+            "GET",
+            "/data/big.json",
+            &[
+                ("host", HOST.into()),
+                ("accept-encoding", "gzip, deflate".into()),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(gz.status, 200);
+    assert_eq!(gz.header("content-encoding"), Some("gzip"));
+    assert_eq!(gz.header("vary"), Some("Accept-Encoding"));
+    assert_eq!(gz.header("etag"), Some(etag.as_str()));
+    assert!(gz.body.len() < large_json.len());
+    assert_eq!(
+        gz.header("content-length"),
+        Some(gz.body.len().to_string().as_str())
+    );
+    let mut decoded = String::new();
+    GzDecoder::new(gz.body.as_slice())
+        .read_to_string(&mut decoded)
+        .unwrap();
+    assert_eq!(decoded, large_json);
+
+    // gzip;q=0 returns uncompressed
+    let no_gz = w
+        .raw(
+            "GET",
+            "/data/big.json",
+            &[
+                ("host", HOST.into()),
+                ("accept-encoding", "gzip;q=0, br".into()),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(no_gz.status, 200);
+    assert_eq!(no_gz.header("content-encoding"), None);
+    assert_eq!(no_gz.header("vary"), Some("Accept-Encoding"));
+    assert_eq!(no_gz.text(), large_json);
+
+    // Small file (< 1024 B) is not gzipped even when gzip is accepted
+    let small = w
+        .raw(
+            "GET",
+            "/data/series.json",
+            &[("host", HOST.into()), ("accept-encoding", "gzip".into())],
+            None,
+        )
+        .await;
+    assert_eq!(small.status, 200);
+    assert_eq!(small.header("content-encoding"), None);
+    assert_eq!(small.header("vary"), Some("Accept-Encoding"));
+
+    // 4. HEAD fast path returns accurate headers and empty body
+    let head_raw = w
+        .raw("HEAD", "/data/big.json", &[("host", HOST.into())], None)
+        .await;
+    assert_eq!(head_raw.status, 200);
+    assert!(head_raw.body.is_empty());
+    assert_eq!(head_raw.header("content-type"), Some("application/json"));
+    assert_eq!(head_raw.header("etag"), Some(etag.as_str()));
+    assert_eq!(head_raw.header("content-encoding"), None);
+    assert_eq!(
+        head_raw.header("content-length"),
+        Some(large_json.len().to_string().as_str())
+    );
+
+    let head_gz = w
+        .raw(
+            "HEAD",
+            "/data/big.json",
+            &[("host", HOST.into()), ("accept-encoding", "gzip".into())],
+            None,
+        )
+        .await;
+    assert_eq!(head_gz.status, 200);
+    assert!(head_gz.body.is_empty());
+    assert_eq!(head_gz.header("content-encoding"), Some("gzip"));
+    assert_eq!(
+        head_gz.header("content-length"),
+        Some(gz.body.len().to_string().as_str())
+    );
+
+    // 5. File replacement invalidates cache and changes ETag
+    let updated_json = r#"{"replaced":true}"#;
+    let tmp = w.app_dir.join("data/big.json.tmp");
+    std::fs::write(&tmp, updated_json).unwrap();
+    std::fs::rename(&tmp, w.app_dir.join("data/big.json")).unwrap();
+    let after = w
+        .raw(
+            "GET",
+            "/data/big.json",
+            &[("host", HOST.into()), ("if-none-match", etag.clone())],
+            None,
+        )
+        .await;
+    assert_eq!(after.status, 200);
+    assert_eq!(after.text(), updated_json);
+    assert_ne!(after.header("etag"), Some(etag.as_str()));
 }

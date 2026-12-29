@@ -20,17 +20,20 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use pbl_account::code::Code;
 use pbl_account::event::HaltBy;
 use pbl_account::target::Target;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::{File, Metadata};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path as FsPath, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub struct App {
     pub gw: Arc<Gateway>,
@@ -120,7 +123,7 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         HeaderValue::from_static("same-origin"),
     );
     hd.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    if is_api || is_data {
+    if is_api || (is_data && !hd.contains_key(header::CACHE_CONTROL)) {
         hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     resp
@@ -590,14 +593,11 @@ fn content_type(path: &FsPath) -> &'static str {
     }
 }
 
-/// Opens a request path under `root`, returning the verified handle and resolved path for MIME selection. Refuses parent segments,
-/// absolute or backslash forms, percent escapes, NUL, dot files, and symlinks that resolve outside.
-fn resolve_static(root: &FsPath, request_path: &str) -> Option<(File, PathBuf)> {
-    let rel = request_path.strip_prefix('/').unwrap_or(request_path);
-    resolve_file(root, if rel.is_empty() { "index.html" } else { rel }, None)
-}
-
-fn resolve_file(root: &FsPath, rel: &str, private_dir: Option<&FsPath>) -> Option<(File, PathBuf)> {
+fn resolve_file(
+    root: &FsPath,
+    rel: &str,
+    private_dir: Option<&FsPath>,
+) -> Option<(File, Metadata, PathBuf)> {
     if rel.is_empty() || rel.contains(['%', '\\', '\0']) {
         return None;
     }
@@ -620,8 +620,16 @@ fn resolve_file(root: &FsPath, rel: &str, private_dir: Option<&FsPath>) -> Optio
         return None;
     }
     let file = File::open(initial).ok()?;
-    let resolved = verified_static_path(&root, &request, &file.metadata().ok()?)?;
-    Some((file, resolved))
+    let opened = file.metadata().ok()?;
+    let resolved = verified_static_path(&root, &request, &opened)?;
+    Some((file, opened, resolved))
+}
+
+#[cfg(test)]
+fn resolve_static(root: &FsPath, request_path: &str) -> Option<(File, PathBuf)> {
+    let rel = request_path.strip_prefix('/').unwrap_or(request_path);
+    resolve_file(root, if rel.is_empty() { "index.html" } else { rel }, None)
+        .map(|(file, _, resolved)| (file, resolved))
 }
 
 fn verified_static_path(root: &FsPath, request: &FsPath, opened: &Metadata) -> Option<PathBuf> {
@@ -643,49 +651,355 @@ fn verified_static_path(root: &FsPath, request: &FsPath, opened: &Metadata) -> O
 
 const DATA_PREFIX: &str = "/data/";
 const MAX_STATIC: u64 = 32 * 1024 * 1024;
+const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const GZIP_MIN_BYTES: usize = 1024;
 
-async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileFingerprint {
+    dev: u64,
+    ino: u64,
+    len: u64,
+    mtime: i64,
+    mtime_nsec: i64,
+}
+
+impl FileFingerprint {
+    fn from_meta(meta: &Metadata) -> Self {
+        Self {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct CacheKey {
+    resolved: PathBuf,
+    separate_data: bool,
+}
+
+struct CachedStatic {
+    fingerprint: FileFingerprint,
+    media_type: &'static str,
+    compressible: bool,
+    raw: Bytes,
+    gzip: Option<Bytes>,
+    etag: HeaderValue,
+    etag_str: String,
+    bytes_used: usize,
+}
+
+struct CacheSlot {
+    entry: Arc<CachedStatic>,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct StaticCacheInner {
+    entries: HashMap<CacheKey, CacheSlot>,
+    total_bytes: usize,
+    clock: u64,
+}
+
+#[derive(Default)]
+struct StaticCache {
+    inner: Mutex<StaticCacheInner>,
+    /// Serializes cold-cache disk reads and gzip compression so concurrent misses share one fill.
+    fill_lock: Mutex<()>,
+}
+
+impl StaticCache {
+    fn get(&self, key: &CacheKey, fingerprint: FileFingerprint) -> Option<Arc<CachedStatic>> {
+        let mut inner = self.inner.lock().unwrap();
+        inner.clock += 1;
+        let now = inner.clock;
+        let slot = inner.entries.get_mut(key)?;
+        if slot.entry.fingerprint == fingerprint {
+            slot.last_used = now;
+            Some(slot.entry.clone())
+        } else {
+            None
+        }
+    }
+
+    fn insert(&self, key: CacheKey, entry: Arc<CachedStatic>) {
+        if entry.bytes_used > MAX_CACHE_BYTES {
+            return;
+        }
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(old) = inner.entries.remove(&key) {
+            inner.total_bytes = inner.total_bytes.saturating_sub(old.entry.bytes_used);
+        }
+        while inner.total_bytes + entry.bytes_used > MAX_CACHE_BYTES && !inner.entries.is_empty() {
+            let Some(evict_key) = inner
+                .entries
+                .iter()
+                .min_by_key(|(_, slot)| slot.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = inner.entries.remove(&evict_key) {
+                inner.total_bytes = inner.total_bytes.saturating_sub(removed.entry.bytes_used);
+            }
+        }
+        inner.clock += 1;
+        let now = inner.clock;
+        inner.total_bytes += entry.bytes_used;
+        inner.entries.insert(
+            key,
+            CacheSlot {
+                entry,
+                last_used: now,
+            },
+        );
+    }
+}
+
+fn is_compressible(media_type: &str) -> bool {
+    media_type.starts_with("text/")
+        || matches!(
+            media_type,
+            "application/json"
+                | "application/manifest+json"
+                | "application/javascript"
+                | "application/wasm"
+                | "image/svg+xml"
+        )
+}
+
+fn strong_etag(raw: &[u8]) -> (String, HeaderValue) {
+    let digest = Sha256::digest(raw);
+    let mut s = String::with_capacity(34);
+    s.push('"');
+    for b in &digest[..16] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s.push('"');
+    let hv = HeaderValue::from_str(&s).expect("hex etag is ascii");
+    (s, hv)
+}
+
+fn etag_matches(if_none_match: Option<&str>, etag: &str) -> bool {
+    let Some(raw) = if_none_match else {
+        return false;
+    };
+    raw.split(',').any(|part| {
+        let candidate = part.trim();
+        if candidate == "*" {
+            return true;
+        }
+        let candidate = candidate.strip_prefix("W/").unwrap_or(candidate);
+        candidate == etag
+    })
+}
+
+fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
+    let Some(raw) = accept_encoding else {
+        return false;
+    };
+    let mut gzip_q: Option<f32> = None;
+    let mut star_q: Option<f32> = None;
+    for part in raw.split(',') {
+        let mut pieces = part.split(';');
+        let Some(coding) = pieces.next().map(|s| s.trim().to_ascii_lowercase()) else {
+            continue;
+        };
+        let mut q = 1.0_f32;
+        for param in pieces {
+            if let Some((k, v)) = param.trim().split_once('=')
+                && k.trim().eq_ignore_ascii_case("q")
+            {
+                q = v
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|x| (0.0..=1.0).contains(x))
+                    .unwrap_or(0.0);
+            }
+        }
+        if coding == "gzip" {
+            gzip_q = Some(q);
+        } else if coding == "*" {
+            star_q = Some(q);
+        }
+    }
+    gzip_q.or(star_q).is_some_and(|q| q > 0.0)
+}
+
+fn is_immutable_asset(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/assets/") else {
+        return false;
+    };
+    let file_name = rest.rsplit('/').next().unwrap_or(rest);
+    let Some((stem, ext)) = file_name.rsplit_once('.') else {
+        return false;
+    };
+    if ext.is_empty() || stem.len() < 9 {
+        return false;
+    }
+    let sep_idx = stem.len() - 9;
+    stem.as_bytes()[sep_idx] == b'-'
+        && stem.as_bytes()[sep_idx + 1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+}
+
+fn cache_control_for(path: &str, is_separate_data: bool) -> &'static str {
+    if is_separate_data || path.starts_with(DATA_PREFIX) {
+        "private, no-cache"
+    } else if is_immutable_asset(path) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+
+fn compress_gzip(raw: &[u8]) -> Option<Bytes> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(raw).ok()?;
+    let compressed = encoder.finish().ok()?;
+    (compressed.len() < raw.len()).then(|| Bytes::from(compressed))
+}
+
+fn load_static(
+    cache: &StaticCache,
+    root: &FsPath,
+    rel: &str,
+    private_dir: Option<&FsPath>,
+    separate_data: bool,
+) -> Option<Arc<CachedStatic>> {
+    let (file, opened, resolved) = resolve_file(root, rel, private_dir)?;
+    let fingerprint = FileFingerprint::from_meta(&opened);
+    let key = CacheKey {
+        resolved: resolved.clone(),
+        separate_data,
+    };
+    if let Some(hit) = cache.get(&key, fingerprint) {
+        return Some(hit);
+    }
+    let _fill_guard = cache.fill_lock.lock().unwrap();
+    if let Some(hit) = cache.get(&key, fingerprint) {
+        return Some(hit);
+    }
+    let mut bytes = Vec::new();
+    if file.take(MAX_STATIC + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STATIC
+    {
+        return None;
+    }
+    let raw = Bytes::from(bytes);
+    // The separately updated data root must not supply executable content at the app's origin.
+    let media_type = match (separate_data, content_type(&resolved)) {
+        (true, media_type) if media_type != "application/json" => "application/octet-stream",
+        (_, media_type) => media_type,
+    };
+    let compressible = is_compressible(media_type);
+    let gzip = if compressible && raw.len() >= GZIP_MIN_BYTES {
+        compress_gzip(&raw)
+    } else {
+        None
+    };
+    let (etag_str, etag) = strong_etag(&raw);
+    let bytes_used = raw.len() + gzip.as_ref().map_or(0, Bytes::len);
+    let entry = Arc::new(CachedStatic {
+        fingerprint,
+        media_type,
+        compressible,
+        raw,
+        gzip,
+        etag,
+        etag_str,
+        bytes_used,
+    });
+    cache.insert(key, entry.clone());
+    Some(entry)
+}
+
+async fn static_files(app: Arc<App>, cache: Arc<StaticCache>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     if path.starts_with("/api/") {
         return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
     }
+    let is_head = *req.method() == Method::HEAD;
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         return ApiErr(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").into_response();
     }
     let settings = &app.gw.settings;
-    let separate_data = settings
+    let (root, rel, private_dir, separate_data) = match settings
         .data_dir
         .as_deref()
-        .zip(path.strip_prefix(DATA_PREFIX));
-    let file = match separate_data {
-        Some((root, rel)) => resolve_file(root, rel, Some(&app.storage_dir)),
-        None => settings
-            .app_dir
-            .as_deref()
-            .and_then(|root| resolve_static(FsPath::new(root), &path)),
-    };
-    let Some((file, resolved)) = file else {
-        return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
-    };
-    let mut bytes = Vec::new();
-    if file.take(MAX_STATIC + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STATIC
+        .zip(path.strip_prefix(DATA_PREFIX))
     {
+        Some((root, rel)) => (
+            root.to_path_buf(),
+            rel.to_string(),
+            Some(app.storage_dir.clone()),
+            true,
+        ),
+        None => {
+            let Some(root) = settings.app_dir.as_deref() else {
+                return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
+            };
+            let rel = path.strip_prefix('/').unwrap_or(&path);
+            let rel = if rel.is_empty() { "index.html" } else { rel };
+            (PathBuf::from(root), rel.to_string(), None, false)
+        }
+    };
+    let if_none_match = header_str(req.headers(), "if-none-match").map(str::to_owned);
+    let wants_gzip = accepts_gzip(header_str(req.headers(), "accept-encoding"));
+
+    let loaded = tokio::task::spawn_blocking(move || {
+        load_static(&cache, &root, &rel, private_dir.as_deref(), separate_data)
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(entry) = loaded else {
         return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
+    };
+
+    let cc = HeaderValue::from_static(cache_control_for(&path, separate_data));
+    if etag_matches(if_none_match.as_deref(), &entry.etag_str) {
+        let mut resp = Response::new(Body::empty());
+        *resp.status_mut() = StatusCode::NOT_MODIFIED;
+        let hd = resp.headers_mut();
+        hd.insert(header::ETAG, entry.etag.clone());
+        hd.insert(header::CACHE_CONTROL, cc);
+        if entry.compressible {
+            hd.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+        }
+        return resp;
     }
-    let mut resp = Response::new(if *req.method() == Method::HEAD {
+
+    let (body_bytes, is_gzip) = match (wants_gzip, entry.gzip.as_ref()) {
+        (true, Some(gz)) => (gz, true),
+        _ => (&entry.raw, false),
+    };
+    let mut resp = Response::new(if is_head {
         Body::empty()
     } else {
-        Body::from(bytes)
+        Body::from(body_bytes.clone())
     });
-    // The separately updated data root must not supply executable content at the app's origin.
-    let media_type = match (separate_data, content_type(&resolved)) {
-        (Some(_), media_type) if media_type != "application/json" => "application/octet-stream",
-        (_, media_type) => media_type,
-    };
-    resp.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type));
-    resp.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    let hd = resp.headers_mut();
+    hd.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(entry.media_type),
+    );
+    hd.insert(header::CACHE_CONTROL, cc);
+    hd.insert(header::ETAG, entry.etag.clone());
+    if let Ok(len) = HeaderValue::from_str(&body_bytes.len().to_string()) {
+        hd.insert(header::CONTENT_LENGTH, len);
+    }
+    if is_gzip {
+        hd.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    if entry.compressible {
+        hd.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
     resp
 }
 
@@ -693,6 +1007,8 @@ const BODY_LIMIT: usize = 64 * 1024;
 const _: () = assert!(MAX_PLAN < BODY_LIMIT);
 
 pub fn router(app: Arc<App>) -> Router {
+    let static_cache = Arc::new(StaticCache::default());
+    let fallback_app = app.clone();
     Router::new()
         .route("/api/v1/status", get(get_status))
         .route("/api/v1/account", get(get_account))
@@ -718,7 +1034,11 @@ pub fn router(app: Arc<App>) -> Router {
                 .put(put_life_plan)
                 .delete(delete_life_plan),
         )
-        .fallback(static_files)
+        .fallback(move |req: Request| {
+            let app = fallback_app.clone();
+            let cache = static_cache.clone();
+            async move { static_files(app, cache, req).await }
+        })
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
@@ -792,5 +1112,46 @@ mod tests {
         assert!(!CSP.contains("http:") && !CSP.contains("https:") && !CSP.contains('*'));
         assert!(!CSP.contains("'unsafe-eval'"));
         assert!(CSP.contains("frame-ancestors 'none'"));
+    }
+
+    #[test]
+    fn cache_helpers_classify_assets_etag_and_gzip() {
+        assert!(is_immutable_asset("/assets/index-DaHEWX83.js"));
+        assert!(is_immutable_asset("/assets/EChart-D9pgCI3S.js"));
+        assert!(is_immutable_asset("/assets/index-DP_KKptH.css"));
+        assert!(is_immutable_asset("/assets/pbl_wasm_bg-JKPy2CJ-.wasm"));
+        assert!(is_immutable_asset("/assets/worker-B6E3hk5T.js"));
+        assert!(!is_immutable_asset("/assets/plain.js"));
+        assert!(!is_immutable_asset("/assets/app-bar.js"));
+        assert!(!is_immutable_asset("/index-DaHEWX83.js"));
+        assert!(!is_immutable_asset("/data/market-DaHEWX83.json"));
+
+        assert_eq!(
+            cache_control_for("/assets/index-DaHEWX83.js", false),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(
+            cache_control_for("/data/market.json", false),
+            "private, no-cache"
+        );
+        assert_eq!(
+            cache_control_for("/data/market.json", true),
+            "private, no-cache"
+        );
+        assert_eq!(cache_control_for("/index.html", false), "no-cache");
+        assert_eq!(cache_control_for("/sw.js", false), "no-cache");
+
+        assert!(etag_matches(Some("\""), "\"") && etag_matches(Some("*"), "\"abc\""));
+        assert!(etag_matches(Some("\"old\", W/\"abc\""), "\"abc\""));
+        assert!(!etag_matches(Some("\"old\", \"other\""), "\"abc\""));
+        assert!(!etag_matches(None, "\"abc\""));
+
+        assert!(accepts_gzip(Some("gzip, deflate, br")));
+        assert!(accepts_gzip(Some("br, gzip;q=0.5")));
+        assert!(accepts_gzip(Some("*")));
+        assert!(!accepts_gzip(Some("gzip;q=0")));
+        assert!(!accepts_gzip(Some("gzip;q=0.000, *;q=1")));
+        assert!(!accepts_gzip(Some("br, deflate")));
+        assert!(!accepts_gzip(None));
     }
 }
