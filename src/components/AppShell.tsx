@@ -2,7 +2,8 @@
 // address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx). A phone-width app has
 // four tabs, a head with 내 메뉴, a warning line and its own screen components (src/phone); from 768 nothing of that is drawn.
 
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { lazyTab } from './TabBoundary'
 import { useLabData } from '../data/useLabData'
 import { useMarketData } from '../data/useMarketData'
 import type { ShareRequest } from '../state/store'
@@ -22,9 +23,9 @@ import type { LabPortfolios } from '../state/types'
 import { initialTab, openTab, useRouter } from '../router/router'
 import { defaultTab, isAccountTab } from '../router/tabs'
 
-const PhoneLabPast = lazy(() => import('../phone/PhoneLabPast').then((m) => ({ default: m.PhoneLabPast })))
-const PhoneLabFuture = lazy(() => import('../phone/PhoneLabFuture').then((m) => ({ default: m.PhoneLabFuture })))
-const PhoneMarket = lazy(() => import('../phone/PhoneMarket').then((m) => ({ default: m.PhoneMarket })))
+const PhoneLabPast = lazyTab(() => import('../phone/PhoneLabPast').then((m) => m.PhoneLabPast))
+const PhoneLabFuture = lazyTab(() => import('../phone/PhoneLabFuture').then((m) => m.PhoneLabFuture))
+const PhoneMarket = lazyTab(() => import('../phone/PhoneMarket').then((m) => m.PhoneMarket))
 
 export { daysSince } from './shell/DataFreshness'
 
@@ -45,11 +46,13 @@ export function AppShell() {
   useRouter({ onTab: showTab, defaultTab: () => defaultTab(phone), onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [labPortfolios, setLabPortfolios] = useState<LabPortfolios | null>(null)
   // Once a heavy tab has been opened it stays mounted, so state, zoom, scroll and inputs survive tab switches.
-  const [labOpened, setLabOpened] = useState(tab === 'lab')
-  if (tab === 'lab' && !labOpened) setLabOpened(true)
+  // The forecast copies portfolios out of the lab, which holds them, so opening it mounts the lab too.
+  const needsLab = tab === 'lab' || tab === 'forecast'
+  const [labOpened, setLabOpened] = useState(needsLab)
+  if (needsLab && !labOpened) setLabOpened(true)
   const [forecastOpened, setForecastOpened] = useState(tab === 'forecast')
   if (tab === 'forecast' && !forecastOpened) setForecastOpened(true)
-  const { load, setLoad, again, update } = useLabData(labOpened || forecastOpened)
+  const { load, setLoad, again, update } = useLabData(labOpened)
   // Preload the chart chunk in parallel when Lab opens so Suspense doesn't stall canvas reveal.
   useEffect(() => {
     if (labOpened) void import('./charts/EChart').catch(() => undefined)
@@ -94,23 +97,17 @@ export function AppShell() {
           {/* Heavy tabs mount on first visit and stay mounted behind other tabs so state, zoom and scroll survive switches. */}
           {labOpened ? (
             <div className="view__pane" hidden={tab !== 'lab'}>
-              <Suspense fallback={<div className="splash" role="status">화면을 불러오는 중입니다.</div>}>
-                <PhoneLabPast phone={phone} load={load} again={again} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
-              </Suspense>
+              <PhoneLabPast phone={phone} load={load} again={again} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
             </div>
           ) : null}
           {forecastOpened ? (
             <div className="view__pane" hidden={tab !== 'forecast'}>
-              <Suspense fallback={<div className="splash" role="status">화면을 불러오는 중입니다.</div>}>
-                <PhoneLabFuture phone={phone} load={load} again={again} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
-              </Suspense>
+              <PhoneLabFuture phone={phone} load={load} again={again} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
             </div>
           ) : null}
           {marketOpened ? (
             <div className="view__pane" hidden={!marketOpen}>
-              <Suspense fallback={<div className="splash" role="status">화면을 불러오는 중입니다.</div>}>
-                <PhoneMarket phone={phone} state={market.load} again={market.again} />
-              </Suspense>
+              <PhoneMarket phone={phone} state={market.load} again={market.again} />
             </div>
           ) : null}
           {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} held={{ market: market.load?.status === 'ready', lab: load?.status === 'ready' }} /> : null}

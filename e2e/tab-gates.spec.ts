@@ -38,6 +38,22 @@ test('a wasm engine that cannot start fails only the lab tab', async ({ page }) 
   await expect(page.getByTestId('unavailable')).toHaveCount(0)
 })
 
+test('a tab whose code cannot be downloaded fails alone, and trying again opens it', async ({ page }) => {
+  let down = true
+  await page.route('**/assets/PhoneMarket-*.js', (route) => (down ? route.abort() : route.continue()))
+  await page.goto('/#/home')
+  await expect(page.getByTestId('account')).toBeAttached({ timeout: 20_000 })
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('tab-load-error')).toBeVisible()
+  // The rest of the app is still there.
+  await page.getByTestId('tab-home').click()
+  await expect(page.getByTestId('account')).toBeVisible()
+  await page.getByTestId('tab-market').click()
+  down = false
+  await page.getByTestId('tab-load-error').getByRole('button', { name: '새로 고침' }).click()
+  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+})
+
 test('a shared lab link loads its configuration, opening on the lab or on another tab', async ({ page }) => {
   const config = configFrom(defaultState())
   const named = { ...config, portfolios: config.portfolios.map((p, i) => (i === 0 ? { ...p, name: '공유받은 구성' } : p)) }

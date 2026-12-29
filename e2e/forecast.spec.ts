@@ -72,6 +72,12 @@ test('computes without a gateway and says that nothing is saved', async ({ page 
   await expect(page.getByTestId('forecast-save-unsaved')).toBeVisible()
 })
 
+test('offers the lab portfolios to a page that opened on the forecast', async ({ page }) => {
+  await page.goto('/#/forecast')
+  await expect(page.getByTestId('forecast')).toBeVisible({ timeout: 20_000 })
+  await expect.poll(() => page.getByTestId('fc-asset-a1-portfolio').locator('option').count()).toBeGreaterThan(1)
+})
+
 test('keeps its copy of the portfolio when the lab changes, and the lab keeps computing', async ({ page }) => {
   const workers: string[] = []
   page.on('worker', (worker) => workers.push(worker.url()))
