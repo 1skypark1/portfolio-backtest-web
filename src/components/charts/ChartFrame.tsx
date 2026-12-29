@@ -84,10 +84,12 @@ export interface ChartFrameProps {
   aside?: ReactNode
   /** Base of the PNG filename. Defaults to the title. */
   exportName?: string
+  /** Optional DOM overlay inside the canvas container (e.g. a scrub cursor that avoids redrawing ECharts). */
+  overlay?: ReactNode
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, buildTable, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, buildTable, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', aside, exportName, overlay, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const [everDrawn, setEverDrawn] = useState(option !== null)
@@ -198,6 +200,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
               )}
             </ChartErrorBoundary>
           ) : null}
+          {option ? overlay : null}
         </div>
       ) : null}
       {!showTable && !option && emptyMessage !== null ? (

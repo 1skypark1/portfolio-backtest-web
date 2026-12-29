@@ -216,7 +216,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
   const viewport = useViewportWidth(phone !== undefined)
   // The age that was pressed or dragged to on a phone; without one the plan's last age is read.
   const [chosen, setChosen] = useState<string | null>(null)
-  const labels = points.map((p) => p.label)
+  const labels = useMemo(() => points.map((p) => p.label), [points])
   // An age the plan no longer has is forgotten, not kept for when it comes back.
   if (chosen !== null && points.length > 0 && !labels.includes(chosen)) setChosen(null)
   const shown = shownAt(labels, chosen)
@@ -230,7 +230,8 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     // A line value under the bottom of a log axis is left out rather than drawn on the edge as if it were that amount.
     const cut = (values: number[]) => values.map((v) => (axis && v < floor ? null : v))
     const middle = cut(points.map((p) => chartSeries(p, view).bands.p50))
-    const phoneLook = phone ? phoneSeries(points, view, floor, middle, cut(points.map((p) => chartSeries(p, view).bands.p5)), phone.retirementAge, axis, theme, viewport, line) : null
+    // Keep the ECharts option free of the scrub cursor: the vertical line is rendered as a CSS overlay so scrubbing never calls setOption.
+    const phoneLook = phone ? phoneSeries(points, view, floor, middle, cut(points.map((p) => chartSeries(p, view).bands.p5)), phone.retirementAge, axis, theme, viewport, null) : null
     return {
       ...base,
       grid: phoneLook ? phoneLook.column.grid : { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
@@ -268,22 +269,22 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
         { id: 'dashed', name: DASHED_NAME[view], type: 'line', symbol: 'none', data: cut(points.map((p) => chartSeries(p, view).dashed)), lineStyle: { color: dashedColor, width: 2, type: 'dashed' }, itemStyle: { color: dashedColor } },
       ],
     } as EChartsOption
-  }, [points, view, axis, theme, phone?.retirementAge, viewport, line])
+  }, [points, view, axis, theme, phone?.retirementAge, viewport])
 
   const dashedNote =
     view === 'spendable' ? '점선은 기대수익률을 2%p 낮춘 가운데 값입니다.' : '점선은 투자자산에 넣은 돈(투자 원금)의 가운데 값이고, 꺼내면 판 비율만큼 줄어듭니다.'
 
   // A tap or a sideways drag on the plot chooses an age; a drag up or down is the page's scroll (`pan-y`).
-  const finger = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null)
-  const choose = (canvas: Element, x: number): void => {
-    const box = canvas.getBoundingClientRect()
+  const finger = useRef<{ id: number; x: number; y: number; dragging: boolean; box: DOMRect } | null>(null)
+  const choose = (box: DOMRect, x: number): void => {
     const grid = option?.grid as { left: number; right: number }
     const point = points[ageAt(x - box.left, box.width, grid, points.length)]
-    if (point) setChosen(point.label)
+    if (point) setChosen((prev) => (prev === point.label ? prev : point.label))
   }
   const down = (event: React.PointerEvent): void => {
     if (event.button !== 0 || !(event.target instanceof HTMLCanvasElement)) return
-    finger.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false }
+    const box = event.target.getBoundingClientRect()
+    finger.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, box }
   }
   const move = (event: React.PointerEvent): void => {
     const held = finger.current
@@ -294,15 +295,26 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     else if (held.dragging || Math.abs(event.clientX - held.x) > Math.max(6, Math.abs(event.clientY - held.y))) {
       if (!held.dragging) event.target.setPointerCapture(event.pointerId)
       held.dragging = true
-      choose(event.target, event.clientX)
+      choose(held.box, event.clientX)
     }
   }
   const up = (event: React.PointerEvent): void => {
     const held = finger.current
     finger.current = null
     if (held?.id !== event.pointerId || !(event.target instanceof HTMLCanvasElement)) return
-    if (held.dragging || Math.hypot(event.clientX - held.x, event.clientY - held.y) <= 10) choose(event.target, event.clientX)
+    if (held.dragging || Math.hypot(event.clientX - held.x, event.clientY - held.y) <= 10) choose(held.box, event.clientX)
   }
+
+  const cursorOverlay =
+    phone && line !== null && option?.grid ? (() => {
+      const grid = option.grid as { left: number; right: number; top: number; bottom: number }
+      const share = points.length > 1 ? line / (points.length - 1) : 0
+      return (
+        <div className="pfut__cursor-box" style={{ top: grid.top, bottom: grid.bottom, left: grid.left, right: grid.right }} aria-hidden="true">
+          <div className="pfut__cursor" style={{ left: `${share * 100}%` }} />
+        </div>
+      )
+    })() : null
 
   const frame = (
     <ChartFrame
@@ -312,6 +324,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
       testId="forecast-chart"
       option={option}
       emptyMessage={emptyMessage}
+      overlay={cursorOverlay}
       explanation={`${phone ? `굵은 선은 경로의 가운데 값, 띠는 하위 25%~상위 25%, 점선은 하위 5%, 세로 점선은 은퇴 나이, 세로 실선은 값을 읽는 나이입니다. ${points.length > 0 ? '5~95% 범위와 −2%p 값은 표에 있습니다.' : ''}` : `굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote}`} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${axis ? '로그' : '선형'}입니다.`}
       table={option ? forecastTable(points) : undefined}
       exportName="전망-범위"

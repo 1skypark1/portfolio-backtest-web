@@ -128,7 +128,7 @@ function MarketBody({ rows, series, today, staleAfter }: { rows: readonly Market
   const openIdIn = (from: 'quote' | 'table'): string | null => (opened?.from === from ? opened.id : null)
   const toggle = (id: string, from: 'quote' | 'table'): void => (openIdIn(from) === id ? close() : setOpened({ id, from }))
   const openedSeries = series.find((s) => s.id === opened?.id) ?? null
-  const detail = openedSeries ? <Detail key={`${opened?.from}-${openedSeries.id}`} series={openedSeries} onClose={close} /> : null
+  const detail = openedSeries ? <Detail key={opened?.from} series={openedSeries} onClose={close} /> : null
   return (
     <>
       <StockQuotes quotes={quotes} openId={openIdIn('quote')} onOpen={(id) => toggle(id, 'quote')} />
@@ -151,16 +151,18 @@ function MarketBody({ rows, series, today, staleAfter }: { rows: readonly Market
 /** The detail chart of one asset. 닫기 or Escape closes it. */
 function Detail({ series, onClose }: { series: MarketSeries; onClose(): void }) {
   const section = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   useEffect(() => {
     section.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [])
+  }, [series.id])
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.defaultPrevented) onClose()
+      if (event.key === 'Escape' && !event.defaultPrevented) onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
   return (
     <section ref={section} id="market-detail" className="mkt__detail" data-testid="market-detail" aria-label={`${series.name} 상세 차트`}>
       <button type="button" className="btn btn--quiet mkt__detail-close" data-testid="market-detail-close" onClick={onClose}>

@@ -12,8 +12,15 @@ function signed(value: number, body: string): string {
   return value < 0 && /[1-9]/.test(body) ? `${MINUS}${body}` : body
 }
 
+const fixedFormats = new Map<number, Intl.NumberFormat>()
+
 function fixed(value: number, digits: number): string {
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.abs(value))
+  let formatter = fixedFormats.get(digits)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+    fixedFormats.set(digits, formatter)
+  }
+  return formatter.format(Math.abs(value))
 }
 
 /** Decimal to percent: 0.1234 -> 12.34%. */

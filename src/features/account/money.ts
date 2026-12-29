@@ -31,15 +31,17 @@ export function signedPctText(value: number | null | undefined): string {
   return `${value < 0 ? MINUS : '+'}${body}%`
 }
 
-const seoul = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+// Korea Standard Time has been fixed at UTC+9 with no DST since 1988.
+const KST_OFFSET_MS = 9 * 3_600_000
+const pad2 = (n: number): string => (n < 10 ? `0${n}` : String(n))
 
 /** A server UTC time as `MM/DD HH:mm` in Seoul time. */
 export function kst(iso: string | null | undefined): string {
   if (!iso) return MISSING
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return MISSING
-  const part = (type: string): string => seoul.formatToParts(at).find((p) => p.type === type)?.value ?? ''
-  return `${part('month')}/${part('day')} ${part('hour')}:${part('minute')}`
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return MISSING
+  const at = new Date(ms + KST_OFFSET_MS)
+  return `${pad2(at.getUTCMonth() + 1)}/${pad2(at.getUTCDate())} ${pad2(at.getUTCHours())}:${pad2(at.getUTCMinutes())}`
 }
 
 /** Tone for a difference: up is red and down is blue (the app's convention), always next to a sign. */

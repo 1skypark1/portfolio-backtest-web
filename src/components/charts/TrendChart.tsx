@@ -10,7 +10,7 @@ const W = 300
 const H = 100
 
 /** Whether the three days under the line have no room side by side, measured as they are written. */
-function useTightDays() {
+function useTightDays(wordsKey: string) {
   const box = useRef<HTMLElement>(null)
   const [tight, setTight] = useState(false)
   useLayoutEffect(() => {
@@ -26,7 +26,7 @@ function useTightDays() {
     const observer = new ResizeObserver(check)
     for (const target of [element, ...element.children]) observer.observe(target)
     return () => observer.disconnect()
-  })
+  }, [wordsKey])
   return { box, tight }
 }
 
@@ -44,8 +44,11 @@ interface Props {
 
 export function TrendChart({ dates, values, unit, value, label, testId, note }: Props) {
   const [picked, setPicked] = useState<number | null>(null)
+  const plotRect = useRef<DOMRect | null>(null)
   const last = values.length - 1
-  const { box, tight } = useTightDays()
+  const days = last < 0 ? [] : last === 0 ? [0] : last === 1 ? [0, 1] : [0, Math.round(last / 2), last]
+  const words = useMemo(() => dateLabels(days.map((i) => dates[i]!)), [dates, last])
+  const { box, tight } = useTightDays(words.join('\0'))
   const drawing = useMemo(() => {
     if (last < 0 || !values.every(Number.isFinite)) return null
     const data = Float64Array.from(values)
@@ -62,12 +65,22 @@ export function TrendChart({ dates, values, unit, value, label, testId, note }: 
   // A reading is kept only while it names a day of the line that is drawn.
   const at = picked !== null && picked <= last ? picked : null
   const read = at ?? last
-  const days = last === 0 ? [0] : last === 1 ? [0, 1] : [0, Math.round(last / 2), last]
-  const words = dateLabels(days.map((i) => dates[i]!))
 
-  const pickAt = (event: PointerEvent<HTMLElement>): void => {
-    const box = event.currentTarget.getBoundingClientRect()
-    if (box.width > 0) setPicked(Math.round(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * last))
+  const pickAt = (event: PointerEvent<HTMLElement>, rect: DOMRect): void => {
+    if (rect.width <= 0) return
+    const next = Math.round(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * last)
+    setPicked((prev) => (prev === next ? prev : next))
+  }
+  const onDown = (event: PointerEvent<HTMLElement>): void => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    plotRect.current = rect
+    pickAt(event, rect)
+  }
+  const onMove = (event: PointerEvent<HTMLElement>): void => {
+    pickAt(event, plotRect.current ?? event.currentTarget.getBoundingClientRect())
+  }
+  const clearRect = (): void => {
+    plotRect.current = null
   }
   const onKey = (event: KeyboardEvent): void => {
     const to = { ArrowLeft: read - 1, ArrowDown: read - 1, ArrowRight: read + 1, ArrowUp: read + 1, Home: 0, End: last }[event.key]
@@ -96,8 +109,11 @@ export function TrendChart({ dates, values, unit, value, label, testId, note }: 
           aria-valuenow={read}
           aria-valuetext={`${dates[read]}, ${value(read)}`}
           data-testid={`${testId}-scrub`}
-          onPointerDown={pickAt}
-          onPointerMove={pickAt}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={clearRect}
+          onPointerCancel={clearRect}
+          onPointerLeave={clearRect}
           onKeyDown={onKey}
         >
           {drawing ? (
