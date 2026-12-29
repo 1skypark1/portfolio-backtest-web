@@ -232,6 +232,10 @@ pub struct Options {
     pub scenario_ids: Vec<String>,
     /// Also run every candidate retirement age (10.12).
     pub retirement_search: bool,
+    /// When searching retirement ages, stop once the earliest passing age is found and skip `byAge`.
+    pub earliest_age_only: bool,
+    /// Reuse the cached base plan result when available instead of recomputing it for scenario comparison requests.
+    pub skip_base: bool,
     /// Also the dividends of the next twelve months and the yearly flows (10.14).
     pub cashflow: bool,
     pub trace_paths: Option<Vec<usize>>,
@@ -398,6 +402,8 @@ pub fn options(value: &Value) -> Checked<Options> {
         }
     };
     let retirement_search = flag("retirementSearch")?;
+    let earliest_age_only = flag("earliestAgeOnly")?;
+    let skip_base = flag("skipBase")?;
     let cashflow = flag("cashflow")?;
     let trace_paths = match map.get("tracePaths") {
         None => None,
@@ -420,6 +426,8 @@ pub fn options(value: &Value) -> Checked<Options> {
         "seed",
         "scenarioIds",
         "retirementSearch",
+        "earliestAgeOnly",
+        "skipBase",
         "cashflow",
         "tracePaths",
     ])?;
@@ -428,6 +436,8 @@ pub fn options(value: &Value) -> Checked<Options> {
         seed,
         scenario_ids,
         retirement_search,
+        earliest_age_only,
+        skip_base,
         cashflow,
         trace_paths,
     })

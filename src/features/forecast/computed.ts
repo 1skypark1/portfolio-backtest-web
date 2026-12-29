@@ -2,7 +2,7 @@
 // computed is dropped, and how the workers that keep a plan are ended.
 
 import { useCallback, useState, type Dispatch, type SetStateAction } from 'react'
-import { getForecastClient, getSearchClient } from '../../engine-client'
+import { forgetSearches, getForecastClient } from '../../engine-client'
 import type { Dataset } from '../../engine/types'
 
 /** Long enough that a burst of keystrokes starts one long computation, short enough to go unnoticed beside it. */
@@ -35,10 +35,10 @@ export function useDroppedOnWipe<S>(wipes: number, nothing: S): [S, Dispatch<Set
 }
 
 /**
- * Ends both forecast workers, idle or not. A worker keeps what it was told (the search's also keeps the base plan's whole
+ * Ends the forecast's worker and every search worker, idle or not. A worker keeps what it was told (the search's also keeps the base plan's whole
  * search), so a plan that leaves the screen at a logout must not stay in one.
  */
 export function forgetComputations(): void {
   getForecastClient().forget()
-  getSearchClient().forget()
+  forgetSearches()
 }

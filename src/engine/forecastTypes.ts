@@ -121,10 +121,27 @@ export interface ForecastOptions {
   scenarioIds?: string[]
   /** Also run every candidate retirement age (CONTRACT 10.12). */
   retirementSearch?: boolean
+  /** When searching retirement ages, stop at the earliest passing age and omit `byAge`. */
+  earliestAgeOnly?: boolean
+  /** Reuse the cached base plan result when available instead of recomputing it. */
+  skipBase?: boolean
   /** Also the dividends of the next twelve months and the yearly flows (CONTRACT 10.14). */
   cashflow?: boolean
   tracePaths?: number[]
 }
+
+export interface SearchShardResult {
+  status: 'ok'
+  ages: number[]
+  mainSuccesses: number[]
+  loweredSuccesses: number[]
+  pathStart: number
+  pathEnd: number
+  paths: number
+  thresholdPct: number
+}
+
+export type SearchShardOutcome = SearchShardResult | ForecastFailure
 
 export type ForecastFailureReason =
   | 'invalid_dataset'

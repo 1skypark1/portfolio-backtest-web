@@ -69,6 +69,11 @@ export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker)
         reply({ type: 'summarized', id: message.id, summaries }, [])
         return
       }
+      if (message.type === 'searchShard') {
+        if (!engine.searchShard) throw new Error('이 계산 엔진은 전망을 계산하지 않습니다.')
+        reply({ type: 'searchSharded', id: message.id, outcome: await engine.searchShard(message.plan, message.options, message.pathStart, message.pathEnd) }, [])
+        return
+      }
       if (message.type === 'compare') {
         const results: CompareResult[] = []
         for (const job of message.jobs) results.push(await engine.compare(job.portfolios, job.options))

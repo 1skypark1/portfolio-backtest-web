@@ -5,7 +5,7 @@
 // per-day series of each result as Float64Arrays that JavaScript owns (wasm-bindgen copies them out of wasm memory, so
 // nothing here ever views it). That is what makes `transferResults: true` safe.
 
-import type { ForecastFailure, ForecastOutcome } from '../engine/forecastTypes'
+import type { ForecastFailure, ForecastOutcome, SearchShardOutcome } from '../engine/forecastTypes'
 import type { BacktestFailure, DailySeriesKey, BacktestOptions, BacktestResult, BacktestWarning, CompareResult, Dataset, Portfolio } from '../engine/types'
 import { loadWasm, type Wasm } from './wasm'
 import { EngineCrashedError, type EngineApi, type ExploreJob, type ExploreSummary } from './types'
@@ -111,6 +111,14 @@ export function createWasmEngine(): EngineApi {
         return refused
       }
       return guard(() => JSON.parse(engine!.forecast(JSON.stringify(plan), JSON.stringify(options))) as ForecastOutcome)
+    },
+    searchShard(plan, options, pathStart, pathEnd) {
+      if (!wasm || !engine) throw new Error('데이터셋이 로드되지 않았습니다.')
+      if (datasetError !== null) {
+        const refused: ForecastFailure = { status: 'failure', reason: 'invalid_dataset', path: null, message: datasetError, gaps: [] }
+        return refused
+      }
+      return guard(() => JSON.parse(engine!.searchShard(JSON.stringify(plan), JSON.stringify(options), pathStart, pathEnd)) as SearchShardOutcome)
     },
     // Every array in a result is a copy made for it by wasm-bindgen: no view of wasm memory, nothing else reads it.
     transferResults: true,

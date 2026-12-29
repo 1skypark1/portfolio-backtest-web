@@ -2,12 +2,12 @@
 //! taxes of 10.7 where the plan has them; and on top of it the milestone of 10.13 and the search over retirement ages of
 //! 10.12.
 
-use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
-use pbl_core::band::{breached_assets, is_breached};
+use pbl_core::band::is_breached;
 use pbl_core::schedule::calendar_due;
-use pbl_core::target::{moves_nothing, post_trade_weights};
+use pbl_core::target::moves_nothing;
 
 use super::cashflow::{self, StepFlows, Years};
 use super::housing;
@@ -37,7 +37,7 @@ pub struct Timeline {
     /// The income items of each step, and the expense items.
     pub income: Vec<f64>,
     pub spending: Vec<f64>,
-    pub housing: housing::Schedule,
+    pub housing: Arc<housing::Schedule>,
     /// `I`: the income items, deposits returned and what a sale leaves.
     pub inflow: Vec<f64>,
     /// `O`: the expense items, what the home costs and what moving in or out takes.
@@ -107,6 +107,17 @@ impl Timeline {
     /// The timeline of the plan with its retirement moved to `retirement_age`.
     pub fn new(plan: &Plan, retirement_age: i64) -> Timeline {
         let steps = (12 * plan.end_age - plan.age_months) as usize;
+        let homes = Arc::new(housing::Schedule::new(plan, steps));
+        Timeline::new_with_housing(plan, retirement_age, homes)
+    }
+
+    /// Builds a timeline reusing an already-computed `housing::Schedule`.
+    pub fn new_with_housing(
+        plan: &Plan,
+        retirement_age: i64,
+        homes: Arc<housing::Schedule>,
+    ) -> Timeline {
+        let steps = (12 * plan.end_age - plan.age_months) as usize;
         let retirement = first_step_of(plan, retirement_age).max(1);
         let moving = |f: &dyn Fn(usize) -> f64| -> Vec<f64> {
             (0..=steps)
@@ -115,7 +126,6 @@ impl Timeline {
         };
         let income = moving(&|t| flows_in(plan, &plan.incomes, t, retirement));
         let spending = moving(&|t| flows_in(plan, &plan.expenses, t, retirement));
-        let homes = housing::Schedule::new(plan, steps);
         // In the order of 10.6 steps 2 and 3.
         let inflow = moving(&|t| income[t] + homes.deposit_returned[t] + homes.sold[t].max(0.0));
         let outflow = moving(&|t| {
@@ -342,6 +352,7 @@ impl Holding {
         step: usize,
         month_number: i64,
         taxes: Option<(&Tax, &mut f64, &mut Paid)>,
+        scratch: &mut RebalanceScratch,
     ) {
         let Growth::Mix {
             target,
@@ -356,7 +367,7 @@ impl Holding {
         if value <= 0.0 {
             return;
         }
-        let banded = |band: f64, full: bool| {
+        let banded = |scratch: &mut RebalanceScratch, band: f64, full: bool| -> Option<bool> {
             // Asked before the list is built: most months nothing is outside, and the search asks many times.
             let outside = self
                 .values
@@ -364,44 +375,83 @@ impl Holding {
                 .zip(target)
                 .zip(bounds)
                 .any(|((h, &t), b)| is_breached(h / value, t, b, band));
-            outside.then(|| {
-                let breached = breached_assets(&self.values, value, target, bounds, band);
-                let held: Vec<f64> = self.values.iter().map(|h| h / value).collect();
-                Cow::Owned(post_trade_weights(
-                    target,
-                    &held,
-                    (!full).then_some(&breached[..]),
-                ))
-            })
+            if !outside {
+                return None;
+            }
+            if full {
+                // Full restore lands on `target` directly with zero allocations.
+                return Some(true);
+            }
+            let len = target.len();
+            scratch.breached.clear();
+            scratch.held.clear();
+            let mut count = 0;
+            for ((&h, &t), b) in self.values.iter().zip(target).zip(bounds) {
+                let w = h / value;
+                let breached = is_breached(w, t, b, band);
+                count += usize::from(breached);
+                scratch.breached.push(breached);
+                scratch.held.push(w);
+            }
+            if count == 0 || count == len {
+                return Some(true);
+            }
+            let mut target_breached = 0.0;
+            let mut held_other = 0.0;
+            let mut target_other = 0.0;
+            for ((&t, &h), &breached) in target.iter().zip(&scratch.held).zip(&scratch.breached) {
+                if breached {
+                    target_breached += t;
+                } else {
+                    held_other += h;
+                    target_other += t;
+                }
+            }
+            let remainder = 1.0 - target_breached;
+            scratch.weights.clear();
+            for ((&t, &h), &breached) in target.iter().zip(&scratch.held).zip(&scratch.breached) {
+                let w = if breached {
+                    t
+                } else if held_other > 0.0 {
+                    h / held_other * remainder
+                } else {
+                    t / target_other * remainder
+                };
+                scratch.weights.push(w);
+            }
+            Some(false)
         };
-        // Borrowed: a restore runs often enough in the search to be worth not copying the target.
-        let restore = || Some(Cow::Borrowed(target.as_slice()));
-        let weights = match *rule {
+        let use_target = match *rule {
             Rule::None => None,
-            Rule::Calendar { step: every } => calendar_due(true, month_number, every)
-                .then(restore)
-                .flatten(),
-            Rule::Interval { months } => (step as i64 % months == 0).then(restore).flatten(),
-            Rule::Band { band, full } => banded(band, full),
+            Rule::Calendar { step: every } => {
+                calendar_due(true, month_number, every).then_some(true)
+            }
+            Rule::Interval { months } => (step as i64 % months == 0).then_some(true),
+            Rule::Band { band, full } => banded(scratch, band, full),
             // The restores on the first session of January and July move to the month end just before them.
             Rule::Composite { band, full } => {
                 if month_number == 6 || month_number == 12 {
-                    restore()
+                    Some(true)
                 } else {
-                    banded(band, full)
+                    banded(scratch, band, full)
                 }
             }
         };
-        let Some(weights) = weights else {
+        let Some(use_target) = use_target else {
             return;
         };
-        if moves_nothing(value, &self.values, &weights) {
+        let weights: &[f64] = if use_target {
+            target.as_slice()
+        } else {
+            scratch.weights.as_slice()
+        };
+        if moves_nothing(value, &self.values, weights) {
             return;
         }
         match taxes {
             // Only an investment's ETF trades are taxed (10.7 item 4); the tax comes out of the item itself.
             Some((tax, year_gain, paid)) if !item.is_pension() => {
-                self.trade_taxed(value, &weights, tax, year_gain, paid)
+                self.trade_taxed(value, weights, tax, year_gain, paid)
             }
             _ => {
                 for (held, weight) in self.values.iter_mut().zip(weights.iter()) {
@@ -581,6 +631,14 @@ pub fn month_label(index: i64) -> String {
     )
 }
 
+/// Reusable scratch buffers for partial band rebalancing.
+#[derive(Default)]
+struct RebalanceScratch {
+    breached: Vec<bool>,
+    held: Vec<f64>,
+    weights: Vec<f64>,
+}
+
 /// The cash and the items of one path at one point.
 struct State {
     cash: f64,
@@ -661,11 +719,12 @@ impl State {
 
 /// What every path of one run shares. A step takes a row of `growth`: rows `0 .. months` are the material months, and the
 /// rows of a crash come after them, so that the months a crash overwrites need nothing else (10.8).
-struct Market<'a> {
+pub(crate) struct Market<'a> {
     plan: &'a Plan,
     factors: &'a Factors<'a>,
-    /// What row `r` multiplies used asset `a` by, `returnAdjustPct` included where it applies: `growth[r][a]`.
-    growth: Vec<Vec<f64>>,
+    /// Contiguous row-major `growth[r * stride + a]`, `returnAdjustPct` included where it applies.
+    growth: Vec<f64>,
+    stride: usize,
     /// The material month a row takes its distributions and its name from.
     source: Vec<usize>,
     /// The number of material months.
@@ -677,7 +736,7 @@ struct Market<'a> {
 }
 
 impl<'a> Market<'a> {
-    fn new(input: &Input<'a>) -> Market<'a> {
+    pub(crate) fn new(input: &Input<'a>) -> Market<'a> {
         let monthly = |pct: f64| (1.0 + pct / 100.0).powf(1.0 / 12.0);
         let adjust = monthly(input.adjust_pct);
         let adjustments: Vec<f64> = input
@@ -687,12 +746,22 @@ impl<'a> Market<'a> {
             .map(|id| if id == UNADJUSTED_ASSET { 1.0 } else { adjust })
             .collect();
         let factors = input.factors;
-        let mut growth: Vec<Vec<f64>> = factors
-            .growth
-            .iter()
-            .map(|month| month.iter().zip(&adjustments).map(|(g, a)| g * a).collect())
-            .collect();
-        let months = growth.len();
+        let stride = factors.asset_ids.len();
+        let months = factors.growth.len();
+        let extra_rows = match input.plan.crash.map(|crash| crash.kind) {
+            Some(CrashKind::Historical { episode, .. }) => {
+                let (first, last) = episode.months();
+                factors.months_between(first, last).map_or(0, |r| r.len())
+            }
+            Some(CrashKind::Custom { .. }) => months,
+            None => 0,
+        };
+        let mut growth = Vec::with_capacity((months + extra_rows) * stride);
+        for month in &factors.growth {
+            for (&g, &a) in month.iter().zip(&adjustments) {
+                growth.push(g * a);
+            }
+        }
         let mut source: Vec<usize> = (0..months).collect();
         let mut custom_crash = false;
         match input.plan.crash.map(|crash| crash.kind) {
@@ -706,7 +775,7 @@ impl<'a> Market<'a> {
                     } else {
                         &factors.growth[m]
                     };
-                    growth.push(row.clone());
+                    growth.extend_from_slice(row);
                     source.push(m);
                 }
             }
@@ -715,13 +784,11 @@ impl<'a> Market<'a> {
                 custom_crash = true;
                 let fall = (1.0 - drop).powf(1.0 / k as f64);
                 for m in 0..months {
-                    let row = factors
-                        .asset_ids
-                        .iter()
-                        .zip(&growth[m])
-                        .map(|(id, &drawn)| if id == UNADJUSTED_ASSET { drawn } else { fall })
-                        .collect();
-                    growth.push(row);
+                    let base = m * stride;
+                    for (a, id) in factors.asset_ids.iter().enumerate() {
+                        let drawn = growth[base + a];
+                        growth.push(if id == UNADJUSTED_ASSET { drawn } else { fall });
+                    }
                     source.push(m);
                 }
             }
@@ -731,6 +798,7 @@ impl<'a> Market<'a> {
             plan: input.plan,
             factors,
             growth,
+            stride,
             source,
             months,
             custom_crash,
@@ -747,13 +815,57 @@ impl<'a> Market<'a> {
         }
     }
 
-    /// The row step `t` uses on a path with these block starts.
-    fn row(&self, block_starts: &[usize], timeline: &Timeline, t: usize) -> usize {
-        let drawn = (block_starts[(t - 1) / 12] + (t - 1) % 12) % self.months;
+    #[inline]
+    fn growth_row(&self, row: usize) -> &[f64] {
+        let start = row * self.stride;
+        &self.growth[start..start + self.stride]
+    }
+
+    /// Fills `drawn[1..=steps]` with the material month drawn for each step without integer div/mod.
+    fn fill_drawn(&self, options: &Options, path: usize, steps: usize, drawn: &mut [usize]) {
+        let mut t = 1;
+        let mut block = 0;
+        while t <= steps {
+            let mut m = block_start(options.seed, path, block, self.months);
+            let end = (t + 11).min(steps);
+            while t <= end {
+                drawn[t] = m;
+                t += 1;
+                m += 1;
+                if m == self.months {
+                    m = 0;
+                }
+            }
+            block += 1;
+        }
+    }
+
+    /// Fills `rows[1..=steps]` from precomputed `drawn`, applying `timeline.crash`.
+    fn fill_rows_from_drawn(&self, timeline: &Timeline, drawn: &[usize], rows: &mut [usize]) {
+        let steps = timeline.steps;
+        rows[1..=steps].copy_from_slice(&drawn[1..=steps]);
+        let start = timeline.crash.start.max(1);
+        let end = timeline.crash.end.min(steps + 1);
+        if start < end {
+            if self.custom_crash {
+                for t in start..end {
+                    rows[t] = self.months + drawn[t];
+                }
+            } else {
+                for (t, row) in rows.iter_mut().enumerate().take(end).skip(start) {
+                    *row = self.months + (t - timeline.crash.start);
+                }
+            }
+        }
+    }
+
+    /// The row step `t` uses from precomputed `drawn`.
+    #[inline]
+    fn row_at(&self, drawn: &[usize], timeline: &Timeline, t: usize) -> usize {
         if !timeline.crash.contains(&t) {
-            drawn
+            drawn[t]
         } else if self.custom_crash {
-            self.months + drawn
+            self.months + drawn[t]
         } else {
             self.months + (t - timeline.crash.start)
         }
@@ -762,7 +874,8 @@ impl<'a> Market<'a> {
     /// What the investments are about to be paid in a step of row `row`, after withholding: the
     /// distributions already inside the month's return (10.14 item 2). Asked before the step, which it does not change.
     fn dividends(&self, state: &State, row: usize) -> f64 {
-        let yields = &self.factors.yields[self.source[row]];
+        let yields = self.factors.yields_row(self.source[row]);
+        let growth = self.growth_row(row);
         let rate = self.plan.tax.map_or(0.0, |tax| tax.withholding);
         let mut total = 0.0;
         for (item, holding) in self.plan.assets.iter().zip(&state.holdings) {
@@ -775,7 +888,7 @@ impl<'a> Market<'a> {
             for (&value, &a) in holding.values.iter().zip(assets) {
                 let y = yields[a];
                 if y != 0.0 {
-                    let distributed = (value * self.growth[row][a] * y / (1.0 + y)).max(0.0);
+                    let distributed = (value * growth[a] * y / (1.0 + y)).max(0.0);
                     total += distributed - distributed * rate;
                 }
             }
@@ -784,17 +897,19 @@ impl<'a> Market<'a> {
     }
 
     /// Step `t`, taxed if the plan has `tax`.
+    #[inline]
     fn advance(
         &self,
         state: &mut State,
         timeline: &Timeline,
         t: usize,
         row: usize,
+        scratch: &mut RebalanceScratch,
     ) -> (bool, Paid) {
         if self.plan.tax.is_some() {
-            self.step::<true>(state, timeline, t, row)
+            self.step::<true>(state, timeline, t, row, scratch)
         } else {
-            self.step::<false>(state, timeline, t, row)
+            self.step::<false>(state, timeline, t, row, scratch)
         }
     }
 
@@ -806,9 +921,11 @@ impl<'a> Market<'a> {
         timeline: &Timeline,
         t: usize,
         row: usize,
+        scratch: &mut RebalanceScratch,
     ) -> (bool, Paid) {
         let plan = self.plan;
-        let yields = &self.factors.yields[self.source[row]];
+        let yields = self.factors.yields_row(self.source[row]);
+        let growth = self.growth_row(row);
         // A constant of the whole run, so that the untaxed months carry no trace of the taxed ones.
         let tax = if TAXED { plan.tax.as_ref() } else { None };
         let State {
@@ -832,7 +949,7 @@ impl<'a> Market<'a> {
             match &item.growth {
                 Growth::Mix { assets, .. } => {
                     for (value, &a) in holding.values.iter_mut().zip(assets) {
-                        *value *= self.growth[row][a];
+                        *value *= growth[a];
                     }
                     // Withheld out of the position; what is reinvested of the distribution is a purchase.
                     if let Some(tax) = tax {
@@ -931,7 +1048,7 @@ impl<'a> Market<'a> {
         } else {
             for (item, holding) in plan.assets.iter().zip(holdings) {
                 let taxes = tax.map(|tax| (tax, &mut *year_gain, &mut paid));
-                holding.rebalance(item, t, month_number, taxes);
+                holding.rebalance(item, t, month_number, taxes, scratch);
             }
         }
         (failed, paid)
@@ -953,46 +1070,163 @@ fn arrival_step(reached: &[usize], pct: usize, paths: usize) -> Option<usize> {
     })
 }
 
-/// How many paths succeed with each candidate age, `currentAge ..= endAge - 1` (10.12). Every candidate is the plan with
-/// only its retirement moved, and a step before both retirements is the same for two candidates, so each path is walked
-/// once up to each retirement in turn and only the rest is run per candidate. What a later ticket ties to the retirement
-/// must likewise change nothing before it; a crash at retirement starts in the retirement's own step, so it does not.
-fn search(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
+/// Smallest integer `required` in `0..=paths` such that `required as f64 * 100.0 >= threshold * paths as f64`.
+fn required_successes(threshold_pct: f64, paths: usize) -> usize {
+    let rhs = threshold_pct * paths as f64;
+    let mut required = ((rhs / 100.0).ceil() as usize).min(paths);
+    while required > 0 && (required - 1) as f64 * 100.0 >= rhs {
+        required -= 1;
+    }
+    while required <= paths && (required as f64) * 100.0 < rhs {
+        required += 1;
+    }
+    required
+}
+
+/// Runs the retirement-age search for `path_start..path_end` and returns per-age success counts for `currentAge..endAge`.
+/// Uses pre-retirement prefix sharing and a hoisted `housing::Schedule`.
+pub(crate) fn search_range(
+    input: &Input<'_>,
+    market: &Market<'_>,
+    path_start: usize,
+    path_end: usize,
+) -> Vec<usize> {
     let Input { plan, options, .. } = *input;
     let current_age = plan.age_months / 12;
     let ages = current_age..plan.end_age;
-    let timelines: Vec<Timeline> = ages.clone().map(|age| Timeline::new(plan, age)).collect();
+    let housing = Arc::clone(&input.timeline.housing);
+    let timelines: Vec<Timeline> = ages
+        .map(|age| Timeline::new_with_housing(plan, age, Arc::clone(&housing)))
+        .collect();
     let mut successes = vec![0; timelines.len()];
     let mut walked = State::initial(plan);
     let mut rest = State::initial(plan);
     let start = State::initial(plan);
-    for path in 0..options.paths {
-        let starts = block_starts(
-            options,
-            path,
-            input.timeline.steps,
-            input.factors.growth.len(),
-        );
+    let mut scratch = RebalanceScratch::default();
+    let steps = input.timeline.steps;
+    let mut drawn = vec![0; steps + 1];
+    let fixed_crash = !matches!(plan.crash.map(|c| c.at), Some(AgeBound::Retirement));
+    let mut fixed_rows = if fixed_crash {
+        vec![0; steps + 1]
+    } else {
+        Vec::new()
+    };
+    for path in path_start..path_end {
+        market.fill_drawn(options, path, steps, &mut drawn);
+        if fixed_crash && let Some(first_tl) = timelines.first() {
+            market.fill_rows_from_drawn(first_tl, &drawn, &mut fixed_rows);
+        }
         walked.copy_from(&start);
         let (mut done, mut broke) = (0, false);
         for (timeline, count) in timelines.iter().zip(&mut successes) {
             while !broke && done + 1 < timeline.retirement {
                 done += 1;
-                let row = market.row(&starts, timeline, done);
-                broke = market.advance(&mut walked, timeline, done, row).0;
+                let row = if fixed_crash {
+                    fixed_rows[done]
+                } else {
+                    market.row_at(&drawn, timeline, done)
+                };
+                broke = market
+                    .advance(&mut walked, timeline, done, row, &mut scratch)
+                    .0;
             }
             if broke {
                 // Out of money before this retirement, so before every later one too.
                 break;
             }
             rest.copy_from(&walked);
-            let failed = (timeline.retirement..=timeline.steps).any(|t| {
-                let row = market.row(&starts, timeline, t);
-                market.advance(&mut rest, timeline, t, row).0
-            });
+            let failed = if fixed_crash {
+                (timeline.retirement..=timeline.steps).any(|t| {
+                    market
+                        .advance(&mut rest, timeline, t, fixed_rows[t], &mut scratch)
+                        .0
+                })
+            } else {
+                (timeline.retirement..=timeline.steps).any(|t| {
+                    let row = market.row_at(&drawn, timeline, t);
+                    market.advance(&mut rest, timeline, t, row, &mut scratch).0
+                })
+            };
             *count += usize::from(!failed);
         }
     }
+    successes
+}
+
+/// Exact early-exit search when only `earliestAge` is needed (no `byAge`). Loops age-outer, path-inner, aborting an age
+/// as soon as `failures > paths - required` or `successes >= required`, and returning at the first passing age.
+/// Zero monotonicity assumption: 100% bit-for-bit identical to CONTRACT 10.12.
+fn search_earliest_age(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
+    let Input { plan, options, .. } = *input;
+    let threshold = plan.success_threshold_pct;
+    let required = required_successes(threshold, options.paths);
+    let max_failures = options.paths.saturating_sub(required);
+    let current_age = plan.age_months / 12;
+    if required == 0 {
+        return RetirementSearch {
+            threshold_pct: threshold,
+            earliest_age: (current_age < plan.end_age).then_some(current_age),
+            by_age: Vec::new(),
+        };
+    }
+    let housing = Arc::clone(&input.timeline.housing);
+    let start = State::initial(plan);
+    let mut state = State::initial(plan);
+    let mut scratch = RebalanceScratch::default();
+    let steps = input.timeline.steps;
+    let mut drawn = vec![0; steps + 1];
+    let mut rows = vec![0; steps + 1];
+    for age in current_age..plan.end_age {
+        if required > options.paths {
+            continue;
+        }
+        let timeline = Timeline::new_with_housing(plan, age, Arc::clone(&housing));
+        let (mut successes, mut failures) = (0usize, 0usize);
+        for path in 0..options.paths {
+            market.fill_drawn(options, path, steps, &mut drawn);
+            market.fill_rows_from_drawn(&timeline, &drawn, &mut rows);
+            state.copy_from(&start);
+            let failed = (1..=timeline.steps).any(|t| {
+                market
+                    .advance(&mut state, &timeline, t, rows[t], &mut scratch)
+                    .0
+            });
+            if failed {
+                failures += 1;
+                if failures > max_failures {
+                    break;
+                }
+            } else {
+                successes += 1;
+                if successes >= required {
+                    return RetirementSearch {
+                        threshold_pct: threshold,
+                        earliest_age: Some(age),
+                        by_age: Vec::new(),
+                    };
+                }
+            }
+        }
+    }
+    RetirementSearch {
+        threshold_pct: threshold,
+        earliest_age: None,
+        by_age: Vec::new(),
+    }
+}
+
+/// How many paths succeed with each candidate age, `currentAge ..= endAge - 1` (10.12). Every candidate is the plan with
+/// only its retirement moved, and a step before both retirements is the same for two candidates, so each path is walked
+/// once up to each retirement in turn and only the rest is run per candidate. What a later ticket ties to the retirement
+/// must likewise change nothing before it; a crash at retirement starts in the retirement's own step, so it does not.
+fn search(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
+    if input.options.earliest_age_only {
+        return search_earliest_age(input, market);
+    }
+    let Input { plan, options, .. } = *input;
+    let current_age = plan.age_months / 12;
+    let ages = current_age..plan.end_age;
+    let successes = search_range(input, market, 0, options.paths);
     let threshold = plan.success_threshold_pct;
     RetirementSearch {
         threshold_pct: threshold,
@@ -1042,16 +1276,26 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
     // Every path's tax over all its steps: nominal, and in today's money (each step divided by its price level).
     let mut taxes: Option<[TaxValues; 2]> = plan.tax.map(|_| Default::default());
 
-    let mut years = options.cashflow.then(|| Years::new(plan, timeline));
+    let mut years = options
+        .cashflow
+        .then(|| Years::new(plan, timeline, options.paths));
+
+    let start = State::initial(plan);
+    let mut state = State::initial(plan);
+    let mut scratch = RebalanceScratch::default();
+    let mut drawn = vec![0; timeline.steps + 1];
+    let mut row_of_step = vec![0; timeline.steps + 1];
+    let mut steps = Vec::new();
 
     for path in 0..options.paths {
         if let Some(years) = years.as_mut() {
             years.start_path();
         }
         let trace_at = wanted.iter().position(|&p| p == path);
-        let block_starts = block_starts(options, path, timeline.steps, factors.growth.len());
-        let mut state = State::initial(plan);
-        let mut steps = Vec::new();
+        market.fill_drawn(options, path, timeline.steps, &mut drawn);
+        market.fill_rows_from_drawn(timeline, &drawn, &mut row_of_step);
+        state.copy_from(&start);
+        steps.clear();
         let (mut nominal, mut real) = (Paid::default(), Paid::default());
         let record = |steps: &mut Vec<TraceStep>,
                       t: usize,
@@ -1104,16 +1348,20 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             record(&mut steps, 0, None, (0.0, 0.0), 0.0, &state, now);
         }
 
-        for t in 1..=timeline.steps {
+        for (t, &row) in row_of_step
+            .iter()
+            .enumerate()
+            .take(timeline.steps + 1)
+            .skip(1)
+        {
             if failed_step.is_some() {
                 keep(&mut rows, t, Point::default(), true);
                 continue;
             }
-            let row = market.row(&block_starts, timeline, t);
             let dividend = years
                 .as_ref()
                 .map_or(0.0, |_| market.dividends(&state, row));
-            let (failed, paid) = market.advance(&mut state, timeline, t, row);
+            let (failed, paid) = market.advance(&mut state, timeline, t, row, &mut scratch);
             if let Some(years) = years.as_mut().filter(|_| !failed) {
                 let flows = StepFlows {
                     dividend,
@@ -1153,9 +1401,9 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
         if let Some(at) = trace_at {
             traces[at] = Some(Trace {
                 path,
-                block_starts,
+                block_starts: block_starts(options, path, timeline.steps, factors.growth.len()),
                 failed_step,
-                steps,
+                steps: std::mem::take(&mut steps),
             });
         }
     }

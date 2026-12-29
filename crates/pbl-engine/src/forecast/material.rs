@@ -19,14 +19,22 @@ pub struct Factors<'a> {
     pub asset_growth: Vec<Vec<f64>>,
     /// `fx_ratio[m] = E(m)`, one month end over the one before.
     pub fx_ratio: Vec<f64>,
-    /// `yields[m][a] = Y_a(m)`, the month's distributions as a share of the price (only tax reads it).
-    pub yields: Vec<Vec<f64>>,
+    /// Contiguous row-major `yields[m * stride + a] = Y_a(m)`, the month's distributions as a share of the price.
+    pub yields: Vec<f64>,
+    pub stride: usize,
     pub labels: Vec<String>,
     /// The latest `min(12, N)` material months, for the dividends of the next twelve months (10.14 item 1).
     pub recent: Vec<RecentMonth>,
 }
 
 impl Factors<'_> {
+    /// The yields slice of material month `m`.
+    #[inline]
+    pub fn yields_row(&self, m: usize) -> &[f64] {
+        let start = m * self.stride;
+        &self.yields[start..start + self.stride]
+    }
+
     /// The material numbers of the months `first ..= last`, or `None` when the material does not hold all of them. The
     /// months run without a gap, so the two ends are enough.
     pub fn months_between(&self, first: &str, last: &str) -> Option<std::ops::Range<usize>> {
@@ -176,20 +184,16 @@ impl Months {
             .zip(&fx_ratio)
             .map(|(row, e)| row.iter().map(|g| g * e).collect())
             .collect();
-        let yields = self
-            .rows
-            .iter()
-            .map(|&(p, e)| {
-                asset_ids
-                    .iter()
-                    .map(|id| {
-                        dataset.asset(id).map_or(0.0, |a| {
-                            a.yields[p + 1..=e].iter().fold(1.0, |g, y| g * (1.0 + y)) - 1.0
-                        })
-                    })
-                    .collect()
-            })
-            .collect();
+        let stride = asset_ids.len();
+        let mut yields = Vec::with_capacity(self.rows.len() * stride);
+        for &(p, e) in &self.rows {
+            for id in asset_ids {
+                let y = dataset.asset(id).map_or(0.0, |a| {
+                    a.yields[p + 1..=e].iter().fold(1.0, |g, y| g * (1.0 + y)) - 1.0
+                });
+                yields.push(y);
+            }
+        }
         let recent = self.recent(dataset, asset_ids);
         Ok(Factors {
             asset_ids,
@@ -197,6 +201,7 @@ impl Months {
             asset_growth,
             fx_ratio,
             yields,
+            stride,
             labels: self.labels.clone(),
             recent,
         })

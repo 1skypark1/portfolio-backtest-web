@@ -3,7 +3,7 @@
 // up, marked stale, until the next one arrives.
 
 import { useEffect } from 'react'
-import { getSearchClient } from '../../engine-client'
+import { FORECAST_CHANNEL, getSearchClient, getSearchPool, searchSharded } from '../../engine-client'
 import type { LifePlan, RetirementSearch } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
@@ -46,18 +46,25 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
     if (key === null || !answered || current) return
     let live = true
     const asked = JSON.parse(key) as LifePlan
-    const client = getSearchClient()
+    const pool = typeof Worker === 'undefined' ? [] : getSearchPool()
+    const usePool = pool.length > 1
+    const client = usePool ? null : getSearchClient()
     const timer = setTimeout(() => {
       setState((previous) => ({ ...previous, failed: null }))
-      client
-        .forecast(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true })
+      const work = usePool
+        ? searchSharded(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true }, pool)
+        : client!.forecast(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true }).then((reply) => {
+            if (reply.status === 'stale') return { status: 'stale' as const }
+            const { outcome } = reply
+            if (outcome.status !== 'ok') return { status: 'failure' as const, message: outcome.message }
+            return { status: 'ok' as const, main: outcome.base.main.retirement!, lowered: outcome.base.lowered.retirement! }
+          })
+      work
         .then((reply) => {
           if (!live || reply.status === 'stale') return
-          const { outcome } = reply
-          if (outcome.status === 'ok') {
-            const { main, lowered } = outcome.base
-            setState((previous) => ({ ...previous, last: { main: main.retirement!, lowered: lowered.retirement!, plan: asked }, answered: { key, dataset }, failed: null }))
-          } else setState((previous) => ({ ...previous, failed: { key, message: outcome.message } }))
+          if (reply.status === 'ok') {
+            setState((previous) => ({ ...previous, last: { main: reply.main, lowered: reply.lowered, plan: asked }, answered: { key, dataset }, failed: null }))
+          } else setState((previous) => ({ ...previous, failed: { key, message: reply.message } }))
         })
         .catch((error: unknown) => {
           if (live) setState((previous) => ({ ...previous, failed: { key, message: error instanceof Error ? error.message : String(error) } }))
@@ -66,7 +73,9 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
     return () => {
       live = false
       clearTimeout(timer)
-      client.cancel()
+      // A search that is nearly done keeps its worker warm; a longer one loses it (ABORT_GRACE_MS).
+      if (usePool) for (const worker of pool) worker.abortChannel(FORECAST_CHANNEL)
+      else client!.abortChannel(FORECAST_CHANNEL)
     }
   }, [dataset, key, answered, current])
   return { last: state.last, error: state.failed?.key === key ? state.failed.message : null, stale: state.last !== null && !current }

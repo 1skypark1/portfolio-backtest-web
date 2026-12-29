@@ -26,5 +26,8 @@ pub use engine::{
     ExploreJob, ExploreSummary, ExploreSummaryMetrics, compare_backtests, evaluate_summaries,
     evaluate_summary, run_backtest,
 };
-pub use forecast::{ForecastOutcome, SearchCache, run_forecast, run_forecast_cached};
+pub use forecast::{
+    ForecastOutcome, SearchCache, SearchShardOutcome, SearchShardResult, run_forecast,
+    run_forecast_cached, run_search_shard,
+};
 pub use types::*;

@@ -3,7 +3,7 @@ import { makeDataset } from '../test-support/fixtures'
 import type { ComparisonRun } from '../state/runComparison'
 import type { PortfolioDraft, Settings } from '../state/types'
 import { DEFAULT_SETTINGS } from '../state/defaults'
-import { EngineClient } from './client'
+import { ABORT_GRACE_MS, EngineClient } from './client'
 import { inProcessTransport } from './inProcess'
 import { fakeHost } from './testing'
 import { EngineCrashedError, type EngineApi, type TransportFactory } from './types'
@@ -286,5 +286,42 @@ describe('forget', () => {
     // the next request starts another one and hands the dataset over again
     void client.run(dataset, [draft('p')], settings)
     expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'run'])
+  })
+})
+
+describe('cooperative cancellation', () => {
+  it('marks stale requests without terminating the worker or reloading the dataset', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const first = client.forecast(dataset, {} as never, { paths: 10, seed: 1 }, 'search')
+    const waiting = client.forecast(dataset, {} as never, { paths: 10, seed: 2 }, 'search')
+    expect(host.transports[0]!.terminated).toBe(false)
+    client.abortChannel('search')
+    await expect(waiting).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(false)
+    host.reply({ type: 'forecasted', id: 1, outcome: { status: 'ok' } as never })
+    await expect(first).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(false)
+    // Next request reuses the exact same worker and does NOT resend the dataset.
+    const next = client.forecast(dataset, {} as never, { paths: 10, seed: 3 }, 'search')
+    expect(host.transports).toHaveLength(1)
+    expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'forecast', 'forecast'])
+    host.reply({ type: 'forecasted', id: 3, outcome: { status: 'ok' } as never })
+    await expect(next).resolves.toMatchObject({ status: 'ok' })
+  })
+
+  it('does not let a long search for a plan that is gone hold up the next one', async () => {
+    vi.useFakeTimers()
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const gone = client.searchShard(dataset, {} as never, { paths: 10, seed: 1 }, 0, 10, 'search')
+    client.abortChannel('search')
+    const next = client.searchShard(dataset, {} as never, { paths: 10, seed: 2 }, 0, 10, 'search')
+    await vi.advanceTimersByTimeAsync(ABORT_GRACE_MS)
+    await expect(gone).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(true)
+    expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'searchShard'])
+    host.reply({ type: 'searchSharded', id: 2, outcome: { status: 'ok' } as never })
+    await expect(next).resolves.toMatchObject({ status: 'ok' })
   })
 })

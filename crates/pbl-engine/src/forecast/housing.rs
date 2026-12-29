@@ -5,6 +5,7 @@ use super::input::{AgeBound, Home, Loan, Plan};
 use super::simulate::{bound_step, growth_at};
 
 /// What the homes of a plan do in every step. Index 0 is point 0, where nothing moves.
+#[derive(Clone)]
 pub struct Schedule {
     pub rent: Vec<f64>,
     pub upkeep: Vec<f64>,

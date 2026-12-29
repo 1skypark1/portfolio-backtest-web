@@ -18,6 +18,7 @@ function screen() {
   const client = {
     forecast: (_dataset: unknown, _plan: unknown, _options: ForecastOptions) => new Promise<ForecastReply>((resolve) => pending.push(resolve)),
     cancel: vi.fn(),
+    abortChannel: vi.fn(),
   } as unknown as EngineClient
   const set = (update: ComparisonState | ((previous: ComparisonState) => ComparisonState)) => {
     state = typeof update === 'function' ? update(state) : update
