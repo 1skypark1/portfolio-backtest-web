@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'r
 import type { EChartsOption } from 'echarts'
 import { downloadDataUrl, safeFilename } from '../../lib/export'
 import { HelpTip } from '../HelpTip'
+import { useNearScreen } from './deferredCanvas'
 import { hasZoomSlider, ZOOM_SLIDER_NAME } from './chartBase'
 import type { EChartEvents, EChartInstance } from './EChart'
 
@@ -60,6 +61,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
   const [everDrawn, setEverDrawn] = useState(option !== null)
   if (option !== null && !everDrawn) setEverDrawn(true)
   const canvas = useRef<HTMLDivElement>(null)
+  const near = useNearScreen(canvas, everDrawn)
   const onReady = useCallback((next: EChartInstance | null) => {
     instance.current = next
   }, [])
@@ -155,7 +157,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
               {ZOOM_SLIDER_NAME}
             </span>
           ) : null}
-          {option ? (
+          {option && near ? (
             <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
               <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
             </Suspense>

@@ -2,10 +2,11 @@
 // the charts sit under "more detail" in the results panel. All of them read one run, so the charts agree.
 // Numbers keep showing while a newer run computes.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { useAppWidth } from './shell/useAppWidth'
 import { useStore } from '../state/store'
 import { useTheme, type ChartTheme } from '../lib/theme'
+import { DeferredCanvas } from './charts/deferredCanvas'
 import { AnnualChart } from './charts/AnnualChart'
 import { CorrelationHeatmap } from './charts/CorrelationHeatmap'
 import { DrawdownChart } from './charts/DrawdownChart'
@@ -108,43 +109,6 @@ export function ResultChart({ result, money, kind, phone, padding, aside }: { re
   return kind === 'growth' ? <GrowthChart {...props} /> : <DrawdownChart {...props} />
 }
 
-function DeferredChart({ title, testId, height, wide, eager, children }: { title: string; testId: string; height: number; wide?: boolean; eager: boolean; children: ReactNode }) {
-  const host = useRef<HTMLElement>(null)
-  const [visible, setVisible] = useState(() => eager || typeof IntersectionObserver === 'undefined')
-
-  useEffect(() => {
-    if (eager || visible) return
-    const element = host.current
-    if (!element) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '400px' },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [eager, visible])
-
-  if (eager || visible) return <>{children}</>
-  return (
-    <section
-      ref={host}
-      className={wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'}
-      style={{ minHeight: height }}
-      data-testid={testId}
-      aria-label={title}
-    >
-      <header className="chart-frame__head">
-        <h3 className="chart-frame__title">{title}</h3>
-      </header>
-    </section>
-  )
-}
-
 /** The charts under "more detail": a two-column wall that does not leave holes (V2). With no calculated portfolio the frames keep
  * their titles and say nothing; this says why once for the six here. The pinned two sit under the reliability line, which states it
  * on every screen (#53). */
@@ -152,34 +116,23 @@ export function Dashboard() {
   const { view } = useRun()
   const { chartTheme } = useTheme()
   const props = useChartProps(chartTheme, false)
-  const empty = view.results.length === 0
   return (
     <section className="dashboard" aria-label="더 자세한 그래프" data-stale={view.isStale} data-testid="dashboard">
-      {empty ? (
+      {view.results.length === 0 ? (
         <p className="note" data-testid="dashboard-empty">
           {NOTHING_TO_DRAW}
         </p>
       ) : null}
-      <div className="chart-grid">
-        <DeferredChart title="연도별 수익률" testId="chart-annual" height={380} wide eager={empty}>
+      <DeferredCanvas.Provider value={true}>
+        <div className="chart-grid">
           <AnnualChart {...props} />
-        </DeferredChart>
-        <DeferredChart title="수익률 대 위험" testId="chart-risk-return" height={360} eager={empty}>
           <RiskReturnChart {...props} />
-        </DeferredChart>
-        <DeferredChart title="자산 상관관계" testId="chart-correlation" height={360} eager={empty}>
           <CorrelationHeatmap {...props} />
-        </DeferredChart>
-        <DeferredChart title="월간 수익률" testId="chart-monthly" height={360} eager={empty}>
           <MonthlyHeatmap {...props} />
-        </DeferredChart>
-        <DeferredChart title="비중 변동" testId="chart-weights" height={360} eager={empty}>
           <WeightsChart {...props} />
-        </DeferredChart>
-        <DeferredChart title="이동 수익률과 변동성" testId="chart-rolling" height={360} wide eager={empty}>
           <RollingChart {...props} />
-        </DeferredChart>
-      </div>
+        </div>
+      </DeferredCanvas.Provider>
     </section>
   )
 }
