@@ -41,6 +41,34 @@ export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker)
         reply({ type: 'forecasted', id: message.id, outcome: await engine.forecast(message.plan, message.options) }, [])
         return
       }
+      if (message.type === 'summaries') {
+        if (engine.evaluateSummaries) {
+          const summaries = await engine.evaluateSummaries(message.jobs)
+          reply({ type: 'summarized', id: message.id, summaries }, [])
+          return
+        }
+        const summaries = []
+        for (const job of message.jobs) {
+          const res = (await engine.compare([job.portfolio], job.options)).results[0] ?? null
+          summaries.push(
+            res
+              ? {
+                  portfolioId: res.portfolioId,
+                  metrics: {
+                    cagr: res.metrics.cagr,
+                    mdd: res.metrics.mdd,
+                    sharpe: res.metrics.sharpe,
+                    calmar: res.metrics.calmar,
+                    twrEnd: res.metrics.twrEnd,
+                  },
+                  actualShare: res.reliability.byLevel.ACTUAL_ETF,
+                }
+              : null,
+          )
+        }
+        reply({ type: 'summarized', id: message.id, summaries }, [])
+        return
+      }
       if (message.type === 'compare') {
         const results: CompareResult[] = []
         for (const job of message.jobs) results.push(await engine.compare(job.portfolios, job.options))

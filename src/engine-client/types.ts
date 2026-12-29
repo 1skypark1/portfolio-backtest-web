@@ -17,10 +17,31 @@ export class EngineCrashedError extends Error {
   }
 }
 
+export interface ExploreSummaryMetrics {
+  cagr: number
+  mdd: number
+  sharpe: number | null
+  calmar: number | null
+  twrEnd: number
+}
+
+export interface ExploreSummary {
+  portfolioId: string
+  metrics: ExploreSummaryMetrics
+  actualShare: number
+}
+
+export interface ExploreJob {
+  portfolio: Portfolio
+  options: BacktestOptions
+}
+
 export interface EngineApi {
   /** Hands the dataset over once per engine instance. `compare` runs against the dataset loaded last. */
   load(dataset: Dataset): void | Promise<void>
   compare(portfolios: Portfolio[], options: BacktestOptions): CompareResult | Promise<CompareResult>
+  /** Evaluates a batch of summary-only exploration jobs in one call. */
+  evaluateSummaries?(jobs: readonly ExploreJob[]): (ExploreSummary | null)[] | Promise<(ExploreSummary | null)[]>
   /** The forecast of one life plan over the dataset loaded last (CONTRACT section 10). A refusal is an outcome. */
   forecast?(plan: LifePlan, options: ForecastOptions): ForecastOutcome | Promise<ForecastOutcome>
   /**
@@ -43,6 +64,8 @@ export type ToWorker =
   | { type: 'run'; id: number; drafts: PortfolioDraft[]; settings: Settings }
   /** Several raw comparisons in one round trip, answered in order (the SCHD sensitivity). */
   | { type: 'compare'; id: number; jobs: CompareJob[] }
+  /** Batch of summary-only exploration jobs in one round trip. */
+  | { type: 'summaries'; id: number; jobs: ExploreJob[] }
   | { type: 'forecast'; id: number; plan: LifePlan; options: ForecastOptions }
 
 export type FromWorker =
@@ -50,6 +73,7 @@ export type FromWorker =
   | { type: 'ready' }
   | { type: 'result'; id: number; run: ComparisonRun }
   | { type: 'compared'; id: number; results: CompareResult[] }
+  | { type: 'summarized'; id: number; summaries: (ExploreSummary | null)[] }
   | { type: 'forecasted'; id: number; outcome: ForecastOutcome }
   /**
    * A run that threw. `message` is ready to show. Unless one of the flags says otherwise the worker stays usable.
@@ -78,5 +102,7 @@ export type RunOutcome =
   | { status: 'stale' }
 
 export type CompareOutcome = { status: 'ok'; results: CompareResult[] } | { status: 'stale' }
+
+export type SummariesOutcome = { status: 'ok'; summaries: (ExploreSummary | null)[] } | { status: 'stale' }
 
 export type ForecastReply = { status: 'ok'; outcome: ForecastOutcome } | { status: 'stale' }

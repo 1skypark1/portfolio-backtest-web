@@ -8,7 +8,7 @@
 import type { ForecastFailure, ForecastOutcome } from '../engine/forecastTypes'
 import type { BacktestFailure, DailySeriesKey, BacktestOptions, BacktestResult, BacktestWarning, CompareResult, Dataset, Portfolio } from '../engine/types'
 import { loadWasm, type Wasm } from './wasm'
-import { EngineCrashedError, type EngineApi } from './types'
+import { EngineCrashedError, type EngineApi, type ExploreJob, type ExploreSummary } from './types'
 
 // The per-day series are the typed-array fields of a result. Which ones is the Rust engine's call (`dailySeriesKeys()`);
 // resultShape.generated.ts fails to compile when that list and `DailySeriesKey` in types.ts disagree.
@@ -42,6 +42,11 @@ export function runCompare(wasm: Wasm, engine: InstanceType<Wasm['Engine']>, por
   } finally {
     comparison.free()
   }
+}
+
+/** Runs a batch of summary-only exploration jobs in one WASM call. */
+export function runEvaluateSummaries(engine: InstanceType<Wasm['Engine']>, jobs: readonly ExploreJob[]): (ExploreSummary | null)[] {
+  return JSON.parse(engine.evaluateSummaries(JSON.stringify(jobs))) as (ExploreSummary | null)[]
 }
 
 /** The failures a comparison reports when the dataset could not be loaded: every portfolio is refused with the reason. */
@@ -93,6 +98,11 @@ export function createWasmEngine(): EngineApi {
       if (!wasm || !engine) throw new Error('데이터셋이 로드되지 않았습니다.')
       if (datasetError !== null) return datasetFailure(datasetError, portfolios, options)
       return guard(() => runCompare(wasm!, engine!, portfolios, options))
+    },
+    evaluateSummaries(jobs) {
+      if (!wasm || !engine) throw new Error('데이터셋이 로드되지 않았습니다.')
+      if (datasetError !== null) return jobs.map(() => null)
+      return guard(() => runEvaluateSummaries(engine!, jobs))
     },
     forecast(plan, options) {
       if (!wasm || !engine) throw new Error('데이터셋이 로드되지 않았습니다.')

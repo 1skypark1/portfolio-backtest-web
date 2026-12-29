@@ -274,6 +274,10 @@ export function ExplorePanel() {
     const answer = await getEngineClient().compare(data.dataset, jobs, CHANNEL)
     return answer.status === 'ok' ? answer.results : null
   }
+  const summarize = async (jobs: { portfolio: ReturnType<typeof toEnginePortfolio>; options: typeof options }[]) => {
+    const answer = await getEngineClient().summaries(data.dataset, jobs, CHANNEL)
+    return answer.status === 'ok' ? answer.summaries : null
+  }
 
   const start = async (): Promise<void> => {
     if (!('candidates' in grid) || !active || !ready) return
@@ -286,11 +290,11 @@ export function ExplorePanel() {
         const assets = data.dataset.assets
         const actualStart = commonActualStart(assets, grid.candidates, options.start)
         const noSyntheticStart = afterSyntheticStart(assets, data.dataset.dates, grid.candidates, options.start)
-        const result = await explore(compare, { candidates: grid.candidates, options, objective, holdoutYears: holdout, rebalance: active.rebalance, actualStart, noSyntheticStart }, cancelled, setProgress)
+        const result = await explore(compare, { candidates: grid.candidates, options, objective, holdoutYears: holdout, rebalance: active.rebalance, actualStart, noSyntheticStart, summarize }, cancelled, setProgress)
         setOutcome({ kind: 'grid', sig: signature, result, objective })
       } else {
         const baseline = toEnginePortfolio(active)
-        const result = await walkForward(compare, { candidates: grid.candidates, baseline, options, objective, trainYears, testYears, dates: data.dataset.dates }, cancelled, setProgress)
+        const result = await walkForward(compare, { candidates: grid.candidates, baseline, options, objective, trainYears, testYears, dates: data.dataset.dates, summarize }, cancelled, setProgress)
         setOutcome({ kind: 'walk', sig: signature, result, objective })
       }
     } catch (e) {
