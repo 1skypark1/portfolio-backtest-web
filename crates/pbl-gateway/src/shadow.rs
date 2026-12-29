@@ -276,7 +276,7 @@ pub fn report(core: &Core, now: Millis, days: &[TradingDay], replay_diffs: Optio
     // starts after it.
     let mut errors = missed;
     errors += replay_diffs.unwrap_or(1);
-    for h in &v.halt_history {
+    for h in v.halt_history.iter() {
         if in_window(h.at) && is_error_halt(&h.codes) {
             errors += 1;
         }

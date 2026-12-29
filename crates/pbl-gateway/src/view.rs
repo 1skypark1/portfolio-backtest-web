@@ -13,7 +13,8 @@ use pbl_account::reconcile::{Baseline, LedgerOrder};
 use pbl_account::snapshot::{Side, Snapshot};
 use pbl_account::target::Target;
 use pbl_account::time::{Millis, TradingDate};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct PlanRec {
@@ -98,7 +99,7 @@ pub struct FirstHalt {
     /// When it was recorded, which the waits run from: after the lists had been read.
     pub at: Millis,
     /// The filled quantity per order. The ledger does not say when an order was filled.
-    pub fills: BTreeMap<String, u64>,
+    pub fills: Arc<BTreeMap<String, u64>>,
 }
 
 #[derive(Clone, Default)]
@@ -119,22 +120,28 @@ pub struct LedgerView {
     /// The filled quantity that the order lists last showed, per order: from the order events and from
     /// `RECONCILE.unrecordedFills`, whichever came last. The next baseline takes these (R5). What the ledger holds as the order's own
     /// fill is in `orders`.
-    pub order_fills: BTreeMap<String, u64>,
+    pub order_fills: Arc<BTreeMap<String, u64>>,
     pub external_ids: BTreeSet<String>,
     pub matched_legs: BTreeSet<(String, u32)>,
     pub matched_order_of: BTreeMap<(String, u32), String>,
+    /// Reverse index of `matched_order_of`: `order_id -> (plan_id, leg_no)`.
+    order_to_matched_leg: Arc<HashMap<String, (String, u32)>>,
     /// Snapshots by hash that something may still refer to: the last few, plus every one a plan was made from.
-    recent: Vec<(String, Snapshot)>,
-    plan_snapshots: BTreeMap<String, Snapshot>,
-    pub last_snapshot: Option<(String, Snapshot, Millis)>,
+    recent: Vec<(String, Arc<Snapshot>)>,
+    plan_snapshots: Arc<BTreeMap<String, Arc<Snapshot>>>,
+    pub last_snapshot: Option<(String, Arc<Snapshot>, Millis)>,
     pub baseline: Option<Baseline>,
     pub last_reconcile: Option<ReconcileRec>,
     pub has_reconcile: bool,
     /// The first reconcile, when it stopped at orders (L8).
     pub first_halt: Option<FirstHalt>,
-    pub reconciles: Vec<ReconcileRec>,
-    pub checks: Vec<CheckRec>,
-    pub fills: Vec<FillRec>,
+    pub reconciles: Arc<Vec<ReconcileRec>>,
+    pub checks: Arc<Vec<CheckRec>>,
+    pub fills: Arc<Vec<FillRec>>,
+    /// `(order_id, observed_at) -> index` into `fills` for O(1) deduplication and lookup.
+    fill_index: Arc<HashMap<(String, Millis), usize>>,
+    /// `latest seq -> index` into `fills` for O(1) `close_diff_of_row`.
+    fill_by_seq: Arc<HashMap<u64, usize>>,
     /// Later `FILL_OBSERVED` rows that changed more than the optional fields they may add (R8). Not applied; each is a replay difference.
     pub fill_conflicts: u32,
     pub errors: Vec<ErrorRec>,
@@ -149,8 +156,8 @@ pub struct LedgerView {
     /// Trading days seen by a snapshot: `true` when the market had no regular session that day.
     pub day_closed: BTreeMap<TradingDate, bool>,
     /// Every `HALT` ever written (the live `halt` state forgets them at a resume), for the shadow report.
-    pub halt_history: Vec<HaltNote>,
-    pub plan_proposed_at: Vec<Millis>,
+    pub halt_history: Arc<Vec<HaltNote>>,
+    pub plan_proposed_at: Arc<Vec<Millis>>,
 }
 
 #[derive(Clone, Debug)]
@@ -180,6 +187,10 @@ pub trait LedgerState {
     fn order(&self, order_id: &str) -> Option<&OrderRec>;
     /// The orders the ledger holds, as the reconcile compares them with the broker's lists.
     fn ledger_orders(&self) -> Vec<LedgerOrder>;
+    /// The last listed fill quantity of a single order without cloning all orders.
+    fn listed_fill_qty(&self, order_id: &str) -> Option<u64>;
+    /// Orders not in `listed` whose last listed fill differs from the baseline's (or is absent from it).
+    fn unlisted_unbaselined_orders(&self, listed: &BTreeSet<&str>) -> Vec<(&OrderRec, u64)>;
     /// The filled quantity that the order events last recorded for an order; 0 when none.
     fn recorded_fill_qty(&self, order_id: &str) -> u64;
     /// What the previous reconcile saw (R5).
@@ -301,10 +312,27 @@ impl LedgerView {
 
     /// The believed close difference of the fill whose latest applied row is ledger row `seq` (what `/log` shows).
     pub fn close_diff_of_row(&self, seq: u64) -> Option<i64> {
-        self.fills
-            .iter()
-            .find(|r| r.seq == seq)
+        self.fill_by_seq
+            .get(&seq)
+            .and_then(|&i| self.fills.get(i))
             .and_then(|r| self.close_diff_bp(r))
+    }
+
+    /// True if a newer `FILL_OBSERVED` row has already replaced `(order_id, at)` in `fills`.
+    pub fn is_superseded_fill(&self, order_id: &str, at: Millis, seq: u64) -> bool {
+        self.fill_index
+            .get(&(order_id.to_string(), at))
+            .and_then(|&i| self.fills.get(i))
+            .is_some_and(|r| r.seq != seq)
+    }
+
+    fn snapshot_arc_by_hash(&self, hash: &str) -> Option<Arc<Snapshot>> {
+        self.recent
+            .iter()
+            .rev()
+            .find(|(h, _)| h == hash)
+            .map(|(_, s)| Arc::clone(s))
+            .or_else(|| self.plan_snapshots.get(hash).map(Arc::clone))
     }
 
     pub fn snapshot_by_hash(&self, hash: &str) -> Option<&Snapshot> {
@@ -312,8 +340,8 @@ impl LedgerView {
             .iter()
             .rev()
             .find(|(h, _)| h == hash)
-            .map(|(_, s)| s)
-            .or_else(|| self.plan_snapshots.get(hash))
+            .map(|(_, s)| s.as_ref())
+            .or_else(|| self.plan_snapshots.get(hash).map(Arc::as_ref))
     }
 
     pub fn plan_snapshot(&self, plan_id: &str) -> Option<&Snapshot> {
@@ -323,10 +351,9 @@ impl LedgerView {
 
     /// The plan leg an order is matched to.
     fn matched_leg_of(&self, order_id: &str) -> Option<(&str, u32)> {
-        self.matched_order_of
-            .iter()
-            .find(|(_, oid)| *oid == order_id)
-            .map(|((plan_id, leg_no), _)| (plan_id.as_str(), *leg_no))
+        self.order_to_matched_leg
+            .get(order_id)
+            .map(|(plan_id, leg_no)| (plan_id.as_str(), *leg_no))
     }
 
     /// The trading day of the plan an order is matched to: the New York day the order was placed on (P13).
@@ -406,7 +433,7 @@ impl LedgerView {
                 .map(|h| (h.symbol.clone(), h.qty))
                 .collect(),
             usd_cash: snapshot.cash.usd_buying_power,
-            order_fills: self.order_fills.clone(),
+            order_fills: Arc::clone(&self.order_fills),
         }
     }
 
@@ -466,15 +493,15 @@ impl LedgerView {
                 if let Some(total) = snapshot_total(&s.snapshot) {
                     self.curve.insert(s.snapshot.trading_date, total);
                 }
-                self.last_snapshot = Some((s.snapshot_hash.clone(), s.snapshot.clone(), at));
-                self.recent
-                    .push((s.snapshot_hash.clone(), s.snapshot.clone()));
+                let snap = Arc::new(s.snapshot.clone());
+                self.last_snapshot = Some((s.snapshot_hash.clone(), Arc::clone(&snap), at));
+                self.recent.push((s.snapshot_hash.clone(), snap));
                 if self.recent.len() > RECENT_KEEP {
                     self.recent.remove(0);
                 }
             }
             Event::Reconcile(r) => self.apply_reconcile(seq, at, r),
-            Event::Check(c) => self.checks.push(CheckRec {
+            Event::Check(c) => Arc::make_mut(&mut self.checks).push(CheckRec {
                 seq,
                 at,
                 open_day: self.last_snapshot.as_ref().and_then(|(_, s, written)| {
@@ -487,9 +514,9 @@ impl LedgerView {
                 forced_plan_hash: c.forced_plan_hash.clone(),
             }),
             Event::PlanProposed(p) => {
-                self.plan_proposed_at.push(at);
+                Arc::make_mut(&mut self.plan_proposed_at).push(at);
                 let plan = p.plan.clone();
-                let snap = self.snapshot_by_hash(&plan.snapshot_hash).cloned();
+                let snap = self.snapshot_arc_by_hash(&plan.snapshot_hash);
                 let breached = match (self.targets.get(&plan.target_hash), &snap) {
                     (Some(t), Some(s)) => breached_set(t, s),
                     _ => BTreeSet::new(),
@@ -499,7 +526,7 @@ impl LedgerView {
                     .map(|s| s.trading_date)
                     .unwrap_or_else(|| crate::nytime::ny_date(at));
                 if let Some(s) = snap {
-                    self.plan_snapshots.insert(plan.snapshot_hash.clone(), s);
+                    Arc::make_mut(&mut self.plan_snapshots).insert(plan.snapshot_hash.clone(), s);
                 }
                 self.plans.insert(
                     plan.plan_id.clone(),
@@ -528,7 +555,7 @@ impl LedgerView {
             Event::OrderObserved(o) => {
                 // `ABSENT` is what the owner accepted for an order that the lists do not show (O10): they showed no new fill
                 if o.state != OrderState::Absent {
-                    self.order_fills.insert(o.order_id.clone(), o.filled_qty);
+                    Arc::make_mut(&mut self.order_fills).insert(o.order_id.clone(), o.filled_qty);
                 }
                 let prev_ordered = self.orders.get(&o.order_id).and_then(|r| r.ordered_at);
                 let first_shown_fill = self
@@ -567,11 +594,8 @@ impl LedgerView {
                     diff_vs_close_bp: f.diff_vs_close_bp,
                     close_written_at: f.diff_vs_close_bp.map(|_| at),
                 };
-                match self
-                    .fills
-                    .iter()
-                    .position(|x| x.order_id == f.order_id && x.at == f.observed_at)
-                {
+                let key = (f.order_id.clone(), f.observed_at);
+                match self.fill_index.get(&key).copied() {
                     // R8: a later row for the same fill may only add what the earlier one lacked. Anything else it says differently
                     // is not applied and is counted as a difference (the replay reports it).
                     Some(i) => {
@@ -583,28 +607,46 @@ impl LedgerView {
                             } else {
                                 rec.close_written_at
                             };
-                            self.fills[i] = FillRec {
+                            let old_seq = self.fills[i].seq;
+                            Arc::make_mut(&mut self.fills)[i] = FillRec {
                                 close_written_at: written,
                                 ..rec
                             };
+                            let by_seq = Arc::make_mut(&mut self.fill_by_seq);
+                            by_seq.remove(&old_seq);
+                            by_seq.insert(seq, i);
                         } else {
                             self.fill_conflicts += 1;
                         }
                     }
-                    None => self.fills.push(rec),
+                    None => {
+                        let i = self.fills.len();
+                        Arc::make_mut(&mut self.fills).push(rec);
+                        Arc::make_mut(&mut self.fill_index).insert(key, i);
+                        Arc::make_mut(&mut self.fill_by_seq).insert(seq, i);
+                    }
                 }
             }
             Event::ManualMatched(m) => {
-                self.matched_legs.insert((m.plan_id.clone(), m.leg_no));
-                self.matched_order_of
-                    .insert((m.plan_id.clone(), m.leg_no), m.order_id.clone());
+                let leg = (m.plan_id.clone(), m.leg_no);
+                self.matched_legs.insert(leg.clone());
+                let rev = Arc::make_mut(&mut self.order_to_matched_leg);
+                if let Some(old_oid) = self
+                    .matched_order_of
+                    .insert(leg.clone(), m.order_id.clone())
+                    && old_oid != m.order_id
+                    && rev.get(&old_oid) == Some(&leg)
+                {
+                    rev.remove(&old_oid);
+                }
+                rev.insert(m.order_id.clone(), leg);
                 if let Some(o) = self.orders.get_mut(&m.order_id) {
                     o.origin = Origin::Manual;
                 }
             }
             Event::ExternalOrder(e) => {
                 self.external_ids.insert(e.order_id.clone());
-                self.order_fills.insert(e.order_id.clone(), e.filled_qty);
+                Arc::make_mut(&mut self.order_fills).insert(e.order_id.clone(), e.filled_qty);
                 let first_shown_fill = self
                     .orders
                     .get(&e.order_id)
@@ -629,7 +671,7 @@ impl LedgerView {
             }
             Event::Halt(h) => {
                 self.halt.apply(seq, at, ev);
-                self.halt_history.push(HaltNote {
+                Arc::make_mut(&mut self.halt_history).push(HaltNote {
                     at,
                     codes: h.codes.clone(),
                 });
@@ -647,7 +689,7 @@ impl LedgerView {
                 if let Some(o) = self.orders.get(&a.order_id)
                     && o.tracked.state != OrderState::Absent
                 {
-                    self.order_fills
+                    Arc::make_mut(&mut self.order_fills)
                         .insert(a.order_id.clone(), o.tracked.filled_qty);
                 }
             }
@@ -689,25 +731,27 @@ impl LedgerView {
         self.has_reconcile = true;
         // The listed fills that the ledger did not know: the holdings were compared with them, so the baseline takes them too. An
         // older ledger has none here, and its baseline takes the fills of the order events.
-        self.order_fills.extend(
-            r.unrecorded_fills
-                .iter()
-                .map(|(id, filled)| (id.clone(), *filled)),
-        );
+        if !r.unrecorded_fills.is_empty() {
+            Arc::make_mut(&mut self.order_fills).extend(
+                r.unrecorded_fills
+                    .iter()
+                    .map(|(id, filled)| (id.clone(), *filled)),
+            );
+        }
         // no other reconcile has this code
         if r.codes.contains(&Code::UnknownOrder) {
             self.first_halt = Some(FirstHalt {
                 at,
-                fills: self.order_fills.clone(),
+                fills: Arc::clone(&self.order_fills),
             });
         }
         // Every reconcile, including one that stopped at the first-reconcile rule (L8), is the baseline of the next: what it saw is
         // what the next one is compared with. Whether an unexplained change is accepted is the owner's (`POSITION_ACK`).
-        if let Some(s) = self.snapshot_by_hash(&r.snapshot_hash).cloned() {
+        if let Some(s) = self.snapshot_arc_by_hash(&r.snapshot_hash) {
             self.baseline = Some(self.make_baseline(&s));
         }
         self.last_reconcile = Some(rec.clone());
-        self.reconciles.push(rec);
+        Arc::make_mut(&mut self.reconciles).push(rec);
     }
 }
 
@@ -756,6 +800,37 @@ impl LedgerState for LedgerView {
             .collect()
     }
 
+    fn listed_fill_qty(&self, order_id: &str) -> Option<u64> {
+        let o = self.orders.get(order_id)?;
+        Some(
+            self.order_fills
+                .get(order_id)
+                .copied()
+                .unwrap_or(o.tracked.filled_qty),
+        )
+    }
+
+    fn unlisted_unbaselined_orders(&self, listed: &BTreeSet<&str>) -> Vec<(&OrderRec, u64)> {
+        let in_baseline = |id: &str| {
+            self.baseline
+                .as_ref()
+                .and_then(|b| b.order_fills.get(id))
+                .copied()
+        };
+        self.orders
+            .values()
+            .filter(|o| !listed.contains(o.order_id.as_str()))
+            .filter_map(|o| {
+                let listed_fill = self
+                    .order_fills
+                    .get(&o.order_id)
+                    .copied()
+                    .unwrap_or(o.tracked.filled_qty);
+                (in_baseline(&o.order_id) != Some(listed_fill)).then_some((o, listed_fill))
+            })
+            .collect()
+    }
+
     fn recorded_fill_qty(&self, order_id: &str) -> u64 {
         self.orders
             .get(order_id)
@@ -770,7 +845,7 @@ impl LedgerState for LedgerView {
         const HORIZON_MS: i64 = 8 * 86_400_000;
         self.fills
             .iter()
-            .filter(|f| self.close_diff_bp(f).is_none() && now.0 - f.at.0 <= HORIZON_MS)
+            .filter(|f| now.0 - f.at.0 <= HORIZON_MS && self.close_diff_bp(f).is_none())
             .collect()
     }
 
@@ -892,5 +967,218 @@ impl LedgerState for LedgerView {
 
     fn last_notified(&self, key: &str) -> Option<Millis> {
         self.notify_sent.get(key).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pbl_account::event::{FillObserved, ManualMatched, OrderObserved};
+    use pbl_account::snapshot::{Cash, Holding, PrevClose, Quote, Session, SessionState};
+
+    fn dec(s: &str) -> Decimal {
+        Decimal::parse(s).unwrap()
+    }
+
+    fn minimal_snapshot(at: Millis) -> (String, Snapshot) {
+        let day = crate::nytime::ny_date(at);
+        let mut parts = BTreeMap::new();
+        parts.insert("holdings".to_string(), at);
+        let snap = Snapshot {
+            taken_at: at,
+            trading_date: day,
+            session: Session {
+                state: SessionState::Open,
+                close_at: Some(Millis(at.0 + 3_600_000)),
+                cutoff_at: Some(Millis(at.0 + 1_800_000)),
+            },
+            holdings: vec![Holding {
+                symbol: "AAA".into(),
+                qty: 10,
+                sellable_qty: 10,
+                avg_price_usd: Some(dec("100.00")),
+            }],
+            cash: Cash {
+                usd_buying_power: dec("1000.00"),
+                krw_buying_power: Decimal::ZERO,
+            },
+            open_orders: vec![],
+            quotes: vec![Quote {
+                symbol: "AAA".into(),
+                price_usd: dec("100.00"),
+                quote_at: Some(at),
+            }],
+            prev_close: vec![PrevClose {
+                symbol: "AAA".into(),
+                close_usd: dec("100.00"),
+            }],
+            fx_usd_krw: dec("1350.00"),
+            commission_rate: None,
+            parts,
+        };
+        let hash = pbl_account::canon::hex(&snap.hash().unwrap());
+        (hash, snap)
+    }
+
+    #[test]
+    fn reverse_match_index_tracks_reassignment() {
+        let mut v = LedgerView::default();
+        let t = Millis(1_700_000_000_000);
+        v.apply(
+            1,
+            t,
+            &Event::ManualMatched(ManualMatched {
+                order_id: "O1".into(),
+                plan_id: "P1".into(),
+                leg_no: 1,
+            }),
+        );
+        assert_eq!(v.matched_leg_of("O1"), Some(("P1", 1)));
+        // Reassign leg (P1, 1) to O2: O1 must no longer resolve to (P1, 1).
+        v.apply(
+            2,
+            t,
+            &Event::ManualMatched(ManualMatched {
+                order_id: "O2".into(),
+                plan_id: "P1".into(),
+                leg_no: 1,
+            }),
+        );
+        assert_eq!(v.matched_leg_of("O1"), None);
+        assert_eq!(v.matched_leg_of("O2"), Some(("P1", 1)));
+    }
+
+    #[test]
+    fn fill_indices_track_updates_and_suppression() {
+        let mut v = LedgerView::default();
+        let obs = Millis(1_700_000_000_000);
+        let fill1 = FillObserved {
+            order_id: "O1".into(),
+            filled_qty: 5,
+            avg_price_usd: dec("100.00"),
+            fee_usd: None,
+            settlement_date: None,
+            observed_at: obs,
+            diff_vs_ref_bp: Some(2),
+            diff_vs_close_bp: None,
+        };
+        v.apply(10, obs, &Event::FillObserved(fill1.clone()));
+        assert!(!v.is_superseded_fill("O1", obs, 10));
+        assert_eq!(v.close_diff_of_row(10), None);
+
+        let fill2 = FillObserved {
+            diff_vs_close_bp: Some(-4),
+            ..fill1
+        };
+        v.apply(20, Millis(obs.0 + 60_000), &Event::FillObserved(fill2));
+        assert!(v.is_superseded_fill("O1", obs, 10));
+        assert!(!v.is_superseded_fill("O1", obs, 20));
+        assert_eq!(v.close_diff_of_row(10), None);
+        assert_eq!(v.close_diff_of_row(20), Some(-4));
+        assert_eq!(v.fills.len(), 1);
+    }
+
+    #[test]
+    fn order_fills_cow_isolates_baseline_and_staged_view() {
+        let mut v = LedgerView::default();
+        let t = Millis(1_700_000_000_000);
+        let (snap_hash, snap) = minimal_snapshot(t);
+        v.apply(
+            1,
+            t,
+            &Event::Snapshot(Box::new(pbl_account::event::SnapshotEvent {
+                snapshot_hash: snap_hash.clone(),
+                snapshot: snap,
+            })),
+        );
+        v.apply(
+            2,
+            t,
+            &Event::OrderObserved(OrderObserved {
+                order_id: "O1".into(),
+                origin: Origin::External,
+                symbol: "AAA".into(),
+                side: Side::Buy,
+                qty: 10,
+                filled_qty: 3,
+                state: OrderState::Partial,
+                avg_fill_price_usd: None,
+                plan_id: None,
+                leg_no: None,
+            }),
+        );
+        v.apply(
+            3,
+            t,
+            &Event::Reconcile(ReconcileEvent {
+                snapshot_hash: snap_hash,
+                ok: true,
+                codes: vec![],
+                positions: vec![],
+                cash_delta_usd: Decimal::ZERO,
+                unrecorded_fills: BTreeMap::new(),
+            }),
+        );
+        // Baseline must stay at 3 even after order_fills advances to 7.
+        v.apply(
+            4,
+            Millis(t.0 + 1000),
+            &Event::OrderObserved(OrderObserved {
+                order_id: "O1".into(),
+                origin: Origin::External,
+                symbol: "AAA".into(),
+                side: Side::Buy,
+                qty: 10,
+                filled_qty: 7,
+                state: OrderState::Partial,
+                avg_fill_price_usd: None,
+                plan_id: None,
+                leg_no: None,
+            }),
+        );
+        assert_eq!(v.baseline.as_ref().unwrap().order_fills.get("O1"), Some(&3));
+        assert_eq!(v.order_fills.get("O1"), Some(&7));
+
+        let staged = v.staged(
+            Millis(t.0 + 2000),
+            &[Event::OrderObserved(OrderObserved {
+                order_id: "O1".into(),
+                origin: Origin::External,
+                symbol: "AAA".into(),
+                side: Side::Buy,
+                qty: 10,
+                filled_qty: 10,
+                state: OrderState::Filled,
+                avg_fill_price_usd: None,
+                plan_id: None,
+                leg_no: None,
+            })],
+        );
+        assert_eq!(staged.listed_fill_qty("O1"), Some(10));
+        assert_eq!(v.order_fills.get("O1"), Some(&7));
+    }
+
+    #[test]
+    fn fills_awaiting_close_skips_beyond_horizon() {
+        let mut v = LedgerView::default();
+        let old = Millis(1_700_000_000_000);
+        let recent = Millis(old.0 + 10 * 86_400_000);
+        let f = |id: &str, at: Millis| {
+            Event::FillObserved(FillObserved {
+                order_id: id.into(),
+                filled_qty: 1,
+                avg_price_usd: dec("10.00"),
+                fee_usd: None,
+                settlement_date: None,
+                observed_at: at,
+                diff_vs_ref_bp: None,
+                diff_vs_close_bp: None,
+            })
+        };
+        v.apply(1, old, &f("OLD", old));
+        v.apply(2, recent, &f("NEW", recent));
+        let awaiting = v.fills_awaiting_close(Millis(recent.0 + 1000));
+        assert_eq!(awaiting.len(), 1);
+        assert_eq!(awaiting[0].order_id, "NEW");
     }
 }
