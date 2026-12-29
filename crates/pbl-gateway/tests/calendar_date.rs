@@ -110,6 +110,11 @@ async fn balanced_world(s: Scenario, start: i64, cash: &str) -> Harness {
     h
 }
 
+/// What the account screen is told (section 8.12 `stale`).
+fn stale(h: &Harness) -> bool {
+    pbl_gateway::api::account(&h.gw)["stale"].as_bool().unwrap()
+}
+
 fn last_snapshot(h: &Harness) -> (TradingDate, SessionState) {
     let core = h.gw.core.lock().unwrap();
     let (_, s, _) = core.view.last_snapshot.as_ref().expect("a snapshot");
@@ -191,6 +196,8 @@ async fn a_night_after_korean_midnight(n: &Night) {
     );
     assert_eq!(proposed(&h), 1, "{:?}", last_check_codes(&h));
 
+    assert!(!stale(&h));
+
     // from there to a minute before New York midnight (13:59 KST in winter, 12:59 in summer): a regular check every 30 minutes
     // while it is before the cutoff (15:00, an hour before the close), the post-close look at 16:30, and no probe at all
     let run = run_until(&h, n.ny(n.monday, "23:59")).await;
@@ -216,11 +223,19 @@ async fn a_night_after_korean_midnight(n: &Night) {
         h.gw.sched.lock().unwrap().post_close_done,
         Some(day(n.monday))
     );
+    // no look was owed since 16:30, so the values are not old
+    assert!(!stale(&h));
 
     // New York midnight (14:00 KST in winter, 13:00 in summer): one probe learns Tuesday, and nothing more until its open
     let run = run_until(&h, n.ny(n.tuesday, "09:39")).await;
     assert_eq!(run, [(n.ny(n.tuesday, "00:00"), CheckKind::Probe)]);
     assert_eq!(last_snapshot(&h), (day(n.tuesday), SessionState::Pre));
+    // the same all day long, until the check of 09:40 has been missing for a check interval
+    assert!(!stale(&h));
+    h.advance(n.ny(n.tuesday, "10:10") - h.clock_ms());
+    assert!(!stale(&h));
+    h.advance(1);
+    assert!(stale(&h));
 }
 
 #[tokio::test(flavor = "multi_thread")]

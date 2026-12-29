@@ -169,8 +169,17 @@ describe('the phone home', () => {
   it('says old values and when they were read', () => {
     const html = home({ account: ready({ ...account, stale: true }) })
     expect(card(html)).toContain('데이터가 오래됨')
+    expect(card(html)).toContain('예정된 점검에서 계좌를 읽지 못했습니다')
     expect(words(html)).toContain('마지막으로 읽은 값 · 01/03 23:30')
     expect(card(home({ account: ready({ ...account, stale: true }), plan: ready(plan) }))).toContain('오래된 데이터입니다')
+  })
+
+  it('draws the bar only for a position with a range', () => {
+    expect(home()).toContain('rbar--phone')
+    const flat = home({ account: ready({ ...account, positions: [{ ...account.positions[0]!, weightPct: 12, lowerPct: 10, upperPct: 10 }] }) })
+    expect(flat).toContain('범위 폭 0')
+    expect(flat).toContain('12.0%')
+    expect(flat).not.toContain('rbar')
   })
 
   it('never says nothing to do while the plan is read or could not be', () => {

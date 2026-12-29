@@ -173,6 +173,27 @@ impl SchedState {
         (next_ny_midnight_plus(now, 30), CheckKind::Probe)
     }
 
+    /// The first look that is owed after an observation at `seen` of the trading day `date`. `open` is null when it is not known
+    /// any more (the ledger keeps only the close); the regular checks are then taken to have begun.
+    pub fn owed_after(
+        seen: Millis,
+        date: TradingDate,
+        open: Option<Millis>,
+        close: Option<Millis>,
+        t: &Timing,
+    ) -> Millis {
+        let after_post = close.is_some_and(|c| seen.0 >= c.0 + i64::from(t.post_close_min) * MIN);
+        let state = SchedState {
+            date: Some(date),
+            open: close.and(open.or(Some(seen))),
+            close,
+            last_regular: Some(seen),
+            last_attempt: None,
+            post_close_done: after_post.then_some(date),
+        };
+        state.next(seen, t).0
+    }
+
     pub fn due(&self, now: Millis, t: &Timing) -> Option<CheckKind> {
         let (at, kind) = self.next(now, t);
         (at <= now).then_some(kind)
@@ -410,5 +431,35 @@ mod tests {
         let (at, kind) = s.next(t("2026-11-26T15:00:00.000Z"), &timing());
         assert_eq!(kind, CheckKind::Probe);
         assert_eq!(at, t("2026-11-27T05:30:00.000Z"));
+    }
+
+    #[test]
+    fn the_look_owed_after_an_observation_follows_the_schedule() {
+        let day = d("2026-11-05");
+        let open = Some(t("2026-11-05T14:30:00.000Z"));
+        let close = Some(t("2026-11-05T21:00:00.000Z"));
+        for (seen, open, close, owed) in [
+            // the probe at New York midnight: the first check after the open
+            ("05:00", open, close, "2026-11-05T14:40:00.000Z"),
+            // in the session: one interval later
+            ("15:10", open, close, "2026-11-05T15:40:00.000Z"),
+            // the last check before the cutoff, and a look between the close and the post-close look
+            ("19:40", open, close, "2026-11-05T21:30:00.000Z"),
+            ("21:10", open, close, "2026-11-05T21:30:00.000Z"),
+            // the post-close look: the next day's probe
+            ("21:30", open, close, "2026-11-06T05:30:00.000Z"),
+            // a holiday
+            ("05:00", None, None, "2026-11-06T05:30:00.000Z"),
+            // an open that is not known delays nothing
+            ("05:00", None, close, "2026-11-05T05:30:00.000Z"),
+            ("21:30", None, close, "2026-11-06T05:30:00.000Z"),
+        ] {
+            let at = t(&format!("2026-11-05T{seen}:00.000Z"));
+            assert_eq!(
+                SchedState::owed_after(at, day, open, close, &timing()),
+                t(owed),
+                "{seen} {open:?} {close:?}"
+            );
+        }
     }
 }

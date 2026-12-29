@@ -2,6 +2,7 @@
 //! passes through, and no order id, account number, token or file path is ever put in (W2).
 
 use crate::engine::Gateway;
+use crate::schedule::SchedState;
 use crate::view::{LedgerView, PlanRec, snapshot_total};
 use pbl_account::canon;
 use pbl_account::code::Code;
@@ -89,7 +90,11 @@ pub fn status(gw: &Gateway) -> Value {
 pub fn account(gw: &Gateway) -> Value {
     let now = gw.clock.now();
     let cfg = gw.config();
-    let stale_after = i64::from(gw.settings.check_interval_min) * 2 * 60_000;
+    let timing = gw.timing(&cfg);
+    let (sched_date, sched_open) = {
+        let sched = gw.sched.lock().unwrap();
+        (sched.date, sched.open)
+    };
     let core = gw.core.lock().unwrap();
     let v = &core.view;
     let Some((_, snap, _)) = v.last_snapshot.as_ref() else {
@@ -167,7 +172,16 @@ pub fn account(gw: &Gateway) -> Value {
             }
         }
     }
-    let _ = cfg;
+    // Old is an observation whose next look is owed and still missing one check interval later, not one that waits for the open
+    let open = sched_open.filter(|_| sched_date == Some(snap.trading_date));
+    let owed = SchedState::owed_after(
+        snap.taken_at,
+        snap.trading_date,
+        open,
+        snap.session.close_at,
+        &timing,
+    );
+    let grace = i64::from(timing.interval_min) * 60_000;
     let curve: Vec<Value> = v
         .curve
         .iter()
@@ -175,7 +189,7 @@ pub fn account(gw: &Gateway) -> Value {
         .collect();
     json!({
         "asOf": ts(snap.taken_at),
-        "stale": now.0 - snap.taken_at.0 > stale_after,
+        "stale": now.0 > owed.0 + grace,
         "totalUsd": money(total),
         "totalKrw": money(Decimal::from_micros(total_krw).unwrap_or(Decimal::ZERO)),
         "fxUsdKrw": money(snap.fx_usd_krw),

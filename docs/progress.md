@@ -22,6 +22,8 @@
 
 **설치된 폰 화면([명세 #156](https://github.com/1skypark1/portfolio-backtest-web/issues/156)):** `m6-install-13`(`9530583`, 2026-12-27)의 폰 화면은 위의 새 체계(#176)다. #156은 #176이 대신해 닫았다(2026-12-29). 소유자가 iPhone에서 며칠 써 보는 티켓 [#164](https://github.com/1skypark1/portfolio-backtest-web/issues/164)는 열려 있다.
 
+**설치를 기다리는 수정(2026-12-29):** 오래된 데이터 알림은 예정된 점검을 놓쳤을 때만 뜨고, 허용 범위가 없는 종목에는 범위 띠를 그리지 않는다([이력](history.md)). `m6-install-13`에는 없다. 다음 릴리스 태그로 설치한다.
+
 **전망 탭([명세 #127](https://github.com/1skypark1/portfolio-backtest-web/issues/127), [ADR 0004](adr/0004-forecast-by-resampling-history.md), [ADR 0005](adr/0005-life-plan-outside-the-ledger.md)):** 인생 계획 하나로 은퇴 가능 시점과 미래 자산을 계산하는 새 탭이다. 구현 티켓 #128–#139와 명세 전체 검토의 수정이 모두 `develop`에 있다: 계산 계약과 골든(#128), 첫 전망(#129), 독립 계산기 [대조](forecast-crosscheck.md)(#130, `check:data`에 연결), 여러 소득·지출·자산(#131), 은퇴 가능 시점과 경제적 자유(#132), 세금(#133), 시나리오와 폭락(#134), 주택(#135), 현금흐름(#136), 게이트웨이 저장(#137), 저장 화면(#138), 계좌 평가액 가져오기(#139). `m6-install-10`으로 설치했다. 소유자가 폰과 Mac에서 전망 탭을 확인했다(2026-12-25, [#140](https://github.com/1skypark1/portfolio-backtest-web/issues/140)).
 
 **국내 종목의 평가액([#150](https://github.com/1skypark1/portfolio-backtest-web/issues/150)):** 국내 종목은 관측의 환율로 바꾼 달러 값으로 평가액, 추이, 종목 줄에 들어간다. 옛 추이도 새 바이너리가 시작할 때 맞게 다시 계산된다. `m6-install-12`로 설치했다. 국내 종목의 체결가는 장부에 원화 그대로 있고, 기록 화면에는 가격 없이 나온다(#192). 국내 종목이 든 새 목표는 거절하고, 장부에 이미 있는 그런 목표로는 계획도 납입 미리보기도 내지 않는다([#190](https://github.com/1skypark1/portfolio-backtest-web/issues/190), 계약 §8.4 T1). 화면이 그 이유를 말한다(#184). 남은 결함은 하나다. 국내 체결의 종가 대비 차이가 전날 종가와의 비교일 수 있다([#194](https://github.com/1skypark1/portfolio-backtest-web/issues/194)). 시세나 환율을 몰라 평가액을 낼 수 없으면 홈이 `$0.00`을 보인다(전과 같다).

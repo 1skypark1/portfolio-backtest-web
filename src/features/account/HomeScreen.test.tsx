@@ -144,6 +144,15 @@ describe('Home on the example answers', () => {
     expect(html).not.toContain('계획은 이 종목을 사거나 팔지 않습니다')
   })
 
+  it('draws no allowed range on the bar of a position without one', async () => {
+    expect(await renderHome(createMemoryGateway(examples))).toContain('rbar__zone')
+    const account = structuredClone(rawExamples.account)
+    for (const p of account.positions) p.lowerPct = p.upperPct = p.targetPct
+    const html = await renderHome(createMemoryGateway({ ...examples, account }))
+    expect(html).toContain('rbar__now')
+    expect(html).not.toContain('rbar__zone')
+  })
+
   it('puts the target window\'s how-it-works sentences behind "?" and keeps what it filled in on the screen (#42)', async () => {
     const html = await renderHome(createMemoryGateway(examples))
     expect(html).toContain('목표 변경 설명')

@@ -514,7 +514,8 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
       break
     case 'stale':
       title = '데이터가 오래됨'
-      detail = 'Mac이 켜져 있고 연결됐는지 확인하세요.'
+      // The gateway answered, so the Mac is on: what is missing is its read of the account.
+      detail = '예정된 점검에서 계좌를 읽지 못했습니다. Mac의 인터넷 연결을 확인하세요.'
       break
     case 'unknown':
       if (doubt) {
