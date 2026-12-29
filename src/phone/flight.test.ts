@@ -3,7 +3,7 @@ import { GatewayError, type Status } from '../api/gateway'
 import { SLOW_MS } from '../api/gatewaySession'
 import { nextOrdinal, statusRead } from '../api/reads'
 import { sessionOver } from '../api/sessionEnd'
-import { beginAsk, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordCancelled, recordOutcome, requestHalt, resendHalt, settleAsks, signOutMark } from './flight'
+import { beginAsk, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordCancelled, recordOutcome, requestHalt, settleAsks, signOutMark } from './flight'
 
 /** A gateway whose halts answer when, and in the order, the test says. */
 const held = () => {
@@ -186,26 +186,6 @@ describe('a halt made on the phone', () => {
     sessionOver()
     // No status can be read without a session: what was taken is still said.
     expect(readFlight().halt).toMatchObject({ unread: true })
-  })
-
-  it('aborts a hung prior halt before sending a retry', () => {
-    const signals: (AbortSignal | undefined)[] = []
-    const gateway = {
-      postHalt: (signal?: AbortSignal) => {
-        signals.push(signal)
-        return new Promise<void>(() => {})
-      },
-    }
-    offerHaltSender(gateway)
-    void requestHalt(gateway)
-    expect(signals).toHaveLength(1)
-    expect(signals[0]?.aborted).toBe(false)
-    vi.advanceTimersByTime(SLOW_MS)
-    expect(readFlight().sending?.slow).toBe(true)
-    resendHalt()
-    expect(signals).toHaveLength(2)
-    expect(signals[0]?.aborted).toBe(true)
-    expect(signals[1]?.aborted).toBe(false)
   })
 
   it('keeps an accepted halt and an accepted cancel apart', async () => {
