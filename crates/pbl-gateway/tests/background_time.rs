@@ -15,7 +15,7 @@ use pbl_gateway::keys::MemoryKeyStore;
 use pbl_gateway::run::{self, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
-use pbl_toss_fake::{Fault, Scenario};
+use pbl_toss_fake::Fault;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -30,10 +30,6 @@ const READS: [(&str, u32); 4] = [
     ("/api/v1/orders", 3),
     ("/api/v1/holdings", 3),
 ];
-
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
 
 /// The events since `before`, each with its time.
 fn written_since(h: &Harness, before: usize) -> Vec<(String, i64)> {
@@ -188,7 +184,9 @@ async fn a_stop_that_waited_writes_the_held_back_halt() {
     let running = serve(&dir, &clock).await.unwrap();
     let gw = running.gw.clone();
     // the first beat is over once it has noted its check (there is no broker); the next one is 15 s away
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while gw.sched.lock().unwrap().last_attempt.is_none() {
+        assert!(std::time::Instant::now() < deadline, "first beat timed out");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
@@ -327,7 +325,9 @@ async fn the_next_start_announces_the_halt_that_a_stop_wrote() {
     let clock = Arc::new(ManualGwClock::new(T0));
     let running = serve(&dir, &clock).await.unwrap();
     let gw = running.gw.clone();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while gw.sched.lock().unwrap().last_attempt.is_none() {
+        assert!(std::time::Instant::now() < deadline, "first beat timed out");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     hold_back_a_halt(&mut gw.core.lock().unwrap());
@@ -346,7 +346,9 @@ async fn the_next_start_announces_the_halt_that_a_stop_wrote() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
 
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while running.gw.sched.lock().unwrap().last_attempt.is_none() {
+        assert!(std::time::Instant::now() < deadline, "first beat timed out");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let kinds = kinds_in(&running.gw);

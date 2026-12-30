@@ -69,15 +69,6 @@ fn unexplained_was_reported(h: &Harness) -> bool {
     )
 }
 
-/// The first day that the last CLOSED query asked for.
-fn closed_read_from(h: &Harness) -> String {
-    let queries = h.ctl.requests().into_iter().rev().map(|r| r.query);
-    let closed = queries.into_iter().find(|q| q.contains("status=CLOSED"));
-    let closed = closed.expect("a CLOSED query");
-    let from = closed.split('&').find_map(|p| p.strip_prefix("from="));
-    from.expect("never open-ended").to_string()
-}
-
 /// (a) The wait would end early and a plan would be computed from holdings that lack the fill.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_wait_does_not_end_because_the_order_left_the_window() {

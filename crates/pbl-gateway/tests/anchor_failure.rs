@@ -27,10 +27,6 @@ async fn idle() -> Harness {
     h
 }
 
-fn block_anchor(h: &Harness) {
-    std::fs::create_dir(h.dir.join("ledger.anchor.tmp")).unwrap();
-}
-
 fn unblock_anchor(h: &Harness) {
     std::fs::remove_dir(h.dir.join("ledger.anchor.tmp")).unwrap();
 }

@@ -11,7 +11,7 @@ pub const SCALE: i128 = 1_000_000;
 /// keeps every product below 2^127.
 pub const MAX_ABS: i128 = 1_000_000_000_000 * SCALE;
 
-/// A decimal number stored as a count of 1e-6. Serialises as a string such as `"12.50"`.
+/// A decimal number stored as a count of 1e-6. Serialises as a string such as `"12.5"` (`to_string_min2` gives `"12.50"`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Decimal(i128);
 
@@ -36,7 +36,7 @@ impl Decimal {
     pub const ZERO: Decimal = Decimal(0);
 
     pub fn from_micros(m: i128) -> Result<Decimal, DecimalError> {
-        if m.abs() > MAX_ABS {
+        if m.unsigned_abs() > MAX_ABS as u128 {
             Err(DecimalError::OutOfRange)
         } else {
             Ok(Decimal(m))
@@ -47,9 +47,11 @@ impl Decimal {
         self.0
     }
 
-    /// Whole units, no fraction (`from_units(5)` is `5.00`).
+    /// Whole units, no fraction (`from_units(5)` is `5.00`). Caller must stay within `±MAX_ABS / SCALE`.
     pub fn from_units(u: i64) -> Decimal {
-        Decimal(i128::from(u) * SCALE)
+        let micros = i128::from(u) * SCALE;
+        debug_assert!(micros.unsigned_abs() <= MAX_ABS as u128);
+        Decimal(micros)
     }
 
     pub fn parse(s: &str) -> Result<Decimal, DecimalError> {
@@ -342,5 +344,13 @@ mod tests {
         let v: Decimal = serde_json::from_str("\"9.5\"").unwrap();
         assert_eq!(serde_json::to_string(&v).unwrap(), "\"9.5\"");
         assert!(serde_json::from_str::<Decimal>("9.5").is_err());
+    }
+
+    #[test]
+    fn from_micros_rejects_i128_min_without_panicking() {
+        assert_eq!(
+            Decimal::from_micros(i128::MIN),
+            Err(DecimalError::OutOfRange)
+        );
     }
 }

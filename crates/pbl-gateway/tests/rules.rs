@@ -11,10 +11,6 @@ use pbl_account::plan_state::PlanState;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::Scenario;
 
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
-
 /// A world whose only plan is one funded buy of QQQ (SPY and QQQ at 50/50, 10 SPY, no QQQ, $5000 of cash), so a single manual
 /// order can bind the whole plan. Only a funded plan is a binding candidate (P13).
 async fn one_leg_world() -> Harness {

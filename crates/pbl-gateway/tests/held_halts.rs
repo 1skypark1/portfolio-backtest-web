@@ -204,7 +204,9 @@ async fn serve(
 }
 
 async fn first_beat(r: &Running) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while r.gw.sched.lock().unwrap().last_attempt.is_none() {
+        assert!(std::time::Instant::now() < deadline, "first beat timed out");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

@@ -702,7 +702,9 @@ fn convert_outcomes(
             .get("id")
             .and_then(Value::as_str)
             .ok_or("a case has no id")?;
-        known.insert(id);
+        if !known.insert(id) {
+            return Err(format!("duplicate case id: {id}"));
+        }
         let raw = outcomes
             .get(id)
             .ok_or_else(|| format!("case {id}: no outcome in the results file"))?;

@@ -694,7 +694,7 @@ fn an_uncommitted_transaction_is_not_an_event() {
 
 #[test]
 fn a_failed_commit_leaves_state_unchanged_and_the_next_append_still_works() {
-    // Make the insert fail (seq collision) without touching the writer's in-memory tip.
+    // Make the insert fail via a trigger without touching the writer's in-memory tip.
     let t = Tmp::new();
     let mut l = fresh(&t);
     l.conn.execute_batch("CREATE TRIGGER block_ins BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk full (simulated)'); END;").unwrap();

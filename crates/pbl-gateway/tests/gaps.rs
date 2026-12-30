@@ -13,10 +13,6 @@ use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::scenarios as sc;
 use pbl_toss_fake::{Clock, Scenario};
 
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
-
 /// The F26 world (an open order three days old and a filled one from today) on the fake's fixed clock.
 fn f26(variant: sc::F26Variant) -> Scenario {
     sc::f26_scenario(variant, Clock::Fixed(T0))

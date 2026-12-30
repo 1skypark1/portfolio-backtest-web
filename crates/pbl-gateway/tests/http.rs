@@ -11,10 +11,6 @@ use pbl_toss_fake::Scenario;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
-
 /// The F26 world (an open order three days old and a filled one from today) with every time on the fake's fixed clock.
 fn f26_fixed() -> Scenario {
     let mut s = Scenario::baseline_fixed(T0);

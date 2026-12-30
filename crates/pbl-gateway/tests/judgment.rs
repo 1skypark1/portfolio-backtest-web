@@ -2041,7 +2041,7 @@ fn p13_a_plan_with_a_leg_left_unmatched_is_not_done() {
 fn p13_an_old_binding_to_an_unfunded_plan_stands_after_the_upgrade() {
     let mut unfunded = plan_with_leg("PL1", "AAA", 3, "100");
     unfunded.funded = false;
-    let funded = plan_with_leg("PL2", "AAA", 3, "100");
+    let funded = plan_with_leg("PL2", "AAA", 3, "90");
     let view = reconciled(
         &[("AAA", 5)],
         vec![

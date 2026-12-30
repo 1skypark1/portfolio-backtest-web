@@ -325,9 +325,8 @@ pub fn encrypt_with(
     record.push(0x02);
 
     let cipher = Aes128Gcm::new_from_slice(&cek).map_err(|_| NotifyError::Crypto)?;
-    let nonce =
-        Nonce::<aes_gcm::aead::consts::U12>::try_from(&nonce[..]).map_err(|_| NotifyError::Crypto);
-    let nonce = nonce.map_err(|_| NotifyError::Crypto)?;
+    let nonce = Nonce::<aes_gcm::aead::consts::U12>::try_from(&nonce[..])
+        .map_err(|_| NotifyError::Crypto)?;
     let ct = cipher
         .encrypt(&nonce, record.as_slice())
         .map_err(|_| NotifyError::Crypto)?;
@@ -527,6 +526,7 @@ mod tests {
 
     #[test]
     fn rate_rule_is_six_hours() {
+        assert_eq!(MIN_RESEND_SECS, 6 * 3600);
         assert!(may_send(None, 100));
         assert!(!may_send(Some(1000), 1000 + MIN_RESEND_SECS - 1));
         assert!(may_send(Some(1000), 1000 + MIN_RESEND_SECS));

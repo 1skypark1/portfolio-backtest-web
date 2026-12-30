@@ -8,10 +8,6 @@ use pbl_account::plan_state::PlanState;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::Scenario;
 
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_ledger_waits_out_the_grace_then_reconciles_and_plans() {
     let h = start(fixed()).await;

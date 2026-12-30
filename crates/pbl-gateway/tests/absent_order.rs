@@ -17,17 +17,6 @@ async fn later(h: &Harness) -> CheckReport {
     h.check(CheckKind::Regular).await
 }
 
-/// The owner accepts the order as the broker shows it and resumes.
-async fn clear(h: &Harness, id: &str) {
-    let (gw, id) = (h.gw.clone(), id.to_string());
-    tokio::task::spawn_blocking(move || {
-        gw.ack_order(&id).unwrap();
-        gw.resume(&[Code::ReconcileMismatch], false).unwrap();
-    })
-    .await
-    .unwrap();
-}
-
 /// One share of a live two-share order is filled and explains its own change. Then the order is missing from the lists while the
 /// holdings keep the share, and the check halts.
 async fn missing_order() -> (Harness, OrderSpec) {
@@ -129,15 +118,6 @@ fn folded(h: &Harness, id: &str) -> (OrderState, u64, u64) {
     let v = &core.view;
     let in_baseline = v.baseline.as_ref().unwrap().order_fills[id];
     (v.orders[id].tracked.state, in_baseline, v.order_fills[id])
-}
-
-/// The first day that the last CLOSED query asked for.
-fn closed_read_from(h: &Harness) -> String {
-    let queries = h.ctl.requests().into_iter().rev().map(|r| r.query);
-    let closed = queries.into_iter().find(|q| q.contains("status=CLOSED"));
-    let closed = closed.expect("a CLOSED query");
-    let from = closed.split('&').find_map(|p| p.strip_prefix("from="));
-    from.expect("never open-ended").to_string()
 }
 
 /// The kept fill is in the ledger, so a restart after the ack, and another after the `RECONCILE` that follows it, change nothing.

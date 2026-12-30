@@ -3790,13 +3790,14 @@ fn check_invariant(id: &str) {
             .iter()
             .any(|x| x.case_id == v.case_id && x.label == v.label)
     };
-    let unexpected: Vec<String> = run
+    let unexpected_all: Vec<String> = run
         .found
         .iter()
         .filter(|v| !covered(v))
-        .take(30)
         .map(|v| format!("{} [{}] {}", v.invariant, v.case_id, v.message))
         .collect();
+    let unexpected_preview: Vec<&str> =
+        unexpected_all.iter().take(30).map(String::as_str).collect();
     let missing: Vec<String> = entries
         .iter()
         .filter(|x| {
@@ -3807,10 +3808,10 @@ fn check_invariant(id: &str) {
         .map(|x| format!("{} [{}] {}", x.invariant, x.case_id, x.label))
         .collect();
     assert!(
-        unexpected.is_empty(),
+        unexpected_all.is_empty(),
         "{} violation(s) not in expectedFailures:\n{}",
-        unexpected.len(),
-        unexpected.join("\n")
+        unexpected_all.len(),
+        unexpected_preview.join("\n")
     );
     assert!(
         missing.is_empty(),
@@ -4139,14 +4140,23 @@ fn coverage_the_cases_exercise_what_the_invariants_guard() {
             .any(|ev| ev.trades.iter().any(|t| *t < 0.0))
     });
     let reinvest_off_cash = count(&|r| r.cash_weight.iter().any(|w| *w != 0.0));
-    let partial_events = count(&|r| {
-        r.rebalances.iter().any(|ev| {
+    let partial_events = contexts
+        .iter()
+        .filter(|c| {
             matches!(
-                ev.trigger,
-                RebalanceTrigger::Band | RebalanceTrigger::CompositeBand
-            )
+                &c.rule,
+                RebalanceRule::Band { policy, .. } | RebalanceRule::Composite { policy, .. }
+                    if policy == "partial"
+            ) && c.outcome.ok().is_some_and(|r| {
+                r.rebalances.iter().any(|ev| {
+                    matches!(
+                        ev.trigger,
+                        RebalanceTrigger::Band | RebalanceTrigger::CompositeBand
+                    )
+                })
+            })
         })
-    });
+        .count();
     let restore_events = count(&|r| {
         r.rebalances
             .iter()

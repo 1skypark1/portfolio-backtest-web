@@ -64,10 +64,6 @@ fn kinds_of(t: &[(String, Millis)]) -> Vec<&str> {
     t.iter().map(|(k, _)| k.as_str()).collect()
 }
 
-fn block_anchor(h: &Harness) {
-    std::fs::create_dir(h.dir.join("ledger.anchor.tmp")).unwrap();
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // targets (T2)
 

@@ -195,7 +195,7 @@ pub fn f26_scenario(variant: F26Variant, clock: Clock) -> Scenario {
     let day = 86_400_000;
     let mut open = OrderSpec::pending("SPY", "BUY", 2, "498.00", now - 3 * day);
     open.order_id = "FAKE-ORD-F26-OPEN".into();
-    let mut today = OrderSpec::pending("QQQ", "SELL", 1, "431.00", now - 1_000);
+    let mut today = OrderSpec::pending("QQQ", "SELL", 1, "431.00", now - 60_000);
     today.order_id = "FAKE-ORD-F26-TODAY".into();
     today.status = "FILLED".into();
     today.filled_quantity = today.quantity;

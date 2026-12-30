@@ -37,6 +37,13 @@ pub const DEFAULT_SUBJECT: &str = "mailto:owner@example.invalid";
 /// One request to one subscription.
 type Post<'a> = dyn FnMut(&Subscription) -> Result<(), NotifyError> + 'a;
 
+/// Why storing a push subscription failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubscribeError {
+    Invalid,
+    WriteFailed,
+}
+
 /// Subscriptions persist in `push.json` (the service user's folder); a sender exists once a VAPID key is installed.
 pub struct WebPush {
     path: PathBuf,
@@ -75,26 +82,31 @@ impl WebPush {
     }
 
     /// Stores one subscription (the JSON the browser's `PushSubscription.toJSON()` gives). A malformed one is refused.
-    pub fn subscribe(&self, json: &str) -> bool {
+    pub fn subscribe(&self, json: &str) -> Result<(), SubscribeError> {
         if Subscription::from_json(json).is_err() {
-            return false;
+            return Err(SubscribeError::Invalid);
         }
         let mut subs = self.subs.lock().unwrap();
         // a canonical re-serialisation keeps the file free of whatever else the browser sent
         let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-            return false;
+            return Err(SubscribeError::Invalid);
         };
         let Ok(canon) = serde_json::to_string(&v) else {
-            return false;
+            return Err(SubscribeError::Invalid);
         };
+        let prev = subs.clone();
         if !subs.contains(&canon) {
             subs.push(canon);
             if subs.len() > MAX_SUBSCRIPTIONS {
                 subs.remove(0);
             }
         }
-        self.persist(&subs);
-        true
+        if self.persist(&subs).is_err() {
+            *subs = prev;
+            crate::logline("PUSH_WRITE_FAILED");
+            return Err(SubscribeError::WriteFailed);
+        }
+        Ok(())
     }
 
     pub fn count(&self) -> usize {
@@ -120,10 +132,8 @@ impl WebPush {
         (sent, gone)
     }
 
-    fn persist(&self, subs: &[String]) {
-        let Ok(text) = serde_json::to_string(subs) else {
-            return;
-        };
+    fn persist(&self, subs: &[String]) -> std::io::Result<()> {
+        let text = serde_json::to_string(subs).map_err(std::io::Error::other)?;
         let tmp = self.path.with_extension("json.tmp");
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
@@ -132,12 +142,14 @@ impl WebPush {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        if let Ok(mut f) = opts.open(&tmp) {
-            use std::io::Write;
-            if f.write_all(text.as_bytes()).is_ok() && f.sync_all().is_ok() {
-                let _ = std::fs::rename(&tmp, &self.path);
-            }
+        let mut f = opts.open(&tmp)?;
+        use std::io::Write;
+        if let Err(e) = f.write_all(text.as_bytes()).and_then(|()| f.sync_all()) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
         }
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(())
     }
 }
 
@@ -151,7 +163,9 @@ impl PushOut for WebPush {
         if !gone.is_empty() {
             let mut subs = self.subs.lock().unwrap();
             subs.retain(|s| !gone.contains(s));
-            self.persist(&subs);
+            if self.persist(&subs).is_err() {
+                crate::logline("PUSH_WRITE_FAILED");
+            }
         }
     }
 }
@@ -345,5 +359,23 @@ mod tests {
         });
         assert!(!sent);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn subscribe_returns_write_failed_and_keeps_memory_unchanged_when_persist_fails() {
+        let dir = folder("persist-fails");
+        let private = VapidKey::generate_private_bytes().unwrap();
+        let point = VapidKey::from_private_bytes(&private, DEFAULT_SUBJECT)
+            .unwrap()
+            .public_key_b64();
+        let sub = format!(
+            r#"{{"endpoint":"https://web.push.apple.com/one","keys":{{"p256dh":"{point}","auth":"AAAAAAAAAAAAAAAAAAAAAA"}}}}"#
+        );
+        // Make `push.json` a directory so renaming the temp file onto it fails.
+        std::fs::create_dir(dir.join("push.json")).unwrap();
+        let wp = WebPush::open(&dir);
+        assert_eq!(wp.subscribe(&sub), Err(SubscribeError::WriteFailed));
+        assert_eq!(wp.count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

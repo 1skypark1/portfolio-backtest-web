@@ -121,10 +121,21 @@ fn fault_response(
     }
 }
 
+fn effective_rate_limit(s: &State, group: &str, now: i64, limit: u32) -> u32 {
+    if s.scenario.toggles.enforce_rate_limits && group == "ORDER_INFO" {
+        let kst = (now / 1000 + t::KST_OFFSET_SEC).rem_euclid(86400);
+        if (9 * 3600..9 * 3600 + 600).contains(&kst) {
+            return 3;
+        }
+    }
+    limit
+}
+
 /// Phase two of a request: everything after fault matching. `fault` is the matched action, if any.
 pub fn respond(s: &mut State, req: &Req, seq: u64, fault: Option<FaultAction>) -> Resp {
     let now = s.now_ms();
-    let (group, limit) = rate_group(&req.method, &req.path);
+    let (group, base_limit) = rate_group(&req.method, &req.path);
+    let limit = effective_rate_limit(s, group, now, base_limit);
     let mut resp = match fault {
         Some(FaultAction::Error {
             status,
@@ -188,11 +199,6 @@ fn dispatch(s: &mut State, req: &Req, seq: u64, now: i64, group: &'static str, l
         Some(_) => {}
     }
     if s.scenario.toggles.enforce_rate_limits {
-        let peak = group == "ORDER_INFO" && {
-            let kst = (now / 1000 + t::KST_OFFSET_SEC).rem_euclid(86400);
-            (9 * 3600..9 * 3600 + 600).contains(&kst)
-        };
-        let lim = if peak { 3 } else { limit };
         let w = s
             .window
             .entry(group)
@@ -200,7 +206,7 @@ fn dispatch(s: &mut State, req: &Req, seq: u64, now: i64, group: &'static str, l
         if w.0.elapsed() >= std::time::Duration::from_secs(1) {
             *w = (tokio::time::Instant::now(), 0);
         }
-        if w.1 >= lim {
+        if w.1 >= limit {
             return error(seq, 429, "rate-limit-exceeded", "").header("Retry-After", "1");
         }
         w.1 += 1;

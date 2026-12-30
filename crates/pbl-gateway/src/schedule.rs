@@ -110,10 +110,9 @@ const RETRY_MS: i64 = 5 * MIN;
 
 fn next_ny_midnight_plus(now: Millis, add_min: i64) -> Millis {
     let day = nytime::day_number(nytime::ny_date(now)) + 1;
-    // 00:00 New York of the next day: noon UTC of that day shifted back by the offset, found without a database
-    let guess = day * 86_400_000;
-    let offset = nytime::ny_offset_ms(guess + 12 * 3_600_000);
-    Millis(guess - offset + add_min * MIN)
+    // 00:00 New York of the next day using the offset at midnight (not noon), so DST nights do not shift by an hour.
+    let midnight = nytime::ny_wall(nytime::date_of_day(day), 0, 0);
+    Millis(midnight.0 + add_min * MIN)
 }
 
 impl SchedState {
@@ -470,5 +469,42 @@ mod tests {
                 "{seen} {open:?} {close:?}"
             );
         }
+    }
+
+    #[test]
+    fn dst_spring_forward_midnight_probe_waits_until_sunday_0030_est() {
+        // Issue #206: 2027-03-14 is the second Sunday of March (EST -> EDT at 02:00 EST / 07:00Z).
+        // Saturday 2027-03-13 is a closed day: the morning probe learns (None, None), and the next probe
+        // must be Sunday 00:30 EST (05:30Z), NOT 04:30Z (Saturday 23:30 EST).
+        let tm = timing();
+        let mut s = SchedState::default();
+        s.learn(d("2027-03-13"), None, None);
+        let (at, kind) = s.next(t("2027-03-13T05:30:00.000Z"), &tm);
+        assert_eq!(kind, CheckKind::Probe);
+        assert_eq!(at, t("2027-03-14T05:30:00.000Z"));
+        // At Saturday 23:30 EST (04:30Z) the probe must NOT be due yet.
+        assert_eq!(s.due(t("2027-03-14T04:30:00.000Z"), &tm), None);
+        assert_eq!(
+            s.due(t("2027-03-14T05:30:00.000Z"), &tm),
+            Some(CheckKind::Probe)
+        );
+    }
+
+    #[test]
+    fn dst_fall_back_midnight_probe_waits_until_sunday_0030_edt() {
+        // 2027-11-07 is the first Sunday of November (EDT -> EST at 02:00 EDT / 06:00Z).
+        // Saturday 2027-11-06 is a closed day: the next probe must be Sunday 00:30 EDT (04:30Z),
+        // NOT 05:30Z (Sunday 01:30 EDT).
+        let tm = timing();
+        let mut s = SchedState::default();
+        s.learn(d("2027-11-06"), None, None);
+        let (at, kind) = s.next(t("2027-11-06T04:30:00.000Z"), &tm);
+        assert_eq!(kind, CheckKind::Probe);
+        assert_eq!(at, t("2027-11-07T04:30:00.000Z"));
+        assert_eq!(s.due(t("2027-11-07T03:59:59.000Z"), &tm), None);
+        assert_eq!(
+            s.due(t("2027-11-07T04:30:00.000Z"), &tm),
+            Some(CheckKind::Probe)
+        );
     }
 }

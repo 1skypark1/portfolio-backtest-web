@@ -5,23 +5,11 @@ mod common;
 
 use common::*;
 use pbl_account::code::Code;
-use pbl_account::event::Event;
 use pbl_account::money::Decimal;
 use pbl_account::order::ListKind;
 use pbl_gateway::broker::OrderLists;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::{OrderSpec, Scenario};
-
-/// The unexplained changes that some RECONCILE reported, per symbol.
-fn reported(h: &Harness, symbol: &str) -> bool {
-    h.events().iter().any(|(_, _, e)| match e {
-        Event::Reconcile(r) => r
-            .positions
-            .iter()
-            .any(|p| p.symbol == symbol && p.delta_qty != p.explained_qty),
-        _ => false,
-    })
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_order_read_on_both_lists_does_not_explain_a_change_twice() {
@@ -48,7 +36,7 @@ async fn an_order_read_on_both_lists_does_not_explain_a_change_twice() {
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
     assert!(
-        r.proposed.is_empty() || reported(&h, "SPY"),
+        r.proposed.is_empty() || reported_symbol(&h, "SPY"),
         "a plan was proposed from a SPY transfer that the doubled fill explained away: {:?}",
         r.proposed
     );

@@ -37,3 +37,23 @@ fn any_other_kind_is_an_invalid_argument() {
         assert_eq!(run(args), Some(2), "{args:?}");
     }
 }
+
+#[test]
+fn trailing_dir_without_a_value_is_an_invalid_argument() {
+    for args in [&["--dir"][..], &["--dir", ""]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_pbl-gateway"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let combined = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            combined.contains("START INVALID_ARGUMENT"),
+            "{args:?}: {combined}"
+        );
+    }
+}

@@ -111,7 +111,19 @@ impl Clock for ManualClock {
     }
     fn kst_second_of_day(&self) -> u32 {
         let s = self.inner.lock().unwrap();
-        let elapsed = (s.now.as_secs().saturating_sub(1)) as u32;
-        (s.kst_start + elapsed) % 86_400
+        let elapsed = s.now.as_secs().saturating_sub(1) + s.wall_extra.as_secs();
+        ((u64::from(s.kst_start) + elapsed) % 86_400) as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manual_clock_suspend_advances_kst_second_of_day() {
+        let clock = ManualClock::at_kst_second_of_day(8 * 3600 + 59 * 60);
+        clock.suspend(Duration::from_secs(60));
+        assert_eq!(clock.kst_second_of_day(), 9 * 3600);
     }
 }
