@@ -879,7 +879,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `POST /api/v1/auth/options`, `/auth/verify`, `/auth/logout` | 없음 / 세션 | WebAuthn 표준 필드만 |
 | `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분). `verify`가 성공하면 자격은 대기 상태(5분, 메모리)이고 코드는 없어진다. 소유자가 Mac의 `pbl passkey enroll`에서 지문을 보고 승인해야 활성화되고, 그때 `PASSKEY_ENROLLED`를 커밋한다. 거절, 지문 불일치, 만료, 새 코드 발급, 재시작이면 버린다 | WebAuthn 등록 필드만 |
 | `GET /api/v1/push/key` | 세션 | `publicKey`(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음) |
-| `POST /api/v1/push/subscribe` | 세션 | 204 |
+| `POST /api/v1/push/subscribe` | 세션 | 204. 구독을 파일에 쓰지 못하면 500 `push-write-failed`이고 구독은 전과 같다 |
 | `GET /api/v1/life-plan` | 세션 | `version`, `plan`(저장된 것이 없으면 `version` 0, `plan` null) |
 | `PUT /api/v1/life-plan?version=N` | 세션 | `version`(새 번호) |
 | `DELETE /api/v1/life-plan?version=N` | 세션 | 204 |
