@@ -621,10 +621,10 @@ const SENSITIVITY_CHANNEL = 'sensitivity'
  */
 const SENSITIVITY_DEBOUNCE_MS = 250
 
-function useSensitivity(): SensitivityRow[] {
+function useSensitivity(): { rows: SensitivityRow[]; failed: boolean } {
   const { state } = useStore()
   const { view, data } = useRun()
-  const [rows, setRows] = useState<SensitivityRow[]>([])
+  const [sensitivity, setSensitivity] = useState<{ rows: SensitivityRow[]; failed: boolean }>({ rows: [], failed: false })
   useEffect(() => {
     if (view.isStale) return
     let current = true
@@ -636,10 +636,14 @@ function useSensitivity(): SensitivityRow[] {
       }
       computeSensitivity(compare, state.portfolios, view.results, options).then(
         (next) => {
-          if (current && next) setRows(next)
+          if (!current) return
+          if (next) setSensitivity({ rows: next, failed: false })
+          else setSensitivity({ rows: [], failed: true })
         },
-        // A hint is allowed to be missing; the main run reports real engine failures.
-        () => undefined,
+        // A hint is allowed to be missing, but must not impersonate "no SCHD" or keep stale rows.
+        () => {
+          if (current) setSensitivity({ rows: [], failed: true })
+        },
       )
     }, SENSITIVITY_DEBOUNCE_MS)
     return () => {
@@ -647,13 +651,21 @@ function useSensitivity(): SensitivityRow[] {
       clearTimeout(timer)
     }
   }, [view, data.dataset, state.portfolios, state.settings])
-  return rows
+  return sensitivity
 }
 
 function Sensitivity({ activeId }: { activeId: string }) {
-  const rows = useSensitivity()
+  const { rows, failed } = useSensitivity()
   const { money, data } = useRun()
   const split = useMemo(() => proxySplit(data.dataset.assets.SCHD?.segments ?? [], data.dataset.assets.SCHD_ALT_DVY?.segments ?? []), [data.dataset])
+  if (failed) {
+    return (
+      <div className="rel__block" data-testid="sensitivity-error">
+        <h3 className="subsection-title">{SENSITIVITY_TITLE}</h3>
+        <p className="note" role="alert">대체지표 민감도 비교를 계산하지 못했습니다. 잠시 뒤 다시 시도하거나 설정을 바꿔 보세요.</p>
+      </div>
+    )
+  }
   if (rows.length === 0) {
     return (
       <div className="rel__block">
@@ -848,7 +860,7 @@ function Policy({ result }: { result: BacktestResult }) {
   const { view, data } = useRun()
   const { settings } = state
   const { manifest } = data
-  const timing = ruleTiming(result.rebalanceRule)
+  const timing = ruleTiming(result.rebalanceRule, settings.contributionPolicy)
   const { used, other } = splitAssumptions(Object.keys(manifest.assumptions), view.results, {
     fxMatters: settings.displayCurrency === 'KRW' || settings.inputCurrency === 'KRW',
     realMatters: settings.real,

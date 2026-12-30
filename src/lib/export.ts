@@ -125,13 +125,20 @@ function holdings(result: BacktestResult): string {
   return result.assetIds.map((id, i) => `${id} ${round((result.targetWeights[i] ?? 0) * 100, 2)}`).join(' / ')
 }
 
-/** Names are made unique so two columns never carry the same header. */
+/** Names are made unique so two columns never carry the same header, avoiding collisions with existing numbered names. */
 export function uniqueNames(names: readonly string[]): string[] {
-  const seen = new Map<string, number>()
+  const reserved = new Set(names)
+  const used = new Set<string>()
   return names.map((name) => {
-    const count = (seen.get(name) ?? 0) + 1
-    seen.set(name, count)
-    return count === 1 ? name : `${name} (${count})`
+    if (!used.has(name)) {
+      used.add(name)
+      return name
+    }
+    let n = 2
+    while (used.has(`${name} (${n})`) || reserved.has(`${name} (${n})`)) n++
+    const next = `${name} (${n})`
+    used.add(next)
+    return next
   })
 }
 

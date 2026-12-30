@@ -40,12 +40,17 @@ export function PushToggle() {
     setBusy(true)
     setPressed(true)
     setError('')
+    let ok = false
     try {
       await enablePush(gateway)
+      ok = true
     } catch (e) {
       setError(e instanceof PushError ? FAILURE_TEXT[e.reason] : errorText(e))
+      if (e instanceof PushError && e.reason === 'blocked') setState('blocked')
+      else if (e instanceof PushError && e.reason === 'unsupported') setState('unsupported')
+      else setState('off')
     }
-    setState(await readPushState())
+    if (ok) setState(await readPushState())
     setBusy(false)
   }
 

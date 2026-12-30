@@ -7,6 +7,7 @@
 
 import type { LineSeriesOption } from 'echarts'
 import { downsampleIndices } from '../../lib/downsample'
+import { uniqueNames } from '../../lib/export'
 import { DATA_LEVELS, type DataLevel, type Segment } from '../../engine/types'
 import type { ChartTheme } from '../../lib/theme'
 import { dateToUtc, utcToDate } from './chartBase'
@@ -328,15 +329,7 @@ export function zoneMarks(
 
 /* ------------------------------------------------------------------ series naming and legend */
 
-/** Series names the legend and the tooltip can tell apart: a repeated portfolio name gets ` (2)`, ` (3)`. */
-export function uniqueNames(names: readonly string[]): string[] {
-  const seen = new Map<string, number>()
-  return names.map((name) => {
-    const count = (seen.get(name) ?? 0) + 1
-    seen.set(name, count)
-    return count === 1 ? name : `${name} (${count})`
-  })
-}
+export { uniqueNames }
 
 /** The in-chart legend. Local to the chart, so a PNG export carries the names. */
 export function seriesLegend(names: readonly string[], theme: ChartTheme) {

@@ -70,5 +70,11 @@ export async function enablePush(gateway: Gateway): Promise<void> {
     existing = null
   }
   const subscription = existing ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted.buffer as ArrayBuffer }))
-  await gateway.postSubscribe(subscriptionJson(subscription))
+  try {
+    await gateway.postSubscribe(subscriptionJson(subscription))
+  } catch (error) {
+    // Undo the browser subscription so the device does not look enabled when the server did not record it.
+    await subscription.unsubscribe().catch(() => undefined)
+    throw error
+  }
 }

@@ -599,7 +599,7 @@ function Conditions({ draft }: { draft: PortfolioDraft | null }) {
       <section className="plate panel" aria-label="리밸런싱" data-testid="rebalance-controls">
         <div className="title-tip">
           <h3 className="panel__title">리밸런싱</h3>
-          <HelpTip title="리밸런싱" paragraphs={[`실행 시점: ${ruleTiming(own ?? settings.rebalance).execution}`, `비용 반영: ${ruleTiming(own ?? settings.rebalance).cost}`]} />
+          <HelpTip title="리밸런싱" paragraphs={[`실행 시점: ${ruleTiming(own ?? settings.rebalance, settings.contributionPolicy).execution}`, `비용 반영: ${ruleTiming(own ?? settings.rebalance, settings.contributionPolicy).cost}`]} />
         </div>
         {/* A portfolio with its own rule ignores the common one, so the rule edited here is its own. */}
         <RuleEditor

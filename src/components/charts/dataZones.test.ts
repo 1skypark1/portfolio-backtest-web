@@ -156,8 +156,10 @@ describe('zoneMarks', () => {
 })
 
 describe('uniqueNames', () => {
-  it('numbers repeats so the legend can tell them apart', () => {
+  it('numbers repeats so the legend can tell them apart and avoids existing numbered names', () => {
     expect(uniqueNames(['a', 'b', 'a', 'a'])).toEqual(['a', 'b', 'a (2)', 'a (3)'])
+    expect(uniqueNames(['A', 'A', 'A (2)'])).toEqual(['A', 'A (3)', 'A (2)'])
+    expect(uniqueNames(['A (2)', 'A', 'A'])).toEqual(['A (2)', 'A', 'A (3)'])
   })
 })
 

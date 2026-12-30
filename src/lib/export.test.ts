@@ -64,6 +64,8 @@ describe('toCsv and the byte order mark', () => {
 describe('names and files', () => {
   it('makes duplicate names unique', () => {
     expect(uniqueNames(['A', 'B', 'A', 'A'])).toEqual(['A', 'B', 'A (2)', 'A (3)'])
+    expect(uniqueNames(['A', 'A', 'A (2)'])).toEqual(['A', 'A (3)', 'A (2)'])
+    expect(uniqueNames(['A (2)', 'A', 'A'])).toEqual(['A (2)', 'A', 'A (3)'])
   })
 
   it('names files by period, with the mode when it is actual-only', () => {

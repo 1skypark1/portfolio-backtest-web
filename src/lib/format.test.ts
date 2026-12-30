@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compactAmount, createMoney, fullAmount, pct, ratio, sharePct, signedPct, taxText } from './format'
+import { compactAmount, createMoney, fullAmount, pct, ratio, sharePct, signedPct, taxText, tone } from './format'
 
 describe('format', () => {
   it('drops the sign when rounding leaves nothing but zeros', () => {
@@ -71,5 +71,14 @@ describe('taxText', () => {
     expect(taxText(krw, 1_234_000)).toBe('₩1,234,000')
     expect(taxText(krw, 0)).toBe('₩0')
     expect(taxText(krw, -0.2)).toBe('₩0')
+  })
+})
+
+describe('tone', () => {
+  it('matches pct rounding symmetry at negative half-basis-point boundaries', () => {
+    expect(pct(-0.00005)).toBe('−0.01%')
+    expect(tone(-0.00005)).toBe('down')
+    expect(tone(0.00005)).toBe('up')
+    expect(tone(-0.00004)).toBe('flat')
   })
 })
