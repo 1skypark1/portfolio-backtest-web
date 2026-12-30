@@ -49,23 +49,19 @@ export function bpToPercentText(bp: number): string {
 export function formFromTarget(current: Target | null): TargetForm {
   const form = emptyForm()
   if (!current) return form
-  const rule = { ...form.rule }
+  const rule = { ...form.rule, kind: current.rule.kind }
   switch (current.rule.kind) {
     case 'none':
-      rule.kind = 'none'
       break
     case 'calendar':
-      rule.kind = 'calendar'
       rule.period = current.rule.period
       break
     case 'interval':
-      rule.kind = 'interval'
       rule.months = String(current.rule.months)
       rule.startMonth = current.rule.startMonth
       break
     case 'band':
     case 'composite':
-      rule.kind = current.rule.kind
       rule.bandPct = bpToPercentText(current.rule.bandBp)
       rule.policy = current.rule.policy
       break
