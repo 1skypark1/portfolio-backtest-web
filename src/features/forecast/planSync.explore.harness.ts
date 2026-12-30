@@ -356,7 +356,12 @@ function keyOf(w: World, textId: (text: string | null) => number | null): string
     base && { ...base, text: textId(base.text), version: rank(base.version) },
     other && { ...other, text: textId(other.text), version: rank(other.version) },
     locked && { ...locked, version: rank(locked.version) },
-    pending.map((p) => ({ ...p, text: textId(p.text), base: rank(p.base) })),
+    pending.map((p) => ({
+      ...p,
+      text: textId(p.text),
+      base: rank(p.base),
+      generation: p.generation !== undefined ? p.generation === w.client.generation : undefined,
+    })),
     wipes > 0,
     // the wording reads these notes
     note?.kind === 'deleted' || note?.kind === 'reappeared' ? note.kind : null,
@@ -366,7 +371,7 @@ function keyOf(w: World, textId: (text: string | null) => number | null): string
       text: 'text' in op ? textId(op.text) : undefined,
       id: 0,
       base: rank(opBase),
-      generation: 'generation' in op && op.generation !== undefined ? op.generation === w.client.generation : undefined,
+      generation: 'generation' in op ? op.generation === w.client.generation : undefined,
     },
     [rank(w.server.version), textId(w.server.text)],
     w.unreadable,

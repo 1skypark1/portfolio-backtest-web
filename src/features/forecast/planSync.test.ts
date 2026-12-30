@@ -872,6 +872,26 @@ describe('the cells a load could not read stay named until the plan is saved or 
     s.saved(7)
     expect([cashOf(s), s.state.unread, isSaved(s.state), canSave(s.state)]).toEqual([150, [], true, false])
   })
+
+  it('through a later check after verify failed when the replaced document has the same serialized body', () => {
+    const s = inStep(100)
+    s.type(150)
+    s.send({ type: 'save' })
+    s.send({ type: 'replace', form: cash(150), paths: ['inflationPct'] })
+    s.fail(0, 'timeout')
+    s.fail(0, 'network')
+    s.send({ type: 'check' })
+    s.got(6, 150)
+    expect([cashOf(s), s.state.unread, isSaved(s.state)]).toEqual([150, ['inflationPct'], true])
+
+    const same = loadedWithAWrongCell()
+    same.send({ type: 'save' })
+    same.fail(0, 'timeout')
+    same.fail(0, 'network')
+    same.send({ type: 'check' })
+    same.got(6, 100)
+    expect([cashOf(same), same.state.unread, isSaved(same.state)]).toEqual([100, [], true])
+  })
 })
 
 describe('being told that the session ended elsewhere (a log out, a 401 another read got)', () => {
