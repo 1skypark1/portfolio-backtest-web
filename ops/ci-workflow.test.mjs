@@ -171,31 +171,47 @@ test('every other check is in CI, behind the output of ops/ci-scope.sh that sele
   const pkg = JSON.parse(read('../package.json'))
   const inCheck = [...pkg.scripts.check.matchAll(/npm (?:run )?([\w:.-]+)/g)].map((m) => m[1])
   assert.deepEqual(inCheck, ['typecheck', 'test', 'test:rust', 'test:py', 'test:tools'], 'npm run check changed: change ci.yml with it')
-  const expected = {
-    linux: { 'npm run typecheck': 'typecheck', 'npm test': 'vitest', 'npm run test:py': 'pytest', 'npm run test:tools': 'tools', 'cargo deny --locked check': 'deny', 'npm run build:public': 'build' },
-  }
-  const gated = []
-  for (const [name, checks] of Object.entries(expected)) {
-    const all = steps(job(ci, name))
-    // The checkout brings both parents of the merge commit, and the choice comes before anything that depends on it.
-    assert.match(all[0], /actions\/checkout@[\s\S]*fetch-depth: 2$/m, `${name}: checkout`)
-    // Only a pull request asks. A develop push and a manual run leave every output empty, so every step runs, and no
-    // broken copy of the script can narrow them.
-    assert.match(all[1], /id: scope\n {8}if: github\.event_name == 'pull_request'\n {8}run: bash ops\/ci-scope\.sh "\$GITHUB_EVENT_NAME" >> "\$GITHUB_OUTPUT"\n/, `${name}: scope step`)
-    const seen = []
-    for (const step of all.slice(2)) {
-      // `!= 'false'`, not `== 'true'`: an output that is not there runs the step.
-      const cond = /^ {8}if: steps\.scope\.outputs\.(\w+) != 'false'$/m.exec(step)
-      assert.ok(cond, `${name}: a step without its condition: ${step.split('\n')[0]}`)
-      gated.push(cond[1])
-      const command = Object.keys(checks).find((c) => new RegExp(`(^|run: )\\s*${c}$`, 'm').test(step))
-      if (command) { assert.equal(cond[1], checks[command], `${name}: ${command}`); seen.push(command) }
-      else assert.equal(cond[1], name, `${name}: a setup step runs when the job has something to run: ${step.split('\n')[0]}`)
+  const linux = job(ci, 'linux')
+  const all = steps(linux)
+  // The checkout brings both parents of the merge commit, and the choice comes before anything that depends on it.
+  assert.match(all[0], /actions\/checkout@[\s\S]*fetch-depth: 2$/m, 'linux: checkout')
+  // Only a pull request asks. A develop push and a manual run leave every output empty, so every step runs, and no
+  // broken copy of the script can narrow them.
+  assert.match(all[1], /id: scope\n {8}if: github\.event_name == 'pull_request'\n {8}run: bash ops\/ci-scope\.sh "\$GITHUB_EVENT_NAME" >> "\$GITHUB_OUTPUT"\n/, 'linux: scope step')
+  const knownOutputs = new Set(scopeOutputs())
+  const gated = new Set()
+  for (const step of all.slice(2)) {
+    // Every step after scope is gated on `!= 'false'` (never `== 'true'`, so an unset output runs the step).
+    const cond = /^ {8}if: (.*)$/m.exec(step)
+    assert.ok(cond, `linux: a step without its condition: ${step.split('\n')[0]}`)
+    const clauses = cond[1].split(/\s*\|\|\s*/)
+    for (const clause of clauses) {
+      const m = /^steps\.scope\.outputs\.(\w+) != 'false'$/.exec(clause)
+      assert.ok(m, `linux: unexpected condition clause: ${clause}`)
+      assert.ok(knownOutputs.has(m[1]), `linux: unknown scope output ${m[1]}`)
+      gated.add(m[1])
     }
-    assert.deepEqual(seen.sort(), Object.keys(checks).sort(), `${name} lacks a check`)
   }
-  assert.deepEqual([...new Set(gated)].sort(), scopeOutputs().sort(), 'every output of ci-scope.sh gates a step, and no other name')
-  assert.match(job(ci, 'linux'), /^ +test ! -e dist\/data$/m, 'the public build must be checked for dist/data')
+  // Typecheck warms wasm before the parallel runner step; every other check is gated inside the parallel runner via env.
+  const typecheckStep = all.find((s) => /^name: Typecheck$/m.test(s))
+  assert.ok(typecheckStep && /if: steps\.scope\.outputs\.typecheck != 'false'/.test(typecheckStep) && /run: npm run typecheck/.test(typecheckStep))
+  const parallelStep = all.find((s) => /^name: Run checks in parallel$/m.test(s))
+  assert.ok(parallelStep && /if: steps\.scope\.outputs\.linux != 'false'/.test(parallelStep))
+  const parallelChecks = [
+    ['RUN_VITEST', 'vitest', /\bnpm test\b/],
+    ['RUN_PYTEST', 'pytest', /\.venv\/bin\/python -m pytest -q/],
+    ['RUN_TOOLS', 'tools', /\bnpm run test:tools\b/],
+    ['RUN_DENY', 'deny', /\bcargo deny --locked check\b/],
+    ['RUN_BUILD', 'build', /\bnpm run build:public\b/],
+  ]
+  for (const [envVar, output, cmdRe] of parallelChecks) {
+    assert.match(parallelStep, new RegExp(`^ {10}${envVar}: \\$\\{\\{ steps\\.scope\\.outputs\\.${output} \\}\\}$`, 'm'), `linux parallel: ${envVar}`)
+    assert.match(parallelStep, new RegExp(`\\$\\{?${envVar}(?::-)?\\}?"? != ['"]false['"]`), `linux parallel: ${envVar} guard`)
+    assert.match(parallelStep, cmdRe, `linux parallel: ${output} command`)
+    gated.add(output)
+  }
+  assert.deepEqual([...gated].sort(), [...knownOutputs].sort(), 'every output of ci-scope.sh gates a step, and no other name')
+  assert.match(linux, /^ +test ! -e dist\/data$/m, 'the public build must be checked for dist/data')
   // The secret scan has no condition: it runs for every change.
   const secrets = job(ci, 'secrets')
   assert.doesNotMatch(secrets, /^ +if:|ci-scope/m)
@@ -252,7 +268,7 @@ test('CI pins the tool versions that ops/ names', () => {
   assert.match(linux, /echo "\$RUNNER_TEMP\/shellcheck" >> "\$GITHUB_PATH"/)
   assert.match(linux, new RegExp(`key: pbl-tool-cache-shellcheck-${escapeDots(shellcheck)}$`, 'm'))
   // The PATH entry exists before the tool tests, which require this shellcheck.
-  assert.ok(linux.indexOf('name: shellcheck ') < linux.indexOf('run: npm run test:tools'))
+  assert.ok(linux.indexOf('name: shellcheck ') < linux.indexOf('npm run test:tools'))
   assert.match(linux, new RegExp(`tool: cargo-deny@${escapeDots(cargoDeny)},wasm-bindgen-cli@${escapeDots(bindgen)}$`, 'm'))
   // A pinned tool that is missing fails the step instead of building from source.
   assert.match(linux, /fallback: none/)
