@@ -218,6 +218,13 @@ def test_daily_move_just_above_decimal_boundary_fails(tmp_path):
     assert checked(layout, config=with_config(AAA={"maxDailyMove": 0.06}))["AAA"]["check"]["state"] == "needsReview"
 
 
+def test_daily_move_sees_an_excess_the_float_quotient_rounds_away():
+    # The raw cache rounds this last digit off, so the function is called directly.
+    levels = [35.0, 30.099999999999998]
+    assert not abs(levels[1] / levels[0] - 1) > 0.14
+    assert len(market_module._daily_move(["2020-12-31", "2021-01-04"], levels, 0.14)) == 1
+
+
 def test_daily_move_looks_at_the_whole_series_not_only_the_recent_days(tmp_path):
     layout = raw_cache(tmp_path)
     dates = ["2019-03-01", "2019-03-04", "2019-03-05", "2020-12-31", "2021-01-04"]

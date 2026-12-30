@@ -2059,14 +2059,14 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
                 differences.append(f"{where}.{field}: {label} output has {type(estimate[field]).__name__}, expected dict")
         rows = estimate.get("byYear")
         if isinstance(rows, list):
-            seen_years: set[Any] = set()
+            seen_years: list[Any] = []  # a malformed year may not be hashable
             for row in rows:
                 if isinstance(row, dict):
                     year = row.get("year")
                     if year in seen_years:
                         differences.append(f"{where}.byYear.{year}: duplicate year in {label} output")
                     else:
-                        seen_years.add(year)
+                        seen_years.append(year)
                     differences += _keys_differences(f"{where}.byYear.{year}", row, ESTIMATE_YEAR_FIELDS, label)
                 else:
                     differences.append(f"{where}.byYear: {label} output has a {type(row).__name__} row, expected dict")

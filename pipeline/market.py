@@ -320,7 +320,8 @@ def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str
     usable = (prev > 0) & (cur > 0)
     moves = np.zeros(len(prev))
     moves[usable] = cur[usable] / prev[usable] - 1
-    over = np.flatnonzero(usable & (np.abs(moves) > limit))
+    # The float division can land on either side of the limit, so near ones are kept for the exact comparison below.
+    over = np.flatnonzero(usable & (np.abs(moves) > limit - 1e-9))
     if len(over) == 0:
         return []
     limit_dec = Decimal(str(limit))
