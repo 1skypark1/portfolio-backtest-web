@@ -12,10 +12,15 @@ from pipeline.sources.other import parse_h10, parse_ishares_distributions
 from pipeline.sources.yahoo import parse_chart
 from pipeline.validation import (
     Report,
+    _check_fx_cpi,
+    _check_gold,
     _check_peers,
+    _check_risk_free,
+    _check_scalar_crosschecks,
     _first_choice_last,
     check_abnormal_prices,
     check_adj_vs_dividends,
+    check_duplicate_amounts,
     check_duplicates,
     check_missing_sessions,
     check_non_event_drift,
@@ -258,3 +263,163 @@ def test_first_choice_last_is_none_when_another_source_leads():
     registry = {"series": {"CPI": {"sources": [{"symbol": "CPIAUCSL"}]}}}
     used = {"series": {"CPI": [{"role": "primary", "symbol": "CUUR0000SA0", "usedLast": "2021-01"}]}}
     assert _first_choice_last(used, registry, "CPI") is None
+
+
+def _div_frame(pairs: list[tuple[str, float]]) -> pd.DataFrame:
+    return pd.DataFrame({
+        "date": [d for d, _ in pairs],
+        "dividend": [a for _, a in pairs],
+        "capital_gain": [0.0] * len(pairs),
+    })
+
+
+def test_duplicate_amounts_catches_non_adjacent_pattern_and_boundaries():
+    # A, B, A within 20 calendar days must fail.
+    raw = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-15", 1.0)])
+    passed, detail = check_duplicate_amounts(raw)
+    assert not passed and "1쌍" in detail and "2024-01-01/2024-01-15" in detail
+
+    # Exact 20-day boundary fails; 21-day boundary passes.
+    at_limit = _div_frame([("2024-01-01", 1.0), ("2024-01-10", 2.0), ("2024-01-21", 1.0)])
+    assert not check_duplicate_amounts(at_limit)[0]
+    past_limit = _div_frame([("2024-01-01", 1.0), ("2024-01-10", 2.0), ("2024-01-22", 1.0)])
+    assert check_duplicate_amounts(past_limit)[0]
+
+    # Amount tolerance boundary: 1e-6 flags, 2e-6 passes.
+    within_tol = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-10", 1.0 + 1e-6)])
+    assert not check_duplicate_amounts(within_tol)[0]
+    outside_tol = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-10", 1.0 + 2e-6)])
+    assert check_duplicate_amounts(outside_tol)[0]
+
+    # Unsorted input still detects the non-adjacent duplicate.
+    unsorted = _div_frame([("2024-01-15", 1.0), ("2024-01-05", 2.0), ("2024-01-01", 1.0)])
+    assert not check_duplicate_amounts(unsorted)[0]
+
+    # Multiple duplicates in one window are all counted (3 pairs among three 1.0 rows).
+    triple = _div_frame([("2024-01-01", 1.0), ("2024-01-03", 2.0), ("2024-01-06", 1.0), ("2024-01-10", 1.0)])
+    passed, detail = check_duplicate_amounts(triple)
+    assert not passed and "3쌍" in detail
+
+    # Normal distinct dividends within 20 days pass.
+    distinct = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-10", 3.0)])
+    assert check_duplicate_amounts(distinct)[0]
+
+
+def _tbill_return(rate_pct: float, delta_days: int = 1, maturity: int = 91, basis: int = 360) -> float:
+    price = 1 - rate_pct / 100 * maturity / basis
+    return (1 / price) ** (delta_days / maturity) - 1
+
+
+def _minimal_bundle(dates: list[str], scalars: dict, used_series: dict | None = None):
+    return SimpleNamespace(
+        dates=dates,
+        scalars=scalars,
+        used={"series": used_series or {}},
+        gold_stale=np.zeros(len(dates), dtype=bool),
+        registry={
+            "maxCarrySessions": 5,
+            "parameters": {"tbill": {"maturityDays": 91, "dayCountBasis": 360}},
+            "series": {
+                "CPI": {"explainedMissingMonths": {}},
+                "GOLD": {"requiredThrough": dates[-1]},
+                "USDKRW": {"sources": [{"symbol": "DEXKOUS"}], "crossChecks": [{"symbol": "KRW=X", "unit": "pct", "maxMeanAbsDiff": 1.0}]},
+            },
+        },
+        source_label=lambda _sid: "test-source",
+        primary=lambda sid: (
+            [{"adapter": "gold_mirror", "symbol": "lbma_gold_daily"}] if sid == "GOLD"
+            else [{"seasonallyAdjusted": True}] if sid == "CPI"
+            else [{"symbol": "DEXKOUS"}]
+        ),
+    )
+
+
+def test_riskfree_recompute_rejects_missing_prior_observation_and_future_value():
+    dates = ["2024-01-02", "2024-01-03", "2024-01-04"]
+    # Only a future observation exists (2024-01-10 = 5.0%); there is no observation on or before 2024-01-02 or 2024-01-03.
+    rate = pd.Series([5.0], index=["2024-01-10"])
+    poisoned = _tbill_return(5.0, delta_days=1)
+    riskfree = pd.DataFrame({"date": dates, "return": [np.nan, poisoned, poisoned]})
+    report = Report()
+    _check_risk_free(report, _minimal_bundle(dates, {"TBILL3M": rate}), riskfree)
+    checks = {c["name"]: c for c in report.checks}
+    assert not checks["riskfree.no_lookahead_recompute"]["passed"]
+    assert "불일치 2일" in checks["riskfree.no_lookahead_recompute"]["detail"]
+
+    # Empty observation series with a stored non-NaN value must fail, not crash.
+    report_empty_obs = Report()
+    _check_risk_free(report_empty_obs, _minimal_bundle(dates, {"TBILL3M": pd.Series(dtype=float)}), riskfree)
+    checks_empty = {c["name"]: c for c in report_empty_obs.checks}
+    assert not checks_empty["riskfree.no_lookahead_recompute"]["passed"]
+    assert "불일치 2일" in checks_empty["riskfree.no_lookahead_recompute"]["detail"]
+
+    # Normal case: prior observations match stored values; using same-day value fails.
+    good_rate = pd.Series([4.0, 5.0], index=["2024-01-02", "2024-01-03"])
+    good_rf = pd.DataFrame({"date": dates, "return": [np.nan, _tbill_return(4.0, 1), _tbill_return(5.0, 1)]})
+    report_ok = Report()
+    _check_risk_free(report_ok, _minimal_bundle(dates, {"TBILL3M": good_rate}), good_rf)
+    assert all(c["passed"] for c in report_ok.checks)
+
+
+def test_riskfree_and_fx_cpi_all_missing_report_failure_without_crashing():
+    dates = ["2024-01-02", "2024-01-03", "2024-01-04"]
+    bundle = _minimal_bundle(dates, {"TBILL3M": pd.Series(dtype=float)})
+
+    rf_report = Report()
+    _check_risk_free(rf_report, bundle, pd.DataFrame({"date": dates, "return": [np.nan, np.nan, np.nan]}))
+    rf_checks = {c["name"]: c for c in rf_report.checks}
+    assert not rf_checks["riskfree.coverage"]["passed"]
+    assert not rf_checks["riskfree.range"]["passed"]
+    assert rf_checks["riskfree.no_lookahead_recompute"]["passed"]
+
+    fx_report = Report()
+    empty_cpi = pd.DataFrame({"month": pd.Series(dtype=str), "value": pd.Series(dtype=float)})
+    _check_fx_cpi(fx_report, bundle, pd.DataFrame({"date": dates, "usdkrw": [np.nan, np.nan, np.nan]}), empty_cpi)
+    fx_checks = {c["name"]: c for c in fx_report.checks}
+    assert not fx_checks["fx.coverage"]["passed"]
+    assert not fx_checks["fx.range"]["passed"]
+    assert not fx_checks["fx.continuity"]["passed"]
+    assert not fx_checks["cpi.missing_months"]["passed"]
+    assert not fx_checks["cpi.positive"]["passed"]
+    assert fx_checks["cpi.latest_month"]["passed"]
+
+    # Single valid FX observation leaves moves all-NaN: continuity must fail without raising.
+    one_fx_report = Report()
+    valid_cpi = pd.DataFrame({"month": ["2024-01"], "value": [308.0]})
+    _check_fx_cpi(one_fx_report, bundle, pd.DataFrame({"date": dates, "usdkrw": [1300.0, np.nan, np.nan]}), valid_cpi)
+    one_fx_checks = {c["name"]: c for c in one_fx_report.checks}
+    assert one_fx_checks["fx.range"]["passed"]
+    assert not one_fx_checks["fx.continuity"]["passed"]
+    assert one_fx_checks["cpi.missing_months"]["passed"]
+    assert one_fx_checks["cpi.positive"]["passed"]
+
+
+def test_gold_and_scalar_crosschecks_with_empty_intersection_do_not_crash(monkeypatch):
+    dates = ["2024-01-02", "2024-01-03", "2024-01-04"]
+    gold = pd.Series([2000.0, 2010.0, 2020.0], index=dates)
+    fx = pd.Series([1300.0, 1305.0, 1310.0], index=dates)
+    used_series = {
+        "GOLD": [
+            {"role": "gold_daily", "sourceKey": "yahoo", "symbol": "GC=F"},
+            {"role": "gold_monthly", "sourceKey": "monthly", "symbol": "datasets_gold_monthly"},
+        ],
+        "USDKRW": [
+            {"role": "crossCheck", "sourceKey": "yahoo", "symbol": "KRW=X"},
+        ],
+    }
+    bundle = _minimal_bundle(dates, {"GOLD": gold, "USDKRW": fx}, used_series=used_series)
+    # Disjoint dates (and distinct months for gold_monthly) so every joined frame is empty.
+    disjoint = pd.DataFrame({"date": ["2010-01-04", "2010-02-05"], "value": [1000.0, 1010.0]})
+    monkeypatch.setattr("pipeline.validation.read_raw", lambda *_args, **_kwargs: (disjoint, {}))
+    layout = SimpleNamespace(raw_dir=None)
+
+    gold_report = Report()
+    _check_gold(gold_report, bundle, layout)
+    gold_checks = {c["name"]: c for c in gold_report.checks}
+    assert not gold_checks["gold.cross_check_gc"]["passed"]
+    assert not gold_checks["gold.cross_check_monthly"]["passed"]
+
+    scalar_report = Report()
+    _check_scalar_crosschecks(scalar_report, bundle, layout)
+    scalar_checks = {c["name"]: c for c in scalar_report.checks}
+    assert not scalar_checks["xcheck.USDKRW.KRW=X"]["passed"]
