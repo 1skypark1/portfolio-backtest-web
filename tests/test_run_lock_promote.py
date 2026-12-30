@@ -500,7 +500,7 @@ def test_run_update_reports_incomplete_recovery_when_journal_remains(project, mo
 
     assert code == 1
     assert project.promote_journal_path.exists()
-    assert any("복구 미완료" in line and "다음 실행이 저널로 복구" in line for line in lines), lines
+    assert any("복구 미완료" in line and "다음 실행이 저널로 다시 시도" in line for line in lines), lines
     assert not any("그대로 둠" in line for line in lines), lines
     record = read_json(project.reports_dir / "last_run.json")
     assert record["status"] == "failed"

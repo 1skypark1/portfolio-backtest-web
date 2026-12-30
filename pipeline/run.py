@@ -529,7 +529,7 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
             return 1
         detail = f"{type(exc).__name__}: {exc}"
         if journal_left:
-            record["error"] = f"복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 복구): {detail}"
+            record["error"] = f"복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 다시 시도, 같은 원인이면 사람이 확인): {detail}"
         else:
             record["error"] = detail
         if ctx is not None:
@@ -541,7 +541,7 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
         record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         _record_run(layout, record)
         if journal_left:
-            log(f"업데이트 실패, 복구 미완료({layout.promote_journal_path} 남음). 다음 실행이 저널로 복구함. 원인: {record['error']}")
+            log(f"업데이트 실패, 복구 미완료({layout.promote_journal_path} 남음). 다음 실행이 저널로 다시 시도함, 같은 원인으로 또 실패하면 사람이 확인해야 함. 원인: {record['error']}")
         else:
             log(f"업데이트 실패, data/normalized와 public/data는 그대로 둠. 원인: {record['error']}")
         return 1
@@ -552,7 +552,7 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
                 prefix = "승격 후 중단됨"
                 record["status"] = "ok"
             elif journal_left:
-                prefix = f"중단됨, 복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 복구)"
+                prefix = f"중단됨, 복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 다시 시도, 같은 원인이면 사람이 확인)"
             else:
                 prefix = "중단됨"
             record["error"] = f"{prefix}: {type(exc).__name__}"
