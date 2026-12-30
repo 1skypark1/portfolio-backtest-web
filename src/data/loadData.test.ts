@@ -105,6 +105,39 @@ describe('loadData', () => {
       expect(result.problems[0]).toContain('2019-12-31')
     }
   })
+
+  it('refuses served data when validation.passed is false and keeps old valid data ready', async () => {
+    const failedManifest: Manifest = {
+      ...manifest(),
+      validation: {
+        passed: false,
+        checkedAt: generatedAt,
+        checks: [{ name: 'returns.range', passed: false, detail: 'bad return' }],
+      },
+    }
+    const failed = await loadData(
+      '/d/',
+      fakeFetch({
+        '/d/dataset.json': () => Response.json(dataset()),
+        '/d/manifest.json': () => Response.json(failedManifest),
+      }),
+    )
+    expect(failed.status).toBe('missing')
+    if (failed.status === 'missing') {
+      expect(failed.invalid).toBe(true)
+      expect(failed.problems[0]).toContain('1건 실패')
+      expect(failed.problems[0]).toContain('returns.range')
+    }
+
+    const oldValid = await loadData(
+      '/d/',
+      fakeFetch({
+        '/d/dataset.json': () => Response.json({ ...dataset(), generatedAt: '2020-01-06T09:00:00Z' }),
+        '/d/manifest.json': () => Response.json({ ...manifest(), generatedAt: '2020-01-06T09:00:00Z' }),
+      }),
+    )
+    expect(oldValid.status).toBe('ready')
+  })
 })
 
 describe('validation', () => {

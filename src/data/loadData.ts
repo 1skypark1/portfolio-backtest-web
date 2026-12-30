@@ -103,6 +103,16 @@ function validationFailureMessage(validation: Manifest['validation']): string {
   return `manifest.json의 데이터 검증이 ${failed.length}건 실패했습니다${summary}. 데이터를 다시 만든 뒤 같은 실행의 두 파일을 쓰세요.`
 }
 
+function dataCheckProblems(dataset: Dataset, manifest: Manifest, generatedMismatchMessage: string): string[] {
+  const problems: string[] = []
+  if (!manifest.validation.passed) problems.push(validationFailureMessage(manifest.validation))
+  const mismatch = pairError(dataset, manifest)
+  if (mismatch) problems.push(mismatch)
+  const generatedProblem = generatedAtError(dataset, manifest, generatedMismatchMessage)
+  if (generatedProblem) problems.push(generatedProblem)
+  return problems
+}
+
 /** Shape-checks both documents (the dataset by the engine, which freezes it when it passes) and pairs them, or returns every problem found. */
 export async function parseData(datasetValue: unknown, manifestValue: unknown): Promise<ParsedData> {
   const problems: string[] = []
@@ -119,16 +129,12 @@ export async function parseData(datasetValue: unknown, manifestValue: unknown): 
   if (problems.length > 0) return { problems }
   const dataset = datasetValue as Dataset
   const manifest = manifestValue as Manifest
-  if (!manifest.validation.passed) problems.push(validationFailureMessage(manifest.validation))
-  const mismatch = pairError(dataset, manifest)
-  if (mismatch) problems.push(mismatch)
-  const generatedProblem = generatedAtError(
+  const checkProblems = dataCheckProblems(
     dataset,
     manifest,
     `dataset.json과 manifest.json의 생성 시각이 다릅니다(dataset.json: ${dataset.generatedAt}, manifest.json: ${manifest.generatedAt}). 같은 실행에서 만든 두 파일을 쓰세요.`,
   )
-  if (generatedProblem) problems.push(generatedProblem)
-  if (problems.length > 0) return { problems }
+  if (checkProblems.length > 0) return { problems: checkProblems }
   return { data: { dataset, manifest } }
 }
 
@@ -198,14 +204,13 @@ async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<L
   if (problems.length > 0) return { status: 'missing', baseUrl, problems, invalid: true }
   const parsedDataset = dataset.value as Dataset
   const parsedManifest = manifest.value as Manifest
-  const mismatch = pairError(parsedDataset, parsedManifest)
-  if (mismatch) return { status: 'missing', baseUrl, problems: [mismatch], invalid: true }
-  const generatedProblem = generatedAtError(
+  // A publish can replace the two files between requests, even when the market cutoff stayed the same.
+  const checkProblems = dataCheckProblems(
     parsedDataset,
     parsedManifest,
     'dataset.json과 manifest.json의 생성 시각이 다릅니다. 앱에 다시 돌아오면 서버 파일을 재확인합니다.',
   )
-  if (generatedProblem) return { status: 'missing', baseUrl, problems: [generatedProblem], invalid: true }
+  if (checkProblems.length > 0) return { status: 'missing', baseUrl, problems: checkProblems, invalid: true }
   deepFreeze(parsedDataset)
   return { status: 'ready', data: { dataset: parsedDataset, manifest: parsedManifest, origin: 'served' } }
 }
