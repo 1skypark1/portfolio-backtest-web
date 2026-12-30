@@ -132,7 +132,7 @@ for (const [from, hash] of FROM) {
     await page.waitForTimeout(300)
     expect(callsTo(gw, 'GET', '/api/v1/status'), 'no read after the 401').toHaveLength(reads)
     if (!hash) await expect(page.getByTestId('login')).toContainText('로그인이 끝났습니다')
-    for (const id of ['market', 'lab', 'home']) {
+    for (const id of ['market', 'lab', 'forecast', 'home']) {
       await tab(page, id)
       await expect(page.getByTestId('halt-failed'), id).toContainText(REFUSED)
       await expect(page.getByTestId('halt-failed'), id).toBeInViewport()
@@ -718,7 +718,7 @@ async function leaveASentCancel(page: Page, gw: FakeGateway, hash: string) {
 async function saidOnce(page: Page, id: string, text: string): Promise<void> {
   const line = page.getByTestId(id)
   await expect(line).toContainText(text)
-  for (const name of ['market', 'lab', 'home']) {
+  for (const name of ['market', 'lab', 'forecast', 'home']) {
     await tab(page, name)
     await expect(line, name).toContainText(text)
     await expect(line, name).toBeInViewport()

@@ -119,7 +119,9 @@ test.describe('a notification tapped over the open screen (#170)', () => {
     await page.getByTestId('skip-confirm').focus()
     gw.force.set(`GET ${PLAN}`, { status: 500 })
     for (const again of [tapped, comeBack]) {
+      const before = callsTo(gw, 'GET', PLAN).length
       await again(page)
+      await expect.poll(() => callsTo(gw, 'GET', PLAN).length).toBeGreaterThan(before)
       await expect(page.getByTestId('plan-unread')).toContainText('계획을 다시 읽지 못했습니다')
       await expect(page.getByTestId('leg-row')).toBeVisible()
       await expect(notNow(page)).toHaveAttribute('data-why', 'unread')
@@ -292,12 +294,18 @@ test.describe('coming back to the app (#191)', () => {
     const old = JSON.stringify(gw.plan)
     let release = (): void => {}
     const held = new Promise<void>((resolve) => (release = resolve))
+    let markDone = (): void => {}
+    const oldDone = new Promise<void>((resolve) => (markDone = resolve))
     let first = true
     await page.route(`**${PLAN}`, async (route) => {
       if (!first) return route.fallback()
       first = false
-      await held
-      await route.fulfill({ contentType: 'application/json', body: old }).catch(() => {})
+      try {
+        await held
+        await route.fulfill({ contentType: 'application/json', body: old }).catch(() => {})
+      } finally {
+        markDone()
+      }
     })
     await comeBack(page)
     await expect.poll(() => first).toBe(false)
@@ -305,7 +313,8 @@ test.describe('coming back to the app (#191)', () => {
     await tapped(page)
     await expect(notNow(page)).toContainText('이미 모두 묶여')
     release()
-    await page.waitForTimeout(200)
+    await oldDone
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     await expect(notNow(page)).toContainText('이미 모두 묶여')
   })
 

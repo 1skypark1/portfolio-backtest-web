@@ -99,7 +99,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, {
     expect(found, 'a .shell rule inside the display-mode media query, and the base .shell rule').not.toBeNull()
     expect(found!.afterBase, 'the standalone .shell rule comes after the base one, or it loses on source order').toBe(true)
     await page.addStyleTag({ content: found!.cssText })
-    for (const tab of ['market', 'home', 'rebalance', 'log', 'lab']) {
+    for (const tab of ['market', 'home', 'rebalance', 'log', 'lab', 'forecast']) {
       await goTab(page, tab as 'home')
       expect(await contentTop(page), tab).toBe(STATUS_BAR + EDGE_CLEARANCE)
     }
@@ -138,11 +138,11 @@ for (const size of SIZES) {
       const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
       expect(navBottom, 'the tab bar stays on the bottom edge').toBe(size.height)
     }
-    for (const tab of ['market', 'home', 'rebalance', 'log']) {
+    for (const tab of ['market', 'home', 'rebalance', 'log', 'forecast']) {
       await goTab(page, tab as 'home')
       expect(await contentTop(page), tab).toBe(STATUS_BAR)
       // The account screens' own padding starts where the view does, not over the status bar.
-      if (tab !== 'market') expect(await topOf(page, '.acct:not(.mkt)'), `${tab} screen`).toBe(await topOf(page, '.view'))
+      if (tab !== 'market' && tab !== 'forecast') expect(await topOf(page, '.acct:not(.mkt)'), `${tab} screen`).toBe(await topOf(page, '.view'))
     }
   })
 }

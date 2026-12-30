@@ -3,7 +3,7 @@
 // Account screens run against the fake gateway (synthetic examples); the lab against the synthetic dataset.
 
 import type { Locator, Page } from '@playwright/test'
-import { callsTo, freshGateway, openGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { freshGateway, openGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
@@ -274,7 +274,7 @@ test.describe('the shared "?" on the account screens', () => {
     await expect(pop(page)).toContainText('같은 이유와 같은 이탈 종목이면')
     await page.mouse.click(5, 5)
     await expect(pop(page)).toHaveCount(0)
-    expect(callsTo(gw, 'POST', '/api/v1/skip')).toEqual([])
+    expect(gw.calls.filter((c) => c.method === 'POST' && c.path.includes('/skip'))).toEqual([])
   })
 
   test('a "?" in the push row is shown only while notifications are on', async ({ page }) => {

@@ -1,5 +1,6 @@
-// How long 탐색 and walk-forward take (docs/ROADMAP.md M4: "탐색 시간 실측 기록"). Not a gate: run `npm run perf:e2e`, with
-// PBL_REAL_DATA_DIR=/path/to/public/data for the real dataset. The numbers are the ones the panel itself prints.
+// How long 탐색 and walk-forward take (docs/ROADMAP.md M4: "탐색 시간 실측 기록"). Not a gate: run
+// `PBL_PERF=1 npx playwright test e2e/perf-explore.spec.ts`, with PBL_REAL_DATA_DIR=/path/to/public/data for the real
+// dataset. The numbers are the ones the panel itself prints.
 
 import { expect, test } from './fixtures'
 import { servePerfData } from './fixtures/perf-data'
