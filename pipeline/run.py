@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import shutil
 import signal
+import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -38,34 +41,20 @@ class UpdateLocked(RuntimeError):
     """Another update owns this tree. Nothing it is doing may be touched, including the run records."""
 
 
-@contextlib.contextmanager
-def update_lock(layout: Layout):
-    """One update at a time. A lock left by a dead process is taken over; a live one stops this run."""
-    path = layout.lock_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for _ in range(2):
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-        except FileExistsError:
-            if _holder_is_alive(path):
-                raise UpdateLocked(f"다른 업데이트가 실행 중: {path}") from None
-            path.unlink(missing_ok=True)
-            continue
-        with os.fdopen(fd, "w") as handle:
-            handle.write(str(os.getpid()))
-        break
-    else:
-        raise UpdateLocked(f"잠금을 얻지 못함: {path}")
-    try:
-        yield
-    finally:
-        path.unlink(missing_ok=True)
+def _file_id(st: os.stat_result) -> tuple[int, int]:
+    return (st.st_dev, st.st_ino)
 
 
-def _holder_is_alive(path: Path) -> bool:
+def _pid_is_alive(raw: str) -> bool:
     try:
-        pid = int(path.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
+        pid = int(raw.strip())
+    except ValueError:
+        return False
+    # The checkout guard reserves PID 1 across both normal operation and recovery.
+    if pid == 1:
+        return True
+    # os.kill(0, 0) and negative PIDs signal process groups, not a single lock owner.
+    if pid <= 0:
         return False
     try:
         os.kill(pid, 0)
@@ -74,6 +63,87 @@ def _holder_is_alive(path: Path) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _read_lock_content(fd: int) -> str:
+    os.lseek(fd, 0, os.SEEK_SET)
+    return os.read(fd, 64).decode("utf-8", errors="replace")
+
+
+def _write_temp_lock(directory: Path) -> Path:
+    fd, tmp_name = tempfile.mkstemp(prefix=".update.lock.", dir=directory)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return tmp
+
+
+def _unlink_if_same(path: Path, our_id: tuple[int, int]) -> None:
+    try:
+        if _file_id(os.lstat(path)) == our_id:
+            path.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass
+
+
+@contextlib.contextmanager
+def update_lock(layout: Layout):
+    """Take over a dead PID lock. Refuse a live owner or an empty lock with an unknown owner."""
+    path = layout.lock_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _write_temp_lock(path.parent)
+    our_id = _file_id(os.lstat(tmp))
+    acquired = False
+    try:
+        for _ in range(8):
+            try:
+                # Publish only after the PID is written so another run never sees an empty lock file.
+                os.link(tmp, path)
+            except FileExistsError:
+                try:
+                    fd = os.open(path, os.O_RDONLY)
+                except FileNotFoundError:
+                    continue
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    try:
+                        current = os.lstat(path)
+                    except FileNotFoundError:
+                        continue
+                    if _file_id(current) != _file_id(os.fstat(fd)):
+                        continue
+                    content = _read_lock_content(fd)
+                    if not content.strip():
+                        # An older writer can be paused between creating the file and writing its PID.
+                        # It does not take flock and could still resume, no matter how long we wait.
+                        raise UpdateLocked(f"업데이트 잠금의 소유자를 확인할 수 없음(빈 파일): {path}")
+                    if _pid_is_alive(content):
+                        raise UpdateLocked(f"다른 업데이트가 실행 중: {path}") from None
+                    # Replace under flock on the dead inode so racing takers cannot unlink a winner's new lock.
+                    os.replace(tmp, path)
+                    acquired = True
+                    break
+                finally:
+                    os.close(fd)
+            else:
+                acquired = True
+                break
+        else:
+            raise UpdateLocked(f"잠금을 얻지 못함: {path}")
+    except BaseException:
+        _unlink_if_same(path, our_id)
+        raise
+    finally:
+        tmp.unlink(missing_ok=True)
+    try:
+        yield
+    finally:
+        if acquired:
+            _unlink_if_same(path, our_id)
 
 
 def _prepare_stage(layout: Layout, mode: str, run_id: str) -> Layout:
@@ -230,6 +300,32 @@ def _copy_atomically(source: Path, target: Path) -> None:
     os.replace(partial, target)
 
 
+def _restore_targets(
+    layout: Layout,
+    backup_root: Path,
+    targets: list[list],
+    original_ids: dict[str, tuple[int, int]] | None = None,
+) -> None:
+    """Restore every target listed in the promote journal, leaving untouched targets alone."""
+    for name, existed in reversed(targets):
+        target, backup = layout.root / name, backup_root / name
+        if existed:
+            if original_ids is not None and name in original_ids:
+                try:
+                    if _file_id(os.lstat(target)) == original_ids[name]:
+                        continue
+                except FileNotFoundError:
+                    pass
+            # No backup means this target was never touched, or an earlier recovery already restored it.
+            if backup.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(backup, target)
+            elif not target.exists():
+                raise UpdateFailed(f"승격 복구에 필요한 기존 파일과 백업이 모두 없음: {name}")
+        else:
+            target.unlink(missing_ok=True)
+
+
 def recover_interrupted_promote(layout: Layout, log=print) -> bool:
     """A promote killed outright leaves its journal and backups behind. Put every file back before the stage is deleted."""
     path = layout.promote_journal_path
@@ -237,20 +333,13 @@ def recover_interrupted_promote(layout: Layout, log=print) -> bool:
         return False
     journal = json.loads(path.read_text(encoding="utf-8"))
     backup_root = layout.root / journal["backupRoot"]
-    for name, existed in journal["targets"]:
-        target, backup = layout.root / name, backup_root / name
-        if existed:
-            # No backup means this target was never touched, or an earlier recovery already restored it.
-            if backup.exists():
-                os.replace(backup, target)
-        else:
-            target.unlink(missing_ok=True)
+    _restore_targets(layout, backup_root, journal["targets"])
     path.unlink()
     log(f"중단된 승격 복구: 파일 {len(journal['targets'])}개를 이전 상태로 되돌림")
     return True
 
 
-def promote(stage: Layout, layout: Layout) -> None:
+def promote(stage: Layout, layout: Layout, *, before_commit: Callable[[], None] | None = None) -> None:
     """Move staged files into place with os.replace, restoring every file if any step fails or the run is interrupted.
 
     The journal is what a killed process cannot do for itself: the next run reads it and restores from the same backups.
@@ -266,38 +355,38 @@ def promote(stage: Layout, layout: Layout) -> None:
     keep = {target for _, target in pairs}
     leftovers = [path for tree in SYNCED_TREES if (layout.root / tree).exists()
                  for path in (layout.root / tree).rglob("*") if path.is_file() and path not in keep]
+    targets = [[str(target.relative_to(layout.root)), target.exists()] for _, target in pairs] + [[str(path.relative_to(layout.root)), True] for path in leftovers]
+    original_ids: dict[str, tuple[int, int]] = {}
     atomic_write_json(layout.promote_journal_path, {
         "backupRoot": str(backup_root.relative_to(layout.root)),
-        "targets": [[str(target.relative_to(layout.root)), target.exists()] for _, target in pairs] + [[str(path.relative_to(layout.root)), True] for path in leftovers],
+        "targets": targets,
     })
-    moved: list[tuple[Path, Path | None]] = []
-    removed: list[tuple[Path, Path]] = []
     try:
         for source, target in pairs:
-            backup = None
+            rel = str(target.relative_to(layout.root))
             if target.exists():
+                original_ids[rel] = _file_id(os.lstat(target))
                 backup = backup_root / target.relative_to(layout.root)
                 _copy_atomically(target, backup)
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(source, target)
-            moved.append((target, backup))
         for path in leftovers:
+            rel = str(path.relative_to(layout.root))
+            original_ids[rel] = _file_id(os.lstat(path))
             backup = backup_root / path.relative_to(layout.root)
             backup.parent.mkdir(parents=True, exist_ok=True)
             os.replace(path, backup)
-            removed.append((path, backup))
     except BaseException:
-        for target, backup in reversed(moved):
-            if backup is not None:
-                os.replace(backup, target)
-            else:
-                target.unlink(missing_ok=True)
-        for path, backup in removed:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(backup, path)
+        # Roll back from the persisted journal so an interrupt right after os.replace cannot skip a file,
+        # while inode checks avoid re-replacing targets that were never modified.
+        _restore_targets(layout, backup_root, targets, original_ids)
         layout.promote_journal_path.unlink(missing_ok=True)
         raise
-    layout.promote_journal_path.unlink(missing_ok=True)
+    # Journal deletion commits the promotion. Give the caller enough information to recognize a
+    # signal delivered after unlink has succeeded but before promote returns.
+    if before_commit is not None:
+        before_commit()
+    layout.promote_journal_path.unlink()
 
 
 def _read_state(layout: Layout) -> dict:
@@ -361,6 +450,13 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
     record = {"mode": mode, "status": "failed", "startedAt": started_iso, "finishedAt": None, "error": None, "cutoff": None, "attempts": [], "failedChecks": [], "initBaseline": init_baseline}
     ctx = None
     report: Report | None = None
+    promotion_ready = False
+    recorded = False
+
+    def ready_to_commit() -> None:
+        nonlocal promotion_ready
+        promotion_ready = True
+
     try:
         recover_interrupted_promote(layout, log)
         registry = load_registry(layout.registry_path)
@@ -410,15 +506,32 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
         state = _update_state(previous_state, ctx, registry, bundle, started_iso, mode)
         atomic_write_json(stage.state_path, state)
         check_stage_complete(stage, used)
-        promote(stage, layout)
+        promote(stage, layout, before_commit=ready_to_commit)
         record.update(status="ok", attempts=ctx.attempts, restatements=ctx.restatements, appended=ctx.appended, dataThrough=bundle.dates[-1], acceptedRestatement=accept_restatement)
         record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         _record_run(layout, record)
+        recorded = True
         shutil.rmtree(layout.staging_dir, ignore_errors=True)
         log(f"완료: 데이터 {bundle.dates[0]}~{bundle.dates[-1]}, 검사 {len(report.checks)}건 통과")
         return 0
-    except Exception as exc:  # any failure at all must end in a clear message, exit 1 and untouched data
-        record["error"] = f"{type(exc).__name__}: {exc}"
+    except Exception as exc:
+        journal_left = layout.promote_journal_path.exists()
+        if promotion_ready and not journal_left:
+            detail = f"{type(exc).__name__}: {exc}"
+            if not recorded:
+                record["status"] = "ok"
+                record["error"] = f"승격 후 기록 실패: {detail}"
+                record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+                with contextlib.suppress(Exception):
+                    _record_run(layout, record)
+            with contextlib.suppress(Exception):
+                log(f"데이터 승격은 완료됐으나 후처리 중 오류 발생(data/normalized와 public/data는 이미 갱신됨). 원인: {detail}")
+            return 1
+        detail = f"{type(exc).__name__}: {exc}"
+        if journal_left:
+            record["error"] = f"복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 다시 시도, 같은 원인이면 사람이 확인): {detail}"
+        else:
+            record["error"] = detail
         if ctx is not None:
             record["attempts"] = ctx.attempts
         if report is not None:
@@ -427,11 +540,23 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
                 log(f"  실패 {failure['name']}: {failure['detail']}")
         record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         _record_run(layout, record)
-        log(f"업데이트 실패, data/normalized와 public/data는 그대로 둠. 원인: {record['error']}")
+        if journal_left:
+            log(f"업데이트 실패, 복구 미완료({layout.promote_journal_path} 남음). 다음 실행이 저널로 다시 시도함, 같은 원인으로 또 실패하면 사람이 확인해야 함. 원인: {record['error']}")
+        else:
+            log(f"업데이트 실패, data/normalized와 public/data는 그대로 둠. 원인: {record['error']}")
         return 1
-    except BaseException as exc:  # Ctrl-C or SIGTERM: promote has already rolled back, so say what happened and keep exiting
-        record["error"] = f"중단됨: {type(exc).__name__}"
-        record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-        with contextlib.suppress(Exception):
-            _record_run(layout, record)
+    except BaseException as exc:  # Ctrl-C or SIGTERM: report whether recovery or commit already happened.
+        if not recorded:
+            journal_left = layout.promote_journal_path.exists()
+            if promotion_ready and not journal_left:
+                prefix = "승격 후 중단됨"
+                record["status"] = "ok"
+            elif journal_left:
+                prefix = f"중단됨, 복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 다시 시도, 같은 원인이면 사람이 확인)"
+            else:
+                prefix = "중단됨"
+            record["error"] = f"{prefix}: {type(exc).__name__}"
+            record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+            with contextlib.suppress(Exception):
+                _record_run(layout, record)
         raise
