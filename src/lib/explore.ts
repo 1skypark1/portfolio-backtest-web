@@ -263,10 +263,6 @@ export interface ExploreResult {
   jobs: number
 }
 
-export function splitDateFor(options: Pick<BacktestOptions, 'start' | 'end'>, holdoutYears: number): string {
-  return yearsBefore(options.end, holdoutYears)
-}
-
 /** Real-history share of a result, from its reliability breakdown. */
 export function actualShareOf(result: BacktestResult | ExploreSummary | null): number | null {
   if (!result) return null
@@ -276,7 +272,7 @@ export function actualShareOf(result: BacktestResult | ExploreSummary | null): n
 export async function explore(compare: Compare, params: ExploreParams, isCancelled: () => boolean, onProgress: (p: Progress) => void, now: () => number = () => performance.now()): Promise<ExploreResult> {
   const startedAt = now()
   const { candidates, options, objective } = params
-  const split = splitDateFor(options, params.holdoutYears)
+  const split = yearsBefore(options.end, params.holdoutYears)
   const windows: BacktestOptions[] = [
     options,
     { ...options, end: split },
@@ -410,10 +406,8 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
   const folds = planFolds(options.start, options.end, params.trainYears, params.testYears, params.dates)
   const total = folds.length * (candidates.length + 2)
   let done = 0
-  let jobs = 0
   const tick = (n: number): void => {
     done += n
-    jobs += n
     onProgress({ done, total })
   }
   const results: FoldResult[] = []
@@ -460,6 +454,6 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
     compared: both.length,
     distinctPicks: new Set(results.flatMap((r) => (r.chosen ? [JSON.stringify(r.chosen.varied)] : []))).size,
     elapsedMs: now() - startedAt,
-    jobs,
+    jobs: done,
   }
 }

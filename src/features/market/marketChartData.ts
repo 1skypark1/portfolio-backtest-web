@@ -7,9 +7,9 @@ import { niceExtent } from '../../components/charts/riskReturnData'
 import { plain } from '../../lib/format'
 import type { MarketSeries } from '../../lib/market'
 
-/** A 금리 자산 is drawn on a % axis. The type has only 'price' until the rate assets arrive, so the kind is compared as text. */
+/** A 금리 자산 is drawn on a % axis. */
 export function isRateSeries(series: MarketSeries): boolean {
-  return (series.kind as string) === 'rate'
+  return series.kind === 'rate'
 }
 
 /** The unit beside the phone's graph: dollars for what is bought with them. An index and an exchange rate are not. */

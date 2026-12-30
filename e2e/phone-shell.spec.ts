@@ -2,9 +2,8 @@
 // sheets. A phone is an app container narrower than 768; from 768 the six tabs stay.
 
 import type { Locator, Page } from '@playwright/test'
-import { documentText } from '../src/features/forecast/planDocument'
-import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
 import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { syntheticForecastDocument } from './fixtures/forecast-form'
 import { setHalted } from './fixtures/account/halted'
 import { expect, test } from './fixtures'
 import { faintText } from './contrast'
@@ -362,17 +361,6 @@ test('keeps the settings button of the lab and forecast displays from 768', asyn
   }
 })
 
-/** A synthetic life plan, so that the future screen has a result and its sheets. */
-const PLAN: ForecastForm = {
-  ...EMPTY_FORM,
-  currentAge: 35,
-  retirementAge: 55,
-  endAge: 90,
-  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: 123_456_789, growthKind: 'proxy', proxyId: 'SPY' }],
-  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: 7_654_321 }],
-  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: 3_333_333 }],
-}
-
 /**
  * The app at a width: a fraction of a pixel cannot be a viewport, so the app element is narrowed after it is up. The
  * clock stands before the example plan's cutoff, so that the steps to place it are on the screen too.
@@ -382,7 +370,7 @@ async function openAt(page: Page, width: number, gw = freshGateway()): Promise<v
   await page.setViewportSize({ width: Math.ceil(width), height: 900 })
   await open(page, gw)
   // After the fake gateway's routes, so that this one answers for the life plan.
-  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2000-01')) as object } }))
+  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: syntheticForecastDocument('2000-01') } }))
   if (!Number.isInteger(width)) await page.addStyleTag({ content: `.app { width: ${width}px !important; max-width: ${width}px !important }` })
   await page.getByTestId('tab-home').click()
   // A halted home has the plan folded away.

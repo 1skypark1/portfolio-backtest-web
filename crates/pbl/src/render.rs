@@ -13,7 +13,7 @@ pub struct Rendered {
     pub code: i32,
 }
 
-fn done(out: String) -> Rendered {
+pub(crate) fn done(out: String) -> Rendered {
     Rendered {
         out,
         err: String::new(),

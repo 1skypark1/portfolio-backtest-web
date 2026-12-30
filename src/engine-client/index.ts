@@ -12,17 +12,12 @@ export { EngineClient, FORECAST_CHANNEL } from './client'
 let shared: EngineClient | null = null
 
 export function getEngineClient(): EngineClient {
-  if (!shared) {
-    shared =
-      typeof Worker === 'undefined'
-        ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process' })
-        : new EngineClient({ transport: workerTransport, fallback: inProcessTransport() })
-  }
+  shared ??= ownClient()
   return shared
 }
 
-/** A forecast client: a Worker of its own where there is one, so that nothing it computes holds up anything else. */
-const ownClient = (timeoutMs: number): EngineClient =>
+/** Each client gets its own Worker where available. */
+const ownClient = (timeoutMs?: number): EngineClient =>
   typeof Worker === 'undefined'
     ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs })
     : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs })
@@ -146,10 +141,4 @@ export async function searchSharded(
     main: buildRetirementSearch(ages, mainSum, total, thresholdPct),
     lowered: buildRetirementSearch(ages, loweredSum, total, thresholdPct),
   }
-}
-
-/** For tests: replace or reset the shared client. */
-export function setEngineClient(client: EngineClient | null): void {
-  shared?.dispose()
-  shared = client
 }

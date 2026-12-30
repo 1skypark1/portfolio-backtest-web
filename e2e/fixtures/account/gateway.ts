@@ -73,6 +73,11 @@ export function callsTo(gw: FakeGateway, method: string, path: string): Call[] {
   return gw.calls.filter((c) => c.method === method && c.path === path)
 }
 
+export async function openGateway(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
+  await useGateway(page, gw)
+  await page.goto(`/${hash}`)
+}
+
 export async function useGateway(page: Page, gw: FakeGateway): Promise<void> {
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()

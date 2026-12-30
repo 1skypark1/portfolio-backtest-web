@@ -3,7 +3,7 @@
 // nothing to draw, and the message that holds the reason stays on the screen. The "?" explanations count as part of the screen.
 
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, openPanel } from './fixtures'
 import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD, NOTHING_TO_DRAW, REASON_IS_IN_THE_RESULT_LINE } from '../src/components/resultLine'
 import { placeWordsIn } from '../src/test-support/screenText'
 
@@ -22,8 +22,7 @@ type Case = 'no portfolio' | 'engine error' | 'failed portfolio'
 async function openLab(page: Page, kind: Case): Promise<void> {
   if (kind === 'engine error') await page.route('**/assets/worker-*.js', (route) => route.fulfill({ contentType: 'text/javascript', body: FAILING_WORKER }))
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   if (kind === 'engine error') {
     await expect(page.getByTestId('reliability-line')).toContainText(`${ENGINE_ERROR_LEAD} ${ENGINE_MESSAGE}`, { timeout: 20_000 })
     return
@@ -41,11 +40,6 @@ async function openLab(page: Page, kind: Case): Promise<void> {
   }
   await expect(page.getByTestId('reliability-line')).toContainText(NO_RESULT_LEAD)
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
-}
-
-async function openPanel(page: Page, key: 'comp' | 'res'): Promise<void> {
-  const button = page.locator(`.panelbar [data-p="${key}"]`)
-  if (await button.isVisible()) await button.click()
 }
 
 /** Splits screen text into the sentences that end in "다.". A "다." inside quotes (“결과가 없습니다.”) does not end one, and a label

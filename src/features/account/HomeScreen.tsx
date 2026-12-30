@@ -501,7 +501,6 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
   )
 }
 
-/** The account value over time, with its values and days beside the line. Deposits and withdrawals are in it. */
 /** The contents of a target in a few lines: weights, limits and the rule in words. */
 export function TargetSummary({ view }: { view: TargetView }) {
   return (

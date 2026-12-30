@@ -12,22 +12,17 @@ import { HelpTip } from './HelpTip'
 import { EXCLUDED_TABLE_NOTE } from './resultLine'
 import { useRun } from './RunContext'
 
-function extremeYear(result: BacktestResult, pickBest: boolean): string {
-  // Partial years are shown as the engine reports them, and marked, so they are not read as full calendar years.
+function extremeYear(result: BacktestResult, pickBest: boolean): BacktestResult['annualReturns'][number] | null {
   let chosen: BacktestResult['annualReturns'][number] | null = null
   for (const year of result.annualReturns) {
     if (!chosen || (pickBest ? year.return > chosen.return : year.return < chosen.return)) chosen = year
   }
-  if (!chosen) return MISSING
-  return `${signedPct(chosen.return)} (${chosen.period}${chosen.partial ? ' 일부' : ''})`
+  return chosen
 }
 
-function extremeValue(result: BacktestResult, pickBest: boolean): number | null {
-  let chosen: number | null = null
-  for (const year of result.annualReturns) {
-    if (chosen === null || (pickBest ? year.return > chosen : year.return < chosen)) chosen = year.return
-  }
-  return chosen
+function extremeYearText(year: ReturnType<typeof extremeYear>): string {
+  // Mark partial years so they are not read as full calendar years.
+  return year ? `${signedPct(year.return)} (${year.period}${year.partial ? ' 일부' : ''})` : MISSING
 }
 
 function recovery(result: BacktestResult): string {
@@ -57,8 +52,8 @@ const METRIC_ROWS: readonly MetricRow[] = [
   { label: '샤프', value: (r) => ratio(r.metrics.sharpe) },
   { label: '소르티노', value: (r) => ratio(r.metrics.sortino) },
   { label: '칼마', value: (r) => ratio(r.metrics.calmar) },
-  { label: '최고 연도', value: (r) => extremeYear(r, true), sign: (r) => extremeValue(r, true) },
-  { label: '최악 연도', value: (r) => extremeYear(r, false), sign: (r) => extremeValue(r, false) },
+  { label: '최고 연도', value: (r) => extremeYearText(extremeYear(r, true)), sign: (r) => extremeYear(r, true)?.return ?? null },
+  { label: '최악 연도', value: (r) => extremeYearText(extremeYear(r, false)), sign: (r) => extremeYear(r, false)?.return ?? null },
   { label: '연속 손실', hint: '월간 최장', value: (r) => `${plain(r.metrics.longestLosingMonths)}개월` },
   { label: '거래 횟수', hint: '리밸런싱', value: (r) => `${plain(r.tradeCount)}회` },
   { label: '거래비용', value: (r, m) => m.full(r.totalCost) },

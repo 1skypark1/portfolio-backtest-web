@@ -1,6 +1,4 @@
-// Fifteen market assets for the 시장 요약 specs, in the shape of the real market.json (ten prices, five 금리 자산).
-
-/** Fifteen market assets in the shape of the real file (ten prices, five 금리 자산), a year and a half of weekday closes ending 2026-11-10. */
+/** Fifteen market assets in the shape of the real file (ten prices, five 금리 자산), weekday closes from October 2025 through November 10, 2026. */
 export function fifteenAssets() {
   const dates: string[] = []
   for (let day = Date.UTC(2025, 9, 1); day <= Date.UTC(2026, 10, 10); day += 86_400_000) {

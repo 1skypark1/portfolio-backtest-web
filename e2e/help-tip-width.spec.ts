@@ -5,7 +5,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { freshGateway, useGateway } from './fixtures/account/gateway'
 import { examples } from './fixtures/account/examples.mjs'
-import { expect, test, goTab } from './fixtures'
+import { expect, test, goTab, monthlyResults } from './fixtures'
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
@@ -17,20 +17,9 @@ async function start(page: Page): Promise<void> {
   gw.account.positions = [base, { ...base, symbol: 'CCC', band: 'untracked', targetPct: 0, lowerPct: 0, upperPct: 0, weightPct: 0 }]
   await useGateway(page, gw)
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-}
-
-/** Monthly rebalancing, so the weights "?" says its longest text, and the results panel when the panels are tabs. */
-async function monthlyResults(page: Page): Promise<void> {
-  const cond = page.locator('.panelbar [data-p="cond"]')
-  if (await cond.isVisible()) await cond.click()
-  await page.getByTestId('rebalance-controls').locator('select').first().selectOption('monthly')
-  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 20_000 })
-  const res = page.locator('.panelbar [data-p="res"]')
-  if (await res.isVisible()) await res.click()
 }
 
 const pop = (page: Page): Locator => page.locator('.tip__pop')

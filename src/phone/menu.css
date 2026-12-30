@@ -84,6 +84,8 @@
 
   .phmenu__card p {
     margin: 0;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
   /* The menu's rows are places to go, in the normal weight. */
@@ -189,11 +191,6 @@
 
   .phmenu__group .acct-row__full {
     flex-basis: 100%;
-  }
-
-  .phmenu__card p {
-    word-break: keep-all;
-    overflow-wrap: anywhere;
   }
 
   /* A label and its value that do not fit one line in large text take two. */
@@ -306,7 +303,8 @@
 
   .phmenu__change .acct-target-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
-    padding: var(--pad);
+    /* Leave room below the last line, which opens the range fields. */
+    padding: var(--pad) var(--pad) 4px;
     border: 0;
     border-radius: var(--r-card);
     background: var(--panel);
@@ -325,11 +323,6 @@
     border-radius: 50%;
     background: var(--fill);
     color: var(--ink);
-  }
-
-  /* The range is a row of the card that plainly opens its two fields, and it is the card's last line: no room under it. */
-  .phmenu__change .acct-target-row {
-    padding-bottom: 4px;
   }
 
   .phmenu__change .acct-target-limits {

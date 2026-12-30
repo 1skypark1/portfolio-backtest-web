@@ -56,7 +56,6 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --space-7: 48px;
 
   --radius-plate: 10px;
   --radius-well: 6px;
@@ -130,8 +129,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])),
-  [data-surface="dark"] {
+  :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
 
     --accent: #9d9bff;

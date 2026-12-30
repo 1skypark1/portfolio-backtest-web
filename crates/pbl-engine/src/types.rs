@@ -149,9 +149,7 @@ where
 /// `PreparedDataset` reports as an unsupported schema version first.
 fn schema_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
     let number = f64::deserialize(deserializer)?;
-    if number == 1.0 {
-        Ok(1)
-    } else if number.is_finite() && number >= 0.0 && number.fract() == 0.0 && number < 1.0e15 {
+    if number.is_finite() && number >= 0.0 && number.fract() == 0.0 && number < 1.0e15 {
         Ok(number as u64)
     } else {
         Err(serde::de::Error::custom("unsupported schemaVersion"))

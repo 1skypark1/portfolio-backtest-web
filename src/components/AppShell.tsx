@@ -7,7 +7,7 @@ import { lazyTab } from './TabBoundary'
 import { useLabData } from '../data/useLabData'
 import { useMarketData } from '../data/useMarketData'
 import type { ShareRequest } from '../state/store'
-import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
+import { Nav, type TabId } from './shell/Nav'
 import { watchKeyboardClose } from './shell/scrollReset'
 import { SettingsDialog } from './shell/SettingsDialog'
 import { SettingsData } from '../phone/settingsData'
@@ -26,8 +26,6 @@ import { defaultTab, isAccountTab } from '../router/tabs'
 const PhoneLabPast = lazyTab(() => import('../phone/PhoneLabPast').then((m) => m.PhoneLabPast))
 const PhoneLabFuture = lazyTab(() => import('../phone/PhoneLabFuture').then((m) => m.PhoneLabFuture))
 const PhoneMarket = lazyTab(() => import('../phone/PhoneMarket').then((m) => m.PhoneMarket))
-
-export { daysSince } from './shell/DataFreshness'
 
 export function AppShell() {
   const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
@@ -57,13 +55,9 @@ export function AppShell() {
   useEffect(() => {
     if (labOpened) void import('./charts/EChart').catch(() => undefined)
   }, [labOpened])
-  // Said aloud when a locked tab is chosen: the screen change alone tells a screen reader nothing.
-  const [announcement, setAnnouncement] = useState('')
   const select = (next: TabId): void => {
     setTab(next)
     openTab(next)
-    const info = TABS.find((t) => t.id === next)!
-    setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
   }
   const openHome = (): void => {
     select('home')
@@ -72,8 +66,7 @@ export function AppShell() {
   }
   // If iOS scrolls the document for the keyboard, put it back once the keyboard is gone (see scrollReset.ts).
   useEffect(() => watchKeyboardClose(window), [])
-  const current = TABS.find((t) => t.id === tab)!
-  const marketOpen = tab === 'market' && !current.locked
+  const marketOpen = tab === 'market'
   const [marketOpened, setMarketOpened] = useState(marketOpen)
   if (marketOpen && !marketOpened) setMarketOpened(true)
   const market = useMarketData(marketOpen)
@@ -92,7 +85,7 @@ export function AppShell() {
           <RequestLines />
         </div>
         {phone ? <PhoneHead tab={tab} onBack={() => select('home')} /> : null}
-        {phone && !isAccountTab(tab) && !current.locked ? <TabMenu tab={tab} onOpenTab={select} /> : null}
+        {phone && !isAccountTab(tab) ? <TabMenu tab={tab} onOpenTab={select} /> : null}
         <main className="view" ref={view}>
           {/* Heavy tabs mount on first visit and stay mounted behind other tabs so state, zoom and scroll survive switches. */}
           {labOpened ? (
@@ -110,12 +103,8 @@ export function AppShell() {
               <PhoneMarket phone={phone} state={market.load} again={market.again} />
             </div>
           ) : null}
-          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} held={{ market: market.load?.status === 'ready', lab: load?.status === 'ready' }} /> : null}
-          {current.locked ? <LockedScreen tab={current} /> : null}
+          {isAccountTab(tab) ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} held={{ market: market.load?.status === 'ready', lab: load?.status === 'ready' }} /> : null}
         </main>
-        <p className="visually-hidden" role="status">
-          {announcement}
-        </p>
       </div>
       </SettingsData.Provider>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={load?.status === 'ready' ? load.data : null} />

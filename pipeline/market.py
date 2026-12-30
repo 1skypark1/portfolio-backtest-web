@@ -202,11 +202,6 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
     return out
 
 
-def _cache_dir(layout: Layout, source: dict) -> Path:
-    """Where an asset's raw file lives: the stage's own cache when it fetches the asset, the backtest's otherwise."""
-    return layout.market_raw_dir if "fetch" in source else layout.raw_dir
-
-
 def _fetch_cutoff(session: str, now: dt.datetime) -> str:
     """The last day whose bar is complete (CONTRACT 9.2 `fetch.session`). Bars after it are forming and are never stored."""
     if session == "utcDay":
@@ -274,8 +269,8 @@ def _read_source(layout: Layout, source: dict) -> tuple[list[str], np.ndarray]:
 
 
 def _read_file(layout: Layout, source: dict, symbol: str, column: str) -> tuple[list[str], np.ndarray]:
-    # A spread's legs are fetched by the stage (a spread has no `fetch` itself), so they sit in the stage's own cache.
-    cache = layout.market_raw_dir if "spread" in source else _cache_dir(layout, source)
+    # The market stage owns the cache for its own fetches, including the individual legs of a spread.
+    cache = layout.market_raw_dir if "spread" in source or "fetch" in source else layout.raw_dir
     data_path, _ = raw_paths(cache, source["raw"], symbol)
     if not data_path.is_file():
         raise _Unusable(f"원천 파일이 없음: {source['raw']}/{data_path.name}")
@@ -320,8 +315,6 @@ def _positive(dates: list[str], levels: list[float]) -> list[str]:
 def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str]:
     """The `dailyMove` check over the whole series. A pair with a close that is not positive has no meaningful ratio: `positive` reports it."""
     values = np.array(levels, dtype=float)
-    if len(values) < 2:
-        return []
     prev, cur = values[:-1], values[1:]
     usable = (prev > 0) & (cur > 0)
     moves = np.zeros(len(prev))
@@ -337,8 +330,6 @@ def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str
 def _daily_change_bp(dates: list[str], levels: list[float], limit_bp: float) -> list[str]:
     """The `dailyMove` check of a 금리 자산: the change of the level between neighbouring closes, in bp, against the asset's limit."""
     values = np.array(levels, dtype=float)
-    if len(values) < 2:
-        return []
     moves = np.round(np.diff(values) * 100, 6)
     over = np.flatnonzero(np.abs(moves) > limit_bp)
     if len(over) == 0:

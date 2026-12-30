@@ -210,7 +210,7 @@ function MarketTable({ rows, period, sort, onSort, openId, onOpen }: { rows: rea
   const header = (column: Column) => {
     const active = sort?.key === column.key ? sort.direction : null
     return (
-      <th key={column.key} scope="col" className={column.key === chosenKey ? 'mkt__th is-period' : 'mkt__th'} aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}>
+      <th key={column.key} scope="col" className={column.key === chosenKey ? 'is-period' : undefined} aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}>
         <button type="button" className={column.label.length <= 4 ? 'mkt__sort mkt__sort--short' : 'mkt__sort'} data-testid={`market-sort-${column.key}`} onClick={() => press(column.key)}>
           {column.label}
           <span aria-hidden="true" className="mkt__arrow">
@@ -240,14 +240,14 @@ function MarketTable({ rows, period, sort, onSort, openId, onOpen }: { rows: rea
         </caption>
         <thead>
           <tr>
-            <th scope="col" className="mkt__th mkt__th-name">
+            <th scope="col" className="mkt__th-name">
               자산
             </th>
-            <th scope="col" className="mkt__th mkt__th-last">
+            <th scope="col" className="mkt__th-last">
               현재가
             </th>
             {NUMBER_COLUMNS.map(header)}
-            <th scope="col" className="mkt__th mkt__th-spark">
+            <th scope="col" className="mkt__th-spark">
               1년 추이
             </th>
           </tr>
@@ -310,7 +310,7 @@ function MarketRowView({ row, chosenKey, selected, onOpen }: { row: MarketRow; c
   return (
     <tr data-testid={`market-row-${row.id}`} data-review={review ? 'true' : undefined} data-selected={selected ? 'true' : undefined} className="mkt__row" onClick={onOpen}>
       <th scope="row" className="mkt__name">
-        <button type="button" className="mkt__open mkt__name-main" data-testid={`market-open-${row.id}`} aria-pressed={selected} aria-controls="market-detail" aria-label={`${row.name} 차트 ${selected ? '닫기' : '열기'}`}>
+        <button type="button" className="mkt__open" data-testid={`market-open-${row.id}`} aria-pressed={selected} aria-controls="market-detail" aria-label={`${row.name} 차트 ${selected ? '닫기' : '열기'}`}>
           {row.name}
         </button>
         <span className="mkt__sub">{`${row.group} · ${row.currency}`}</span>

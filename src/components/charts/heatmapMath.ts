@@ -104,10 +104,7 @@ export function saturationLimit(values: readonly number[], options: { quantile?:
 
 /** Decimal return to the number shown inside a cell, without a unit and never "-0": 0.0312 -> "3.1". */
 export function percentCellText(value: number, digits: number): string {
-  const factor = 10 ** digits
-  const rounded = (Math.round(value * 100 * factor) / factor) || 0
-  const body = Math.abs(rounded).toFixed(digits)
-  return rounded < 0 ? `−${body}` : body
+  return coefficientText(value * 100, digits)
 }
 
 /** A coefficient with a real minus sign and never "-0.0": -0.001 -> "0.0". */
@@ -177,13 +174,10 @@ export interface CorrelationView {
   hasOffDiagonal: boolean
 }
 
-function lookup(result: BacktestResult, id: string): number {
-  return result.correlation.assetIds.indexOf(id)
-}
-
 function cellFrom(result: BacktestResult, a: string, b: string): CorrelationCell | null {
-  const i = lookup(result, a)
-  const j = lookup(result, b)
+  const { assetIds } = result.correlation
+  const i = assetIds.indexOf(a)
+  const j = assetIds.indexOf(b)
   if (i < 0 || j < 0) return null
   const raw = result.correlation.matrix[i]?.[j]
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : null
@@ -192,17 +186,7 @@ function cellFrom(result: BacktestResult, a: string, b: string): CorrelationCell
 
 /** Asset ids in first-seen order across the given results. */
 export function unionAssetIds(results: readonly BacktestResult[]): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const result of results) {
-    for (const id of result.correlation.assetIds) {
-      if (!seen.has(id)) {
-        seen.add(id)
-        out.push(id)
-      }
-    }
-  }
-  return out
+  return [...new Set(results.flatMap((result) => result.correlation.assetIds))]
 }
 
 /**

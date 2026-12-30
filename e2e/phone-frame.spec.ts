@@ -2,29 +2,15 @@
 // tapped notification, the accepted-halt line and the "?" at a larger text size. Fake gateway and synthetic data only.
 
 import type { Page } from '@playwright/test'
-import { documentText } from '../src/features/forecast/planDocument'
-import { EMPTY_FORM } from '../src/features/forecast/planModel'
 import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { syntheticForecastDocument } from './fixtures/forecast-form'
 import { expect, test } from './fixtures'
 
 test.use({ viewport: { width: 390, height: 560 }, hasTouch: true })
 
-const PLAN = documentText(
-  {
-    ...EMPTY_FORM,
-    currentAge: 35,
-    retirementAge: 55,
-    endAge: 90,
-    assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: 123_456_789, growthKind: 'proxy', proxyId: 'SPY' }],
-    incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: 7_654_321 }],
-    expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: 3_333_333 }],
-  },
-  '2026-12',
-)
-
 async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await useGateway(page, gw)
-  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(PLAN) as object } }))
+  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: syntheticForecastDocument('2026-12') } }))
   await page.goto(`/${hash}`)
 }
 

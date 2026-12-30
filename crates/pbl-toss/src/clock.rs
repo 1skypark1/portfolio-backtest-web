@@ -44,10 +44,7 @@ impl Clock for SystemClock {
             .unwrap_or(Duration::ZERO)
     }
     fn kst_second_of_day(&self) -> u32 {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let secs = self.wall().as_secs();
         ((secs + 9 * 3600) % 86_400) as u32
     }
 }

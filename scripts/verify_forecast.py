@@ -49,7 +49,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DATASET_PATH = ROOT / "public" / "data" / "dataset.json"
 CASES_PATH = ROOT / "vectors" / "forecast-crosscheck" / "cases.json"
 OUTPUT_PY_PATH = ROOT / "data" / "verification" / "forecast_output_py.json"
-OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 
 # Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices. None are left.
 CLOSED: dict[str, str] = {}

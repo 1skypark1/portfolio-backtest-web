@@ -10,7 +10,7 @@ import type { Resource } from './useResource'
 
 export { errorText }
 
-export function Card({ title, children, testId, aside, help }: { title?: string; children: ReactNode; testId?: string; aside?: ReactNode; help?: HelpTipProps }) {
+export function Card({ title, children, testId, help }: { title?: string; children: ReactNode; testId?: string; help?: HelpTipProps }) {
   return (
     <section className="acct-card" data-testid={testId}>
       {title ? (
@@ -19,7 +19,6 @@ export function Card({ title, children, testId, aside, help }: { title?: string;
             <h2 className="acct-card__title">{title}</h2>
             {help ? <HelpTip {...help} /> : null}
           </div>
-          {aside}
         </div>
       ) : null}
       {children}

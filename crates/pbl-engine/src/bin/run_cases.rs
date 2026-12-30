@@ -487,7 +487,6 @@ fn apply_mutation(root: &mut Value, mutation: &Value) -> Result<(), String> {
     let path = mutation
         .get("path")
         .and_then(Value::as_array)
-        .filter(|p| !p.is_empty())
         .ok_or("mutation without a path")?;
     let (last, walk) = path.split_last().ok_or("mutation without a path")?;
     let mut node = root;
@@ -779,15 +778,9 @@ fn run() -> Result<(), String> {
     if !cases_path.exists() {
         return Err(format!("case matrix not found: {}", cases_path.display()));
     }
-    let data_text = fs::read_to_string(&data_path)
-        .map_err(|e| format!("cannot read {}: {e}", data_path.display()))?;
-    let base: Value = serde_json::from_str(&data_text)
-        .map_err(|e| format!("{} is not JSON: {e}", data_path.display()))?;
+    let base = read_json(&data_path)?;
     let base_prepared = PreparedDataset::from_value(&base);
-    let cases_text = fs::read_to_string(&cases_path)
-        .map_err(|e| format!("cannot read {}: {e}", cases_path.display()))?;
-    let cases_doc: Value = serde_json::from_str(&cases_text)
-        .map_err(|e| format!("{} is not JSON: {e}", cases_path.display()))?;
+    let cases_doc = read_json(&cases_path)?;
     let cases = cases_doc
         .get("cases")
         .and_then(Value::as_array)

@@ -1033,10 +1033,9 @@ pub fn check_invariants(
     plan: &Plan,
     snap: &Snapshot,
     target: &Target,
-    cfg: &Config,
+    _cfg: &Config,
     ctx: &InvariantContext,
 ) -> Result<Vec<Code>, PlanError> {
-    let _ = cfg;
     let (bad, over) = all_violations(plan, snap, target, ctx)?;
     if let Some(first) = bad.into_iter().next() {
         return Err(PlanError::Invariant(first));

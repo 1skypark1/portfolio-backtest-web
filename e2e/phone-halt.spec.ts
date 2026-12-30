@@ -3,10 +3,9 @@
 // gateway (synthetic examples) only; the order of the answers is the test's.
 
 import type { Page, Route } from '@playwright/test'
-import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, withSell, type FakeGateway } from './fixtures/account/gateway'
+import { addVirtualAuthenticator, callsTo, freshGateway, openGateway as open, withSell, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
-import { examples } from './fixtures/account/examples.mjs'
-import { expect, test } from './fixtures'
+import { expect, test, comeBack } from './fixtures'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -25,11 +24,6 @@ const closeButton = (page: Page) => menu(page).getByRole('button', { name: '닫�
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-testid]:not(dialog):not([data-testid="app"])')?.getAttribute('data-testid') ?? document.activeElement?.tagName)
 const outline = (page: Page) => page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)
 const tab = (page: Page, id: string) => page.getByTestId(`tab-${id}`).click()
-
-async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash}`)
-}
 
 async function openMenu(page: Page): Promise<void> {
   await page.getByTestId('phone-menu-open').click()
@@ -285,11 +279,7 @@ test('an accepted proposal is still said when the status cannot be read back', a
   await page.getByTestId('enroll-button').click()
   await page.getByTestId('login-button').click()
   await expect(page.getByTestId('home')).toBeVisible()
-  await openMenu(page)
-  await row(page, 'phone-menu-target').click()
-  await page.getByTestId('target-open').click()
-  await page.getByTestId('target-weight').first().fill('50')
-  await page.getByTestId('target-weight').nth(1).fill('50')
+  await fillProposal(page)
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('target-submit').click()
   await expect(page.getByTestId('target-done')).toContainText('제안했습니다')
@@ -298,16 +288,21 @@ test('an accepted proposal is still said when the status cannot be read back', a
   await expect(page.getByTestId('target-weight').first()).toHaveValue('50')
 })
 
-test('while a cancel is not answered it cannot be kept, then the sheet can be left with the request said', async ({ page }) => {
-  await page.clock.install()
-  const gw = freshGateway()
-  await open(page, gw)
+async function sendHeldCancel(page: Page) {
   const cancels = await held(page, '**/api/v1/target/pending?*', 'DELETE')
   await openMenu(page)
   await row(page, 'phone-menu-target').click()
   await page.getByTestId('target-cancel').click()
   await page.getByTestId('target-cancel-confirm').click()
   await expect.poll(cancels.count).toBe(1)
+  return cancels
+}
+
+test('while a cancel is not answered it cannot be kept, then the sheet can be left with the request said', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
   await expect(page.getByTestId('target-keep')).toHaveAttribute('aria-disabled', 'true')
   await page.getByTestId('target-keep').click({ force: true })
   await expect(page.getByTestId('target-cancel-confirm')).toBeVisible()
@@ -326,12 +321,7 @@ test('a cancel that is slow can be sent again, and what the first says late is n
   await page.clock.install()
   const gw = freshGateway()
   await open(page, gw)
-  const cancels = await held(page, '**/api/v1/target/pending?*', 'DELETE')
-  await openMenu(page)
-  await row(page, 'phone-menu-target').click()
-  await page.getByTestId('target-cancel').click()
-  await page.getByTestId('target-cancel-confirm').click()
-  await expect.poll(cancels.count).toBe(1)
+  const cancels = await sendHeldCancel(page)
   await page.clock.fastForward(8_000)
   await closeButton(page).click()
   await openMenu(page)
@@ -507,7 +497,6 @@ test('a sheet closed and opened again before the close is reported stays open', 
 test('from 768 the target window is built once: the focus is in it and the target is read once', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   const gw = freshGateway()
-  gw.target = JSON.parse(JSON.stringify(examples.target))
   await open(page, gw)
   await tab(page, 'home')
   await expect(page.getByTestId('target-open')).toBeVisible()
@@ -522,7 +511,6 @@ test('from 768 the target window is built once: the focus is in it and the targe
 const OLD_LOGIN = '앞선 로그인에서 보낸 정지는 되지 않았습니다'
 const UNTIL_LOGIN = '정지 요청은 받아들여졌습니다. 로그인하기 전에는 상태를 알 수 없습니다'
 
-const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
 
 /** Opens signed out, enrols a passkey and logs in, so that the test can log in again later. */
 async function signIn(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
@@ -719,12 +707,7 @@ for (const [from, hash] of FROM) {
 async function leaveASentCancel(page: Page, gw: FakeGateway, hash: string) {
   await page.clock.install()
   await open(page, gw, hash)
-  const cancels = await held(page, '**/api/v1/target/pending?*', 'DELETE')
-  await openMenu(page)
-  await row(page, 'phone-menu-target').click()
-  await page.getByTestId('target-cancel').click()
-  await page.getByTestId('target-cancel-confirm').click()
-  await expect.poll(cancels.count).toBe(1)
+  const cancels = await sendHeldCancel(page)
   await page.clock.fastForward(8_000)
   await closeButton(page).click()
   await expect(menu(page)).toBeHidden()

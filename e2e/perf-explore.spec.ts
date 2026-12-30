@@ -2,6 +2,7 @@
 // PBL_REAL_DATA_DIR=/path/to/public/data for the real dataset. The numbers are the ones the panel itself prints.
 
 import { expect, test } from './fixtures'
+import { servePerfData } from './fixtures/perf-data'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -14,11 +15,7 @@ test.use({ viewport: { width: 1440, height: 1000 } })
 for (const taxMode of ['simple', 'korea'] as const) {
   test(`@perf exploration and walk-forward time, ${taxMode} tax`, async ({ page }, testInfo) => {
     test.setTimeout(300_000)
-    if (REAL_DIR) {
-      for (const file of ['dataset.json', 'manifest.json']) {
-        await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${REAL_DIR}/${file}`, contentType: 'application/json' }))
-      }
-    }
+    await servePerfData(page, REAL_DIR)
     await page.goto('/')
     await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
     if (taxMode === 'korea') {

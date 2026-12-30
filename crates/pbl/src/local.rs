@@ -8,7 +8,7 @@
 //! answers on its socket, and the token lock (the first thing a starting gateway takes) is held here for the whole
 //! creation so none can start in between. Messages are fixed strings: no path, hash or file text reaches the terminal.
 
-use crate::render::Rendered;
+use crate::render::{Rendered, done};
 use pbl_account::event::{Event, Genesis};
 use pbl_account::time::TradingDate;
 use pbl_ledger::{Ledger, LedgerError};
@@ -26,14 +26,6 @@ const NEW_YORK_FLOOR_OFFSET_MS: i64 = 5 * 3_600_000;
 const DAY_MS: i64 = 86_400_000;
 /// Longest run without a trading day is a long weekend plus a holiday; ten days leaves room and still catches typos.
 const MAX_DAYS_BACK: i64 = 10;
-
-fn done(out: String) -> Rendered {
-    Rendered {
-        out,
-        err: String::new(),
-        code: 0,
-    }
-}
 
 fn refuse(code: i32, msg: &str) -> Rendered {
     Rendered {

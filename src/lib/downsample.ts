@@ -72,8 +72,3 @@ export function downsampleIndices(length: number, series: readonly NumericSeries
 export function takeIndices<T>(values: ArrayLike<T>, indices: readonly number[]): T[] {
   return indices.map((i) => values[i]!)
 }
-
-/** A point budget for a chart of this width: more than one point per pixel adds nothing. */
-export function pointBudget(widthPx: number): number {
-  return Math.max(300, Math.min(2400, Math.round(widthPx * 2)))
-}
