@@ -13,7 +13,6 @@ import {
   METRIC_LABEL,
   WINDOW_LABEL,
   rollingAvailability,
-  rollingOf,
   rollingPoints,
   summarizeRolling,
   windowYears,
@@ -79,7 +78,7 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
         lineStyle: { width: 2, color: colorOf(r.portfolioId), cap: 'round', join: 'round' },
         itemStyle: { color: colorOf(r.portfolioId) },
         emphasis: { disabled: true },
-        data: rollingPoints(rollingOf(r, span), metric).map(([date, value]) => [dateToUtc(date), value]),
+        data: rollingPoints(r.rolling[span], metric).map(([date, value]) => [dateToUtc(date), value]),
         // CAGR can be negative, so it gets a zero line. Volatility starts at zero, which the axis already shows.
         ...(index === 0 && metric === 'cagr'
           ? { markLine: { silent: true, symbol: 'none', animation: false, label: { show: false }, lineStyle: { color: theme.axisLine, width: 1, type: 'solid' as const }, data: [{ yAxis: 0 }] } }
@@ -93,14 +92,14 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
     return {
       columns: ['포트폴리오', '최저', '최저 시점', '중앙값', '최고', '최고 시점', '표본 수(월말)'],
       rows: withData.map((r) => {
-        const s = summarizeRolling(rollingOf(r, span), metric)!
+        const s = summarizeRolling(r.rolling[span], metric)!
         return [r.portfolioName, pct(s.min), s.minDate, pct(s.median), pct(s.max), s.maxDate, String(s.count)]
       }),
     }
   }, [availability, span, metric])
 
   const first = visibleResults[0] ?? results[0]
-  const windowDays = first ? rollingOf(first, span).window : 0
+  const windowDays = first ? first.rolling[span].window : 0
 
   let emptyMessage: string | null = '표시할 데이터가 없습니다.'
   if (results.length === 0) emptyMessage = null

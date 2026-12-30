@@ -34,11 +34,6 @@ export function changeText(value: number | null, kind: MarketKind): string {
   return kind === 'rate' ? bpText(value) : signedPct(value)
 }
 
-/** The colour follows the number as shown: a change that rounds to 0bp is not drawn up or down. */
-function changeTone(value: number, kind: MarketKind): Tone {
-  return tone(kind === 'rate' ? Math.round(value * 10) / 10 : value)
-}
-
 /**
  * How a period change is drawn, in the 시장 요약 and in the table alike. `up`/`down`/`flat` are a price's sign; `rate` is neutral
  * (a rate rising is neither good nor bad); `review` has no colour at all, because a number that failed a market check must not be
@@ -51,7 +46,7 @@ export type ChangeLook = Tone | 'rate' | 'review' | 'none'
 export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | 'check'>): ChangeLook {
   if (row.check.state === 'needsReview') return 'review'
   if (row.kind === 'rate') return 'rate'
-  return value === null ? 'none' : changeTone(value, row.kind)
+  return value === null ? 'none' : tone(value)
 }
 
 /**

@@ -16,8 +16,6 @@ export interface Route {
   empty: boolean
 }
 
-const SHARE_KEY = HASH_KEY
-
 export function routeFromHash(hash: string): Route {
   const body = hash.startsWith('#') ? hash.slice(1) : hash
   if (body === '') return { tab: null, share: null, empty: true }
@@ -26,7 +24,7 @@ export function routeFromHash(hash: string): Route {
   const query = cut < 0 ? '' : body.slice(cut + 1)
   const m = /^\/([a-z]+)\/?$/.exec(path)
   const tab = TAB_IDS.find((t) => t === m?.[1]) ?? null
-  const shareBody = path.startsWith(SHARE_KEY) ? path : query.startsWith(SHARE_KEY) ? query : null
+  const shareBody = path.startsWith(HASH_KEY) ? path : query.startsWith(HASH_KEY) ? query : null
   return { tab, share: shareBody === null ? null : `#${shareBody}`, empty: false }
 }
 

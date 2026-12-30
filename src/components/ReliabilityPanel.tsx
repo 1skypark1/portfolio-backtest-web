@@ -328,6 +328,22 @@ function LevelOverview({ result }: { result: BacktestResult }) {
   )
 }
 
+function CautionList({ segments }: { segments: readonly TimelineSegment[] }) {
+  if (segments.length === 0) return null
+  return (
+    <ul>
+      {segments.map((s) => (
+        <li key={`${s.sourceId}|${s.usedStart}`}>
+          <strong>
+            <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
+          </strong>
+          : {wholeFigures(s.note ?? '')}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function segmentSummary(segment: TimelineSegment): string {
   return `${segment.usedStart}부터 ${segment.usedEnd}까지 ${levelLabel(segment.level)}, 출처 ${segment.sourceLabel}`
 }
@@ -499,18 +515,7 @@ function DividendProxyNotice({ result, manifest, only, sensitivityShown = true }
               {sensitivityShown ? `“${SENSITIVITY_TITLE}”에서 다른 대체지표로 바꿨을 때 결과가 얼마나 달라지는지 볼 수 있습니다.` : '다른 대체지표로 바꾼 결과는 iPad와 Mac에서 볼 수 있습니다.'}
             </p>
             {note ? <VerbatimQuote text={note} cite={`데이터 주석 (${id})`} /> : null}
-            {cautions.length > 0 ? (
-              <ul>
-                {cautions.map((s) => (
-                  <li key={`${s.sourceId}|${s.usedStart}`}>
-                    <strong>
-                      <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
-                    </strong>
-                    : {wholeFigures(s.note ?? '')}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <CautionList segments={cautions} />
           </div>
         )
       })}
@@ -571,18 +576,7 @@ function ProductNotice({ result, manifest, only }: { result: BacktestResult; man
               <StatusIcon kind="warning" />
               <span>{nonEtf.includes(id) ? `${id}는 ETF가 아니라 ${manifest.assets[id]?.productType}입니다` : `${id}의 실제 실적에는 출처 주의 구간이 있습니다`}</span>
             </h4>
-            {segments.length > 0 ? (
-              <ul>
-                {segments.map((s) => (
-                  <li key={`${s.sourceId}|${s.usedStart}`}>
-                    <strong>
-                      <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
-                    </strong>
-                    : {wholeFigures(s.note ?? '')}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <CautionList segments={segments} />
           </div>
         )
       })}

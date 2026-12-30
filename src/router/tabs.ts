@@ -1,19 +1,19 @@
 // The one list of tabs, in navigation order (docs/design/screen-structure.md, 시장 between home and rebalance). The
 // navigation draws it, the router reads it, and a test checks that the service worker's links name tabs from it.
 // All are open: the lab, the forecast and the market need no login, home, rebalance and log show the account (src/features/account)
-// after a passkey login. `locked` stays for a tab that has nothing to show yet; none is locked since M6b.
+// after a passkey login.
 // `kind` says which module owns a tab. Whether a tab is an account tab is read from here (`isAccountTab`), never decided
 // again by the shell or the account screen; the lab and the market are told apart by their ids, each with its own gate.
 // `phone` is the tab of the phone bar a screen belongs to (docs/design/phone.md): the phone bar has only the tabs that
 // belong to themselves, and a screen without its own button keeps the address it has and marks its owner as current.
 
 export const TAB_DEFS = [
-  { id: 'home', label: '홈', locked: false, kind: 'account', phone: 'home' },
-  { id: 'market', label: '시장', locked: false, kind: 'market', phone: 'market' },
-  { id: 'rebalance', label: '리밸런스', locked: false, kind: 'account', phone: 'home' },
-  { id: 'lab', label: '백테스트', locked: false, kind: 'lab', phone: 'lab' },
-  { id: 'forecast', label: '전망', locked: false, kind: 'forecast', phone: 'forecast' },
-  { id: 'log', label: '기록', locked: false, kind: 'account', phone: 'home' },
+  { id: 'home', label: '홈', kind: 'account', phone: 'home' },
+  { id: 'market', label: '시장', kind: 'market', phone: 'market' },
+  { id: 'rebalance', label: '리밸런스', kind: 'account', phone: 'home' },
+  { id: 'lab', label: '백테스트', kind: 'lab', phone: 'lab' },
+  { id: 'forecast', label: '전망', kind: 'forecast', phone: 'forecast' },
+  { id: 'log', label: '기록', kind: 'account', phone: 'home' },
 ] as const
 
 export type TabId = (typeof TAB_DEFS)[number]['id']

@@ -61,8 +61,7 @@ export function PeriodControls() {
   const choose = (preset: PeriodPreset): void => {
     if (preset === 'custom') {
       // Custom starts from what is on screen, not from blank fields.
-      const current = resolvePeriod(settings, dates)
-      dispatch({ type: 'setSettings', patch: { periodPreset: 'custom', customStart: current.start, customEnd: current.end } })
+      dispatch({ type: 'setSettings', patch: { periodPreset: 'custom', customStart: requested.start, customEnd: requested.end } })
     } else {
       dispatch({ type: 'setSettings', patch: { periodPreset: preset } })
     }

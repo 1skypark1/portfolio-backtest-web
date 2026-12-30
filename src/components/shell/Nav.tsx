@@ -10,8 +10,6 @@ export interface TabInfo {
   id: TabId
   label: string
   icon: ReactNode
-  /** A tab with nothing to show yet; none is locked since M6b. */
-  locked: boolean
 }
 
 const ICONS: Record<TabId, ReactNode> = { home: <HomeIcon />, market: <MarketIcon />, rebalance: <RebalanceIcon />, lab: <LabIcon />, forecast: <ForecastIcon />, log: <LogIcon /> }
@@ -42,7 +40,6 @@ export function Nav({ tab, onSelect, onOpenSettings, phone }: NavProps) {
               type="button"
               className="tab"
               aria-current={currentTab === t.id ? 'page' : undefined}
-              data-locked={t.locked}
               data-testid={`tab-${t.id}`}
               onClick={() => onSelect(t.id)}
             >
@@ -59,18 +56,5 @@ export function Nav({ tab, onSelect, onOpenSettings, phone }: NavProps) {
         </button>
       </div>
     </nav>
-  )
-}
-
-export function LockedScreen({ tab }: { tab: TabInfo }) {
-  return (
-    <section className="locked" aria-labelledby="locked-title" data-testid="locked-screen" data-tab={tab.id}>
-      <div className="locked__in">
-        <h1 className="locked__title" id="locked-title">
-          {tab.label}
-        </h1>
-        <p className="locked__text">계좌를 연결한 뒤에 열립니다.</p>
-      </div>
-    </section>
   )
 }

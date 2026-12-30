@@ -2,9 +2,9 @@
 
 import type { ReactNode } from 'react'
 
-function Glyph({ children }: { children: ReactNode }) {
+function Glyph({ children, solid }: { children: ReactNode; solid?: boolean }) {
   return (
-    <svg className="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <svg className={solid ? "glyph glyph--solid" : "glyph"} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       {children}
     </svg>
   )
@@ -85,42 +85,34 @@ export function GearIcon() {
 }
 
 // The phone's tab bar draws filled glyphs (docs/design/phone-v2.html).
-function Solid({ children }: { children: ReactNode }) {
-  return (
-    <svg className="glyph glyph--solid" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      {children}
-    </svg>
-  )
-}
-
 export function HomeSolidIcon() {
   return (
-    <Solid>
+    <Glyph solid>
       <path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z" />
-    </Solid>
+    </Glyph>
   )
 }
 
 export function MarketSolidIcon() {
   return (
-    <Solid>
+    <Glyph solid>
       <path d="M4 13h4v8H4zM10 4h4v17h-4zM16 9h4v12h-4z" />
-    </Solid>
+    </Glyph>
   )
 }
 
 export function BacktestSolidIcon() {
   return (
-    <Solid>
+    <Glyph solid>
       <path d="M12 4a8 8 0 1 1-7.7 5.8l2 .6A6 6 0 1 0 12 6v3L7 5l5-4zm-1 4h2v4.5l3 1.8-1 1.7-4-2.4z" />
-    </Solid>
+    </Glyph>
   )
 }
 
 export function ForecastSolidIcon() {
   return (
-    <Solid>
+    <Glyph solid>
       <path d="M3 19h18v2H3zM4 15l5-6 4 3 5-7h-3V3h6v6h-2V6.5L13.5 15 9.4 12 5.5 16.5z" />
-    </Solid>
+    </Glyph>
   )
 }

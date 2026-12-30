@@ -10,10 +10,6 @@ export const METRIC_LABEL: Record<RollingMetric, string> = { cagr: 'CAGR', volat
 
 const TRADING_DAYS_PER_YEAR = 252
 
-export function rollingOf(result: BacktestResult, window: RollingWindow): RollingSeries {
-  return result.rolling[window]
-}
-
 /** Month-end samples as [date, value], dropping anything that is not a finite number. */
 export function rollingPoints(series: RollingSeries, metric: RollingMetric): [string, number][] {
   const values = series[metric]
@@ -64,6 +60,6 @@ export interface Availability {
 export function rollingAvailability(results: readonly BacktestResult[], window: RollingWindow): Availability {
   const withData: BacktestResult[] = []
   const without: BacktestResult[] = []
-  for (const r of results) (rollingPoints(rollingOf(r, window), 'cagr').length > 0 ? withData : without).push(r)
+  for (const r of results) (rollingPoints(r.rolling[window], 'cagr').length > 0 ? withData : without).push(r)
   return { withData, without }
 }

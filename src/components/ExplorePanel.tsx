@@ -18,7 +18,6 @@ import {
   explore,
   planFolds,
   rankShift,
-  splitDateFor,
   walkForward,
   type Candidate,
   type Compare,
@@ -30,6 +29,7 @@ import {
 } from '../lib/explore'
 import { countBounds } from '../lib/bounds'
 import { MISSING, pct, ratio, sharePct, weightText } from '../lib/format'
+import { yearsBefore } from '../state/period'
 import { buildOptions, toEnginePortfolio } from '../state/currency'
 import { useStore } from '../state/store'
 import { NumberField, Segmented } from './controls'
@@ -311,7 +311,7 @@ export function ExplorePanel() {
   if (!active) return null
   const toggle = (id: string): void => setChosen(varied.includes(id) ? varied.filter((v) => v !== id) : [...varied, id])
   const problem = 'problem' in grid ? GRID_PROBLEM_TEXT[grid.problem] : null
-  const split = splitDateFor(options, holdout)
+  const split = yearsBefore(options.end, holdout)
   const shown = outcome && outcome.kind === mode ? outcome : null
 
   return (
