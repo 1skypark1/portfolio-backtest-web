@@ -17,9 +17,10 @@
 # The real data lives here as ignored files, and the daily update runs here on whatever is checked out. So:
 #   - a commit that tracks a path the ignore rules cover is refused, and git is told never to overwrite an ignored file;
 #   - while the files change, or are not develop's, this script holds the update's own lock (data/.update.lock,
-#     pipeline/run.py) with its pid. It waits for a running update, and it neither takes nor removes a lock it did not
-#     create. When develop cannot be checked out again, the lock is left at pid 1, which the update reads as running,
-#     until `release` finds develop back.
+#     pipeline/run.py) at pid 1. Both old and new updates treat it as live even if this shell is killed. The checkout
+#     lock's owner file records the actual shell PID. Only after develop is back can the update lock be removed.
+#     Legacy updaters can still race on empty or stale PID locks. Use this version of release: older versions
+#     cannot distinguish an active PID 1 guard from a recovery guard.
 set -euo pipefail
 
 usage() { sed -n 's/^#   ops/ops/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
@@ -34,7 +35,7 @@ lock="$common/m6-merge.lock"
 me=""
 detached=""
 deadline=0
-# Set once an update lock with this run's pid can only be one this run made.
+# Set after publishing this run's update lock.
 claimed=""
 lock_tmp=""
 # Relative to the original checkout, where every command below runs.
@@ -52,9 +53,15 @@ holder() {
 
 give_back() { rm -f "$lock/owner"; rmdir "$lock"; }
 
+on_clean_develop() {
+  local tree
+  [ "$(git branch --show-current)" = develop ] && tree="$(clean_tree)" && [ "$tree" != dirty ]
+}
+
 restore() {
   [ -n "$detached" ] || return 0
   git switch -q --no-overwrite-ignore develop || return 1
+  [ "$(git branch --show-current)" = develop ] || return 1
   detached=""
 }
 
@@ -70,19 +77,8 @@ nap() {
 }
 
 refuse_dead_lock() {
-  echo "original-checkout: $original/$update_lock belongs to no running update (it reads '$1'); nothing done. A dead update's lock is taken over by the next update; remove it by hand only when you know none is running." >&2
+  echo "original-checkout: $original/$update_lock belongs to no running update (it reads '$1'); nothing done. Check with the owner before repairing the lock." >&2
   exit 1
-}
-
-# Writes a completed PID into a temp file in data/ so link/mv never expose an empty or truncated lock file.
-write_update_lock_tmp() {
-  local tmp
-  tmp="$(mktemp "$update_lock.XXXXXX")" || return 1
-  if ! printf '%s\n' "$1" > "$tmp"; then
-    rm -f "$tmp"
-    return 1
-  fi
-  printf '%s\n' "$tmp"
 }
 
 # Waits for a running data update, up to the deadline that take set, and then keeps the next one out. Published with
@@ -90,12 +86,16 @@ write_update_lock_tmp() {
 hold_update_lock() {
   local pid tries=0
   mkdir -p data
-  if [ "$(cat "$update_lock" 2>/dev/null || true)" = "$$" ]; then refuse_dead_lock "$$"; fi
-  lock_tmp="$(write_update_lock_tmp "$$")"
-  claimed=1
+  lock_tmp="$(mktemp "$update_lock.XXXXXX")"
+  printf '1\n' > "$lock_tmp"
   until ln "$lock_tmp" "$update_lock" 2>/dev/null; do
     pid="$(cat "$update_lock" 2>/dev/null || true)"
-    if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" != 1 ] && kill -0 "$pid" 2>/dev/null; then
+    if [ "$pid" = 1 ]; then
+      echo "original-checkout: $original/$update_lock blocks updates pending checkout recovery; nothing done." >&2
+      exit 1
+    fi
+    if [ "$pid" = "$$" ]; then refuse_dead_lock "$pid"; fi
+    if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
       tries=0
       if past_deadline; then
         echo "original-checkout: the data update (pid $pid) still holds $original/$update_lock at the end of --wait; nothing done. Run again with a longer --wait. If that pid is no data update (ps -p $pid), report it to the owner: the daily update is stuck on this lock too." >&2
@@ -110,35 +110,38 @@ hold_update_lock() {
     fi
     nap 30
   done
+  # ln can also succeed by linking into a directory. Require publication at the actual lock path.
+  [ "$lock_tmp" -ef "$update_lock" ] || refuse_dead_lock ""
+  claimed=1
   rm -f "$lock_tmp"
   lock_tmp=""
 }
 
-# Only the lock this run created: the one that holds its pid, and not a dead update's that had the same pid.
+# The temp inode also identifies our lock if a signal arrived just after ln, before claimed was set.
 free_update_lock() {
-  [ -n "$claimed" ] || return 0
-  if [ "$(cat "$update_lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$update_lock"; fi
+  if [ -z "$claimed" ] && ! { [ -n "$lock_tmp" ] && [ "$lock_tmp" -ef "$update_lock" ]; }; then return 0; fi
+  if ! on_clean_develop || [ "$(cat "$update_lock" 2>/dev/null || true)" != 1 ]; then
+    echo "original-checkout: could not verify a clean develop and the update lock; the checkout lock is kept for recovery." >&2
+    echo "  Repair the checkout, then: ops/original-checkout.sh release '$me'" >&2
+    return 1
+  fi
+  rm -f "$update_lock" || return 1
+  claimed=""
 }
 
 # The EXIT trap of a run that holds the lock (shellcheck does not see a trap set in another function).
 # shellcheck disable=SC2329
 finish() {
-  local status=$? tmp=""
+  local status=$?
   trap '' INT TERM HUP
   trap - EXIT
-  [ -z "$lock_tmp" ] || rm -f "$lock_tmp"
-  lock_tmp=""
   if restore; then
     free_update_lock
+    [ -z "$lock_tmp" ] || rm -f "$lock_tmp"
     give_back
   else
-    mkdir -p data
-    if ! tmp="$(write_update_lock_tmp 1)" || ! mv -f "$tmp" "$update_lock"; then
-      [ -z "$tmp" ] || rm -f "$tmp"
-      echo "original-checkout: WARNING: failed to leave $update_lock at pid 1" >&2
-    fi
-    echo "original-checkout: COULD NOT SWITCH BACK TO DEVELOP. $original is still on the commit under check." >&2
-    echo "  The checkout lock is kept, and $update_lock is left at pid 1 so the daily update does not run this code." >&2
+    echo "original-checkout: COULD NOT SWITCH BACK TO DEVELOP. $original did not return to develop." >&2
+    echo "  Both locks are kept so the daily update does not run this code." >&2
     echo "  Repair the checkout (git switch develop), then: ops/original-checkout.sh release '$me'" >&2
     status=1
   fi
@@ -230,7 +233,7 @@ pull() {
 }
 
 main() {
-  local cmd="${1:-}" wait=0 sha
+  local cmd="${1:-}" wait=0 sha owner_pid=""
   [ "$#" -gt 0 ] || usage
   shift
   case "$cmd" in
@@ -244,15 +247,25 @@ main() {
         echo "original-checkout: held by $(holder), not $1" >&2
         exit 1
       fi
-      # The update block a failed switch back left: lifted only once develop is back.
+      # PID 1 also protects a checkout operation that is still running. Its real PID is in the owner label.
+      if [[ "$1" =~ ^(check-data\ [0-9a-f]+|run-at\ [0-9a-f]+|pull)\ pid\ ([1-9][0-9]*)$ ]]; then
+        owner_pid="${BASH_REMATCH[2]}"
+        if ps -p "$owner_pid" -o pid= >/dev/null 2>&1; then
+          echo "original-checkout: holder $1 is still running; nothing released" >&2
+          exit 1
+        fi
+      fi
+      # Keep legacy owner labels and the repair-then-release procedure for PID 1.
       cd "$original"
-      if [ "$(cat "$update_lock" 2>/dev/null || true)" = 1 ]; then
-        if [ "$(git branch --show-current)" != develop ] || [ "$(clean_tree)" = dirty ]; then
+      local update_pid
+      update_pid="$(cat "$update_lock" 2>/dev/null || true)"
+      if [ -n "$owner_pid" ] || [ "$update_pid" = 1 ]; then
+        if ! on_clean_develop; then
           echo "original-checkout: $original is not a clean develop yet; repair it first" >&2
           exit 1
         fi
-        rm -f "$update_lock"
       fi
+      if [ "$update_pid" = 1 ]; then rm -f "$update_lock"; fi
       give_back
       echo "original-checkout: released by $1"
       ;;

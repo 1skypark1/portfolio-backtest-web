@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -128,20 +130,26 @@ root = Path(sys.argv[1])
 go = Path(sys.argv[2])
 log_path = Path(sys.argv[3])
 layout = Layout(root)
+(root / f"ready-{os.getpid()}").touch()
+deadline = time.monotonic() + 15
 
 while not go.exists():
+    assert time.monotonic() < deadline, "start barrier timed out"
     time.sleep(0.005)
 
 try:
     with update_lock(layout):
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(f"ENTER {os.getpid()} {time.monotonic():.6f}\\n")
-        time.sleep(0.15)
+        while len(list(root.glob("blocked-*"))) < 3:
+            assert time.monotonic() < deadline, "contenders did not finish while the lock was held"
+            time.sleep(0.005)
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(f"EXIT {os.getpid()} {time.monotonic():.6f}\\n")
 except UpdateLocked:
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(f"LOCKED {os.getpid()} {time.monotonic():.6f}\\n")
+    (root / f"blocked-{os.getpid()}").touch()
 """
 
 
@@ -163,11 +171,20 @@ def test_update_lock_dead_lock_takeover_is_mutually_exclusive(tmp_path):
         )
         for _ in range(4)
     ]
-    time.sleep(0.1)
-    go.write_text("1", encoding="utf-8")
-    for proc in procs:
-        out, err = proc.communicate(timeout=15)
-        assert proc.returncode == 0, err or out
+    try:
+        deadline = time.monotonic() + 12
+        while len(list(tmp_path.glob("ready-*"))) < len(procs):
+            assert time.monotonic() < deadline, "workers did not reach the start barrier"
+            time.sleep(0.01)
+        go.touch()
+        for proc in procs:
+            out, err = proc.communicate(timeout=15)
+            assert proc.returncode == 0, err or out
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate(timeout=5)
 
     lines = log_path.read_text(encoding="utf-8").splitlines()
     enters = [line for line in lines if line.startswith("ENTER ")]
@@ -368,37 +385,71 @@ def test_update_lock_treats_non_positive_and_invalid_pid_as_dead(tmp_path, raw_p
     assert not layout.lock_path.exists()
 
 
-def test_update_lock_waits_briefly_for_empty_lock_from_legacy_writer(tmp_path):
-    """If an empty lock file receives a live PID within the grace window, do not steal it."""
+def test_update_lock_refuses_empty_lock_from_paused_legacy_writer(tmp_path):
+    """The writer may still resume after the contender has finished."""
     layout = Layout(tmp_path)
     layout.lock_path.parent.mkdir(parents=True, exist_ok=True)
-    handle = layout.lock_path.open("w", encoding="utf-8")
-
-    def delayed_write():
-        time.sleep(0.02)
-        handle.write(str(os.getpid()))
-        handle.flush()
-        handle.close()
-
-    writer = threading.Thread(target=delayed_write)
-    writer.start()
-    try:
-        with pytest.raises(UpdateLocked):
+    with layout.lock_path.open("x", encoding="utf-8") as handle:
+        with pytest.raises(UpdateLocked, match="빈 파일"):
             with update_lock(layout):
-                pytest.fail("must not steal a lock while a live PID is being written")
-    finally:
-        writer.join(timeout=2)
+                pytest.fail("must not steal the lock while the legacy writer is paused")
+        assert layout.lock_path.read_text(encoding="utf-8") == ""
+        handle.write(str(os.getpid()))
     assert layout.lock_path.read_text(encoding="utf-8") == str(os.getpid())
 
 
-def test_update_lock_takes_over_permanently_empty_lock(tmp_path):
-    """A lock file that stays empty past the grace window is taken over so updates do not wedge."""
+@pytest.mark.parametrize("content", ["", " \n"])
+def test_empty_lock_prevents_run_without_touching_run_records(tmp_path, content):
     layout = Layout(tmp_path)
     layout.lock_path.parent.mkdir(parents=True, exist_ok=True)
-    layout.lock_path.write_text("", encoding="utf-8")
-    with update_lock(layout):
-        assert int(layout.lock_path.read_text(encoding="utf-8")) == os.getpid()
-    assert not layout.lock_path.exists()
+    layout.lock_path.write_text(content, encoding="utf-8")
+    lines: list[str] = []
+    assert run_update(root=tmp_path, log=lines.append) == 1
+    assert any("빈 파일" in line for line in lines)
+    assert layout.lock_path.read_text(encoding="utf-8") == content
+    assert not layout.staging_dir.exists()
+    assert not layout.reports_dir.exists()
+
+
+def test_sigterm_after_journal_deletion_reports_committed_promotion(project, monkeypatch):
+    target = project.root / "public/data/dataset.json"
+    original = target.read_bytes()
+    real_unlink = Path.unlink
+
+    def signal_after_commit(path, *args, **kwargs):
+        real_unlink(path, *args, **kwargs)
+        if path == project.promote_journal_path:
+            signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(Path, "unlink", signal_after_commit)
+    with pytest.raises(SystemExit) as exc:
+        run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=LATER, log=quiet)
+
+    assert exc.value.code == 128 + signal.SIGTERM
+    assert target.read_bytes() != original
+    assert not project.lock_path.exists()
+    assert recover_interrupted_promote(project, quiet) is False
+    record = read_json(project.reports_dir / "last_run.json")
+    assert record["status"] == "ok"
+    assert record["error"] == "승격 후 중단됨: SystemExit"
+
+
+def test_missing_original_and_backup_keep_journal_and_stage(tmp_path):
+    stage, layout = _make_stage(tmp_path, files={"public/data/dataset.json": "staged"})
+    rel = "data/raw/missing.parquet"
+    backup = stage.root / ".backup"
+    layout.promote_journal_path.write_text(json.dumps({
+        "backupRoot": str(backup.relative_to(layout.root)),
+        "targets": [[rel, True]],
+    }), encoding="utf-8")
+
+    lines: list[str] = []
+    assert run_update(root=tmp_path, log=lines.append) == 1
+    assert layout.promote_journal_path.exists()
+    assert (stage.root / "public/data/dataset.json").read_text(encoding="utf-8") == "staged"
+    assert any("복구 미완료" in line and rel in line for line in lines)
+    record = read_json(layout.reports_dir / "last_run.json")
+    assert "기존 파일과 백업이 모두 없음" in record["error"]
 
 
 def test_run_update_reports_incomplete_recovery_when_journal_remains(project, monkeypatch):
