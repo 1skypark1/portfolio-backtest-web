@@ -46,7 +46,7 @@ function configOf(state: AppState): AppConfig {
   return { portfolios: state.portfolios, settings: state.settings, customPresets: state.customPresets }
 }
 
-function uiFor(config: AppConfig): UiState {
+function uiFor(config: Pick<AppConfig, 'portfolios'>): UiState {
   return { activePortfolioId: config.portfolios[0]?.id ?? null, hiddenPortfolioIds: [], collapsedPortfolioIds: [], lastEditedAsset: {} }
 }
 
@@ -191,7 +191,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         ...config,
         ui: uiFor(config),
-        previous: configOf(state),
+        previous: action.keepCustomPresets ? { portfolios: state.portfolios, settings: state.settings } : configOf(state),
         notice: { kind: 'info', message: action.message, canUndo: true },
       }
     }

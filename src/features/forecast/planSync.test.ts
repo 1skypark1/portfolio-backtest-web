@@ -892,6 +892,25 @@ describe('the cells a load could not read stay named until the plan is saved or 
     same.got(6, 100)
     expect([cashOf(same), same.state.unread, isSaved(same.state)]).toEqual([100, [], true])
   })
+
+  it('through a read that cannot tell an equal save of the replaced document from this one', () => {
+    const s = inStep(100)
+    const lose = () => {
+      s.send({ type: 'save' })
+      s.fail(0, 'timeout')
+      s.fail(0, 'network')
+    }
+    s.type(150)
+    lose()
+    s.send({ type: 'replace', form: cash(150), paths: ['inflationPct'] })
+    s.send({ type: 'check' })
+    s.got(5, 100)
+    lose()
+    expect(s.state.pending.map((w) => w.generation)).toEqual([expect.any(Number), s.state.generation])
+    s.send({ type: 'check' })
+    s.got(6, 150)
+    expect([cashOf(s), s.state.unread, isSaved(s.state)]).toEqual([150, ['inflationPct'], true])
+  })
 })
 
 describe('being told that the session ended elsewhere (a log out, a 401 another read got)', () => {

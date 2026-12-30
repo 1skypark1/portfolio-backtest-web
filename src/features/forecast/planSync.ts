@@ -338,14 +338,9 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
 
   const local = localText(state)
   // Only a pending save started in this generation can clear its unread warning via a read (verify or later check).
-  const clearedBySave =
-    stored.text === local &&
-    state.pending.some(
-      (w) =>
-        w.text === stored.text &&
-        w.generation === state.generation &&
-        (seen === 0 ? w.base === 0 && arrivedFirst : w.base === seen && w.base !== stored.version),
-    )
+  // When an equal save of an older document may be the one that arrived, the warning stays.
+  const arrived = state.pending.filter((w) => w.text === stored.text && (seen === 0 ? w.base === 0 && arrivedFirst : w.base === seen && w.base !== stored.version))
+  const clearedBySave = stored.text === local && arrived.length > 0 && arrived.every((w) => w.generation === state.generation)
   const inStep: SyncState = { ...next, base: stored, other: null, unread: clearedBySave ? [] : state.unread }
   const adopt = (kind: 'loaded' | 'updated'): SyncState => ({
     ...inStep,

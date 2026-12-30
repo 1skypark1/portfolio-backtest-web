@@ -175,6 +175,23 @@ describe('import', () => {
     expect(undone.customPresets).toEqual([mine])
     expect(undone.portfolios).toEqual(before.portfolios)
   })
+
+  it('undoing a shared link keeps what was done to the presets after it', () => {
+    const mine = { id: 'mine', name: '내 것', assets: [{ id: 'SPY', weight: 100 }] }
+    const before = { ...defaultState(), customPresets: [mine] }
+    const shared = reducer(before, {
+      type: 'importConfig',
+      message: '공유 불러옴',
+      config: { portfolios: before.portfolios.slice(0, 1), settings: before.settings, customPresets: [] },
+      keepCustomPresets: true,
+    })
+    const deleted = reducer(shared, { type: 'deletePreset', presetId: 'mine' })
+    expect(reducer(deleted, { type: 'undoImport' }).customPresets).toEqual([])
+    const saved = reducer(shared, { type: 'savePreset', id: shared.portfolios[0]!.id, presetId: 'new' })
+    const undone = reducer(saved, { type: 'undoImport' })
+    expect(undone.customPresets.map((p) => p.id)).toEqual(['mine', 'new'])
+    expect(undone.portfolios).toEqual(before.portfolios)
+  })
 })
 
 describe('my presets', () => {

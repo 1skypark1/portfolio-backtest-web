@@ -101,7 +101,8 @@ export interface Notice {
 export interface AppState extends AppConfig {
   ui: UiState
   notice: Notice | null
-  previous: AppConfig | null
+  /** Without `customPresets`, undo leaves the presets as they are now: a shared link never touched them. */
+  previous: (Omit<AppConfig, 'customPresets'> & Partial<Pick<AppConfig, 'customPresets'>>) | null
 }
 
 export type PresetDefinition = Pick<CustomPreset, 'name' | 'assets' | 'rebalance' | 'bounds'>
