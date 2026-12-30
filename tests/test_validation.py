@@ -285,11 +285,20 @@ def test_duplicate_amounts_catches_non_adjacent_pattern_and_boundaries():
     past_limit = _div_frame([("2024-01-01", 1.0), ("2024-01-10", 2.0), ("2024-01-22", 1.0)])
     assert check_duplicate_amounts(past_limit)[0]
 
-    # Amount tolerance boundary: 1e-6 flags, 2e-6 passes.
+    # Amount tolerance boundary (float-exact around 1e-6):
+    # abs((1.0 + 1e-6) - 1.0) is slightly below 1e-6 in float64, so also test exact 1e-6 and the next representable float above it.
+    import math
+    assert abs((1.0 + 1e-6) - 1.0) <= 1e-6
     within_tol = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-10", 1.0 + 1e-6)])
     assert not check_duplicate_amounts(within_tol)[0]
-    outside_tol = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-10", 1.0 + 2e-6)])
+    just_above = math.nextafter(1.0 + 1e-6, math.inf)
+    assert abs(just_above - 1.0) > 1e-6
+    outside_tol = _div_frame([("2024-01-01", 1.0), ("2024-01-05", 2.0), ("2024-01-10", just_above)])
     assert check_duplicate_amounts(outside_tol)[0]
+    # Exact 1e-6 delta using 0.0-scale comparison via 2e-6 vs 1e-6 (two tiny amounts).
+    exact_eps = _div_frame([("2024-01-01", 1e-6), ("2024-01-05", 2.0), ("2024-01-10", 2e-6)])
+    assert abs(2e-6 - 1e-6) == 1e-6
+    assert not check_duplicate_amounts(exact_eps)[0]
 
     # Unsorted input still detects the non-adjacent duplicate.
     unsorted = _div_frame([("2024-01-15", 1.0), ("2024-01-05", 2.0), ("2024-01-01", 1.0)])
@@ -353,12 +362,20 @@ def test_riskfree_recompute_rejects_missing_prior_observation_and_future_value()
     assert not checks_empty["riskfree.no_lookahead_recompute"]["passed"]
     assert "불일치 2일" in checks_empty["riskfree.no_lookahead_recompute"]["detail"]
 
-    # Normal case: prior observations match stored values; using same-day value fails.
+    # Normal case: prior observations match stored values.
     good_rate = pd.Series([4.0, 5.0], index=["2024-01-02", "2024-01-03"])
     good_rf = pd.DataFrame({"date": dates, "return": [np.nan, _tbill_return(4.0, 1), _tbill_return(5.0, 1)]})
     report_ok = Report()
     _check_risk_free(report_ok, _minimal_bundle(dates, {"TBILL3M": good_rate}), good_rf)
     assert all(c["passed"] for c in report_ok.checks)
+
+    # Lookahead case: using the same-day observation (5.0 on 2024-01-03) for 2024-01-03 fails.
+    same_day_rf = pd.DataFrame({"date": dates, "return": [np.nan, _tbill_return(5.0, 1), _tbill_return(5.0, 1)]})
+    report_same_day = Report()
+    _check_risk_free(report_same_day, _minimal_bundle(dates, {"TBILL3M": good_rate}), same_day_rf)
+    same_day_checks = {c["name"]: c for c in report_same_day.checks}
+    assert not same_day_checks["riskfree.no_lookahead_recompute"]["passed"]
+    assert "불일치 1일" in same_day_checks["riskfree.no_lookahead_recompute"]["detail"]
 
 
 def test_riskfree_and_fx_cpi_all_missing_report_failure_without_crashing():
@@ -370,7 +387,8 @@ def test_riskfree_and_fx_cpi_all_missing_report_failure_without_crashing():
     rf_checks = {c["name"]: c for c in rf_report.checks}
     assert not rf_checks["riskfree.coverage"]["passed"]
     assert not rf_checks["riskfree.range"]["passed"]
-    assert rf_checks["riskfree.no_lookahead_recompute"]["passed"]
+    assert not rf_checks["riskfree.no_lookahead_recompute"]["passed"]
+    assert "검산 불가" in rf_checks["riskfree.no_lookahead_recompute"]["detail"]
 
     fx_report = Report()
     empty_cpi = pd.DataFrame({"month": pd.Series(dtype=str), "value": pd.Series(dtype=float)})
@@ -382,6 +400,8 @@ def test_riskfree_and_fx_cpi_all_missing_report_failure_without_crashing():
     assert not fx_checks["cpi.missing_months"]["passed"]
     assert not fx_checks["cpi.positive"]["passed"]
     assert fx_checks["cpi.latest_month"]["passed"]
+    assert "미평가" in fx_checks["cpi.latest_month"]["detail"]
+    assert not fx_report.passed
 
     # Single valid FX observation leaves moves all-NaN: continuity must fail without raising.
     one_fx_report = Report()

@@ -249,8 +249,10 @@ def check_duplicate_amounts(raw: pd.DataFrame, days: int = DUPLICATE_AMOUNT_DAYS
         key=lambda item: item[0],
     )
     pairs = []
-    for i, (day1, d1, a1) in enumerate(rows):
-        for day2, d2, a2 in rows[i + 1:]:
+    for i in range(len(rows)):
+        day1, d1, a1 = rows[i]
+        for j in range(i + 1, len(rows)):
+            day2, d2, a2 = rows[j]
             if (day2 - day1).days > days:
                 break
             if abs(a1 - a2) <= 1e-6:
@@ -772,10 +774,12 @@ def _check_risk_free(report: Report, bundle: Bundle, riskfree: pd.DataFrame) -> 
     rate = bundle.scalars["TBILL3M"].dropna().sort_index()
     obs_dates, obs_values = list(rate.index), rate.to_numpy()
     params = bundle.registry["parameters"]["tbill"]
+    compared = 0
     wrong = 0
     for t in range(1, len(dates)):
         if np.isnan(stored[t]):
             continue
+        compared += 1
         i = bisect.bisect_right(obs_dates, dates[t - 1]) - 1
         if i < 0:
             wrong += 1
@@ -784,7 +788,10 @@ def _check_risk_free(report: Report, bundle: Bundle, riskfree: pd.DataFrame) -> 
         delta = (dt.date.fromisoformat(dates[t]) - dt.date.fromisoformat(dates[t - 1])).days
         if abs((1 / price) ** (delta / params["maturityDays"]) - 1 - stored[t]) > 1e-10:
             wrong += 1
-    report.add("riskfree.no_lookahead_recompute", wrong == 0, f"전일까지 관측값으로 독립 재계산, 불일치 {wrong}일")
+    if compared == 0:
+        report.add("riskfree.no_lookahead_recompute", False, "비교 가능한 일수 0일 (검산 불가)")
+    else:
+        report.add("riskfree.no_lookahead_recompute", wrong == 0, f"전일까지 관측값으로 독립 재계산, 불일치 {wrong}일")
 
 
 def _check_fx_cpi(report: Report, bundle: Bundle, fx: pd.DataFrame, cpi: pd.DataFrame) -> None:
@@ -817,7 +824,7 @@ def _check_fx_cpi(report: Report, bundle: Bundle, fx: pd.DataFrame, cpi: pd.Data
     flags = {e.get("seasonallyAdjusted") for e in bundle.primary("CPI")}
     report.add("cpi.basis_consistent", len(flags) == 1, f"주 소스 계절조정 기준 {sorted(str(f) for f in flags)}; 다른 기준의 지수 수준을 이어 붙이지 않는다")
     if not months:
-        report.add("cpi.latest_month", True, "CPI 데이터 없음")
+        report.add("cpi.latest_month", True, "CPI 데이터 없음: 최신월 미평가(보고 전용)")
     else:
         age = (dt.date.fromisoformat(dates[-1][:7] + "-01") - dt.date.fromisoformat(months[-1] + "-01")).days
         report.add("cpi.latest_month", True, f"최신월 {months[-1]}, 데이터 마지막 달까지 {age}일. 이후는 마지막 값 + 경고(CONTRACT 4)")
