@@ -73,14 +73,14 @@ export async function holdResponses(page: import('@playwright/test').Page, patte
   return release
 }
 
-/** Lets the first WASM request through, keeping the later workers waiting until released. */
-export async function holdLaterWasm(page: import('@playwright/test').Page): Promise<() => void> {
+/** Lets the first `through` WASM requests by (one engine worker each), keeping the later workers waiting until released. */
+export async function holdLaterWasm(page: import('@playwright/test').Page, through = 1): Promise<() => void> {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   let asked = 0
   await page.route('**/*.wasm', async (route) => {
     asked += 1
-    if (asked > 1) await held
+    if (asked > through) await held
     await route.fallback()
   })
   return release

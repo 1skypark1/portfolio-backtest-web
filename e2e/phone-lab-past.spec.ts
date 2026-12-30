@@ -366,8 +366,8 @@ test('opens a configuration shared from a wide screen, from home, and says what 
 })
 
 test('says that it is computing until the first result is up', async ({ page }) => {
-  // The first fetch loads the data's checks; the run's own worker asks next.
-  const release = await holdLaterWasm(page)
+  // Served data is checked in the run's own worker, so the first request is already the run's.
+  const release = await holdLaterWasm(page, 0)
   await page.goto('/#/lab')
   // Until the first run answers, the lab's own splash says so, as from 768.
   await expect(page.getByTestId('computing')).toContainText('계산')
