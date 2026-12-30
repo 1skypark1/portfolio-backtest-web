@@ -41,3 +41,47 @@ export async function drawLate(page: import('@playwright/test').Page): Promise<v
     } as typeof MessagePort.prototype.postMessage
   })
 }
+
+/** Opens a lab panel when the current layout shows panel tabs. */
+export async function openPanel(page: import('@playwright/test').Page, key: 'comp' | 'cond' | 'exp' | 'res'): Promise<void> {
+  const button = page.locator(`.panelbar [data-p="${key}"]`)
+  if (await button.isVisible()) await button.click()
+}
+
+/** Monthly rebalancing gives the weights help tip its longest explanation. */
+export async function monthlyResults(page: import('@playwright/test').Page, timeout?: number): Promise<void> {
+  await openPanel(page, 'cond')
+  await page.getByTestId('rebalance-controls').locator('select').first().selectOption('monthly')
+  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout })
+  await openPanel(page, 'res')
+}
+
+/** The app coming back to the front, as iOS reports it. */
+export const comeBack = (page: import('@playwright/test').Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+
+/** The message the service worker sends an open window when a notification is tapped. */
+export const tapped = (page: import('@playwright/test').Page) => page.evaluate(() => void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { pbl: 'notification' } })))
+
+/** Holds responses matching the pattern until the returned function is called. */
+export async function holdResponses(page: import('@playwright/test').Page, pattern: string): Promise<() => void> {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(pattern, async (route) => {
+    await held
+    await route.fallback()
+  })
+  return release
+}
+
+/** Lets the first WASM request through, keeping the later workers waiting until released. */
+export async function holdLaterWasm(page: import('@playwright/test').Page): Promise<() => void> {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  await page.route('**/*.wasm', async (route) => {
+    asked += 1
+    if (asked > 1) await held
+    await route.fallback()
+  })
+  return release
+}

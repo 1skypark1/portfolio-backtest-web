@@ -6,6 +6,7 @@
 // Without PBL_REAL_DATA_DIR it runs on the synthetic fixture, whose numbers are not the acceptance measurement.
 
 import { expect, test } from './fixtures'
+import { servePerfData } from './fixtures/perf-data'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -13,12 +14,7 @@ const REAL_DIR = process.env.PBL_REAL_DATA_DIR
 
 test('@perf forecast: time of 5,000 paths and the lab while it runs', async ({ page }) => {
   test.setTimeout(300_000)
-  if (REAL_DIR) {
-    // Registered after the fixture's routes, so these win: the real files, served read only.
-    for (const file of ['dataset.json', 'manifest.json']) {
-      await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${REAL_DIR}/${file}`, contentType: 'application/json' }))
-    }
-  }
+  await servePerfData(page, REAL_DIR)
   await page.goto('/')
   await page.waitForSelector('[data-testid="display"]', { timeout: 60_000 })
   await page.getByTestId('tab-forecast').click()

@@ -3,7 +3,7 @@
 // Waits are on state the page shows, never on a timer.
 
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, openPanel } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 // Costs, tax and limits have no control below 768 (#161); phone-lab-past.spec.ts checks that a phone says they are on.
@@ -19,11 +19,6 @@ async function open(page: Page): Promise<void> {
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-}
-
-async function openPanel(page: Page, key: 'comp' | 'cond' | 'exp' | 'res'): Promise<void> {
-  const button = page.locator(`.panelbar [data-p="${key}"]`)
-  if (await button.isVisible()) await button.click()
 }
 
 const card = (page: Page): Locator => page.getByTestId('portfolio-card').first()

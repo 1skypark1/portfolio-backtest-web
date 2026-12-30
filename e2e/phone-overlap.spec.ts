@@ -2,22 +2,11 @@
 // The market has its own (phone-market.spec.ts). Each screen also shows that the check sees: stacked on purpose, it fails.
 
 import type { Page } from '@playwright/test'
-import { documentText } from '../src/features/forecast/planDocument'
-import { EMPTY_FORM } from '../src/features/forecast/planModel'
 import { freshGateway, useGateway } from './fixtures/account/gateway'
+import { syntheticForecastDocument } from './fixtures/forecast-form'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
 import { overlapOffenders } from './overlap'
-
-const PLAN = {
-  ...EMPTY_FORM,
-  currentAge: 35,
-  retirementAge: 55,
-  endAge: 90,
-  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: 123_456_789, growthKind: 'proxy', proxyId: 'SPY' }],
-  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: 7_654_321 }],
-  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: 3_333_333 }],
-} as typeof EMPTY_FORM
 
 async function account(page: Page): Promise<void> {
   await useGateway(page, freshGateway())
@@ -48,7 +37,7 @@ const SCREENS: readonly [name: string, rows: string, open: (page: Page) => Promi
     'the forecast',
     '.pfut__scroll :is(.pbig, .pcard, .psec, .data-update)',
     async (page) => {
-      await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2026-12')) } }))
+      await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: syntheticForecastDocument('2026-12') } }))
       await page.goto('/#/forecast')
       await expect(page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 60_000 })
     },

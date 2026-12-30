@@ -3,23 +3,13 @@
 // made up.
 
 import type { Page } from '@playwright/test'
-import { documentText } from '../src/features/forecast/planDocument'
-import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
-import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
-import { expect, test } from './fixtures'
+import { freshGateway, openGateway as open, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { syntheticForecastDocument } from './fixtures/forecast-form'
+import { cancelBeforeStatusError } from './fixtures/account/cancel'
+import { expect, test, comeBack } from './fixtures'
 
 const PHONE = { width: 390, height: 844 }
 test.use({ viewport: PHONE, hasTouch: true })
-
-const PLAN: ForecastForm = {
-  ...EMPTY_FORM,
-  currentAge: 35,
-  retirementAge: 55,
-  endAge: 90,
-  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: 123_456_789, growthKind: 'proxy', proxyId: 'SPY' }],
-  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: 7_654_321 }],
-  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: 3_333_333 }],
-}
 
 /**
  * The fake gateway with a saved life plan, then the app. `reachable` false: the gateway no longer answers for the plan, so
@@ -30,20 +20,14 @@ async function openWithPlan(page: Page, gw: FakeGateway, hash: string): Promise<
   await useGateway(page, gw)
   // after the gateway's catch-all route: the last one registered answers
   await page.route('**/api/v1/life-plan*', (route) =>
-    server.reachable ? route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2026-12')) as object } }) : route.abort('internetdisconnected'),
+    server.reachable ? route.fulfill({ json: { version: 1, plan: syntheticForecastDocument('2026-12') } }) : route.abort('internetdisconnected'),
   )
   await page.goto(`/${hash}`)
   return server
 }
 
-async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash}`)
-}
-
 const menuButton = (page: Page) => page.getByTestId('phone-menu-open')
 const row = (page: Page, id: string) => page.getByTestId(id).getByRole('button')
-const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
 
 async function planShown(page: Page): Promise<void> {
   await expect(page.getByTestId('phone-age')).toContainText('55세')
@@ -179,10 +163,7 @@ test('a status that cannot be read after an answer leaves the open sheet and the
   await open(page, gw, '#/market')
   await menuButton(page).click()
   await row(page, 'phone-menu-target').click()
-  await page.getByTestId('target-cancel').click()
-  await page.waitForTimeout(100)
-  gw.force.set('GET /api/v1/status', { status: 500 })
-  await page.getByTestId('target-cancel-confirm').click()
+  await cancelBeforeStatusError(page, gw)
   await expect(page.getByTestId('cancel-accepted')).toBeVisible()
   await expect(page.getByTestId('target-sheet')).toBeVisible()
   await expect(page.getByTestId('target-open')).toBeFocused()

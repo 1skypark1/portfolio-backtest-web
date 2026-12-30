@@ -22,10 +22,10 @@ const change = (page: Page, id: string) => page.getByTestId(`phone-market-change
 const period = (page: Page, label: string) => page.getByTestId(`phone-market-sheet-period-${label}`)
 const ids = (page: Page, list: string) => page.getByTestId(list).locator('[data-testid^="phone-market-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('phone-market-row-'.length)))
 
-/** The fifteen market assets on their 기준일, seen the day after, plus what a test adds. */
-async function serve(page: Page, extra: object[] = []): Promise<void> {
+/** The fifteen market assets on their 기준일, seen the day after. */
+async function serve(page: Page, extra: object[] = [], assets = fifteenAssets()): Promise<void> {
   await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
-  await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: [...extra, ...fifteenAssets()] } }))
+  await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: [...extra, ...assets] } }))
 }
 
 test('lists prices, 금리 and the stocks in that order, ranked by the chosen period, with the 기준일', async ({ page }) => {
@@ -142,9 +142,8 @@ test('the detail graph has its values on both axes, is read from the keys, and h
 
 test('at 320 the graph of a price in the hundred thousands keeps all three dates, with dollars on its axis', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
-  await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
   const assets = fifteenAssets().map((a) => (a.id === 'BTC' ? { ...a, levels: a.levels.map((v) => Math.round(v * 1.2)) } : a))
-  await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets } }))
+  await serve(page, [], assets)
   await open(page)
   await rowButton(page, 'BTC').click()
   const trend = page.getByTestId('market-trend')

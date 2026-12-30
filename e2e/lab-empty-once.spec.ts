@@ -3,7 +3,7 @@
 // nothing to draw, and the message that holds the reason stays on the screen. The "?" explanations count as part of the screen.
 
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, openPanel } from './fixtures'
 import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD, NOTHING_TO_DRAW, REASON_IS_IN_THE_RESULT_LINE } from '../src/components/resultLine'
 import { placeWordsIn } from '../src/test-support/screenText'
 
@@ -40,11 +40,6 @@ async function openLab(page: Page, kind: Case): Promise<void> {
   }
   await expect(page.getByTestId('reliability-line')).toContainText(NO_RESULT_LEAD)
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
-}
-
-async function openPanel(page: Page, key: 'comp' | 'res'): Promise<void> {
-  const button = page.locator(`.panelbar [data-p="${key}"]`)
-  if (await button.isVisible()) await button.click()
 }
 
 /** Splits screen text into the sentences that end in "다.". A "다." inside quotes (“결과가 없습니다.”) does not end one, and a label

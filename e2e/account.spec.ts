@@ -3,7 +3,8 @@
 // Chromium's virtual authenticator (CDP WebAuthn); WebKit is not covered, so the phone check stays with the owner.
 
 import type { Page, Route } from '@playwright/test'
-import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { addVirtualAuthenticator, callsTo, freshGateway, openGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { drawLate, expect, test, goTab } from './fixtures'
@@ -15,40 +16,9 @@ const BEFORE_CUTOFF = new Date('2000-01-03T16:00:00.000Z')
 const ZERO_PLAN_ID = '00000000000000000000000000'
 
 async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash || '#/lab'}`)
+  await openGateway(page, gw, hash || '#/lab')
   // The lab mounts only once its tab is opened, so an address of another tab is ready when its own screen is.
   await page.waitForSelector('[data-testid="account"], [data-testid="display"]', { timeout: 20_000, state: 'attached' })
-}
-
-async function openTab(page: Page, id: 'home' | 'rebalance' | 'log'): Promise<void> {
-  await goTab(page, id)
-}
-
-/**
- * Chromium has no push service in a test run, so the browser's permission and subscribe calls are replaced; the service
- * worker itself is the real one.
- */
-async function stubPush(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    let permission = 'default'
-    Object.defineProperty(Notification, 'permission', { get: () => permission })
-    Notification.requestPermission = async () => {
-      permission = 'granted'
-      return 'granted'
-    }
-    const w = window as unknown as { __subscribed: unknown[] }
-    w.__subscribed = []
-    let current: PushSubscription | null = null
-    PushManager.prototype.getSubscription = async () => current
-    PushManager.prototype.subscribe = async function (options?: PushSubscriptionOptionsInit) {
-      const key = options?.applicationServerKey
-      w.__subscribed.push({ userVisibleOnly: options?.userVisibleOnly, keyLength: key instanceof ArrayBuffer ? key.byteLength : key ? (key as ArrayBufferView).byteLength : -1, firstByte: key ? new Uint8Array(key as ArrayBuffer)[0] : -1 })
-      const json = { endpoint: 'https://push.test/endpoint', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }
-      current = { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription
-      return current
-    }
-  })
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -73,7 +43,7 @@ test.describe('without a session', () => {
     gw.session = false
     await start(page, gw)
     for (const id of ['home', 'rebalance', 'log'] as const) {
-      await openTab(page, id)
+      await goTab(page, id)
       await expect(page.getByTestId('login')).toBeVisible()
       await expect(page.getByTestId('login-button')).toBeVisible()
       await expect(page.getByTestId('home')).toHaveCount(0)
@@ -90,7 +60,7 @@ test.describe('without a session', () => {
     const gw = freshGateway()
     gw.force.set('GET /api/v1/status', { status: 502 })
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('gateway-error')).toBeVisible()
     await expect(page.getByTestId('login')).toHaveCount(0)
     gw.force.delete('GET /api/v1/status')
@@ -102,7 +72,7 @@ test.describe('without a session', () => {
     await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
     await page.goto('/')
     await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('gateway-error')).toBeVisible()
   })
 
@@ -111,7 +81,7 @@ test.describe('without a session', () => {
     gw.session = false
     await addVirtualAuthenticator(page)
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
 
     // Login is refused while no passkey is registered.
     await page.getByTestId('login-button').click()
@@ -150,7 +120,7 @@ test.describe('without a session', () => {
     gw.session = false
     gw.force.set('POST /api/v1/auth/options', { status: 429, body: { error: 'RATE_LIMITED' } })
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('login-button').click()
     await expect(page.getByTestId('login-error')).toContainText('잠시')
   })
@@ -161,7 +131,7 @@ test.describe('home', () => {
     const gw = freshGateway()
     gw.plan = clone(examples.plansNone)
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home')).toBeVisible()
     await expect(page.getByTestId('home-total')).toContainText('$100.00')
     await expect(page.getByTestId('home-total')).toContainText('₩1,000.00')
@@ -197,7 +167,7 @@ test.describe('home', () => {
       { ...base, symbol: 'CCC', band: 'untracked', targetPct: 0, lowerPct: 0, upperPct: 0, weightPct: 0 },
     ]
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('position-row').nth(0)).toContainText('위로 이탈')
     await expect(page.getByTestId('position-row').nth(1)).toContainText('아래로 이탈')
     await expect(page.getByTestId('position-row').nth(2)).toContainText('목표 밖')
@@ -206,7 +176,7 @@ test.describe('home', () => {
   test('names an unfunded plan as short of dollars', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'short')
     await expect(page.getByTestId('home-status')).toContainText('달러 부족')
   })
@@ -215,7 +185,7 @@ test.describe('home', () => {
     const gw = freshGateway()
     gw.force.set('GET /api/v1/plans/current', { status: 502 })
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'unknown')
     await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
     await expect(page.getByTestId('gateway-error')).toBeVisible()
@@ -226,7 +196,7 @@ test.describe('home', () => {
     gw.plan.plan.funded = true
     gw.plan.plan.dollars.shortUsd = '0.00'
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'plan')
     await expect(page.getByTestId('home-status')).toContainText('계획 있음')
   })
@@ -235,7 +205,7 @@ test.describe('home', () => {
     const gw = freshGateway()
     setHalted(gw, { haltCodes: ['OWNER_HALT', 'UNKNOWN_ORDER'], haltedBy: 'owner-mac' })
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'halted')
     await expect(page.getByTestId('home-status')).toContainText('정지')
     await expect(page.getByTestId('halted-note')).toContainText('Mac')
@@ -252,14 +222,14 @@ test.describe('home', () => {
     const gw = freshGateway()
     gw.account.stale = true
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
   })
 
   test('the halt button asks twice, then sends the marked request and shows the halt', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('halt-button').click()
     expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(0)
     await page.getByTestId('halt-confirm').click()
@@ -273,7 +243,7 @@ test.describe('home', () => {
   test('the pending target change can be cancelled from the phone', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('target-cancel').click()
     await page.getByTestId('target-cancel-confirm').click()
     await expect(page.getByTestId('target-pending')).toHaveCount(0)
@@ -289,7 +259,7 @@ test.describe('home', () => {
       const gw = freshGateway()
       const shown = gw.target.pending
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       await page.getByTestId('target-cancel').click()
       await expect(page.getByTestId('target-cancel-confirm')).toBeVisible()
       const waiting = next && { ...shown, ...next }
@@ -314,7 +284,7 @@ test.describe('home', () => {
     test(`a cancel that ${name} says so and can be sent again (#168)`, async ({ page }) => {
       const gw = freshGateway()
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       const refuse = (route: Route) => (route.request().method() === 'DELETE' ? answer(route) : route.fallback())
       await page.route('**/api/v1/target/pending?*', refuse)
       await page.getByTestId('target-cancel').click()
@@ -334,7 +304,7 @@ test.describe('home', () => {
   test('a cancel with nothing waiting, then a status that cannot be read, takes the card away (#189)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('target-cancel').click()
     gw.target = { ...gw.target, pending: null }
     gw.status = { ...gw.status, targetPending: null }
@@ -348,7 +318,7 @@ test.describe('home', () => {
   test('a waiting change is called the last read one only while nothing read later says what waits (#189)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('target-pending')).toBeVisible()
     gw.force.set('GET /api/v1/status', { status: 500 })
     gw.force.set('GET /api/v1/target', { status: 500 })
@@ -375,7 +345,7 @@ test.describe('home', () => {
   test('a failed status read leaves the old card marked while the target is still being read again (#189)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('target-cancel').click()
     gw.target = { ...gw.target, pending: null }
     gw.status = { ...gw.status, targetPending: null }
@@ -392,7 +362,7 @@ test.describe('home', () => {
   test('on the return to the app too, a target still being read again is the last read one once the status fails (#189)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('target-pending')).toBeVisible()
     await expect(page.getByTestId('target-pending')).not.toContainText('마지막으로 읽은 값')
     gw.force.set('GET /api/v1/status', { status: 500 })
@@ -408,7 +378,7 @@ test.describe('home', () => {
   test('a refused cancel keeps its notice when the status cannot be read after it (#168)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('target-cancel').click()
     gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed', assets: [{ symbol: 'NEW', weightBp: 10000 }] } }
     gw.force.set('GET /api/v1/status', { status: 500 })
@@ -427,7 +397,7 @@ test.describe('home', () => {
       await drawLate(page)
       const gw = freshGateway()
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       // The answer comes once every message sent before it is through, so that none of them draws it early.
       await page.route('**/api/v1/target/pending?*', async (route) => {
         await new Promise((done) => setTimeout(done, 400))
@@ -444,7 +414,7 @@ test.describe('home', () => {
   test('presses while a cancel waits, and Enter after its refusal, send nothing more (#201)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     let answer = () => {}
     let sent = 0
     await page.route('**/api/v1/target/pending?*', async (route) => {
@@ -479,7 +449,7 @@ test.describe('home', () => {
       const gw = freshGateway()
       await page.setViewportSize({ width, height: 900 })
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       const ask = page.getByTestId('target-cancel')
       await ask.scrollIntoViewIfNeeded()
       const box = (await ask.boundingBox())!
@@ -499,7 +469,7 @@ test.describe('home', () => {
   test('a cancel being confirmed closes and says so when a reread shows another change (#168)', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('target-cancel').click()
     gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed' } }
     gw.status = { ...gw.status, ledger: { ...gw.status.ledger, headSeq: gw.status.ledger.headSeq + 1 } }
@@ -514,7 +484,7 @@ test.describe('home', () => {
   test('logging out ends the session and brings the login screen back', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('logout').click()
     await expect(page.getByTestId('login')).toBeVisible()
     expect(callsTo(gw, 'POST', '/api/v1/auth/logout')[0]!.headers['x-pbl-request']).toBe('1')
@@ -524,7 +494,7 @@ test.describe('home', () => {
     gw.session = false
     await addVirtualAuthenticator(page)
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('enroll-code').fill('a1b2c3d4')
     await page.getByTestId('enroll-button').click()
     await page.getByTestId('login-button').click()
@@ -623,7 +593,7 @@ test.describe('home', () => {
     const gw = freshGateway()
     gw.force.set('GET /api/v1/target', { status: 502 })
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('gateway-error')).toBeVisible()
   })
 
@@ -678,7 +648,7 @@ test.describe('rebalance', () => {
   test('an unfunded plan shows what is short and both ways out, and tells the owner to place it in the Toss app', async ({ page }) => {
     const gw = withSell()
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     const plan = page.getByTestId('plan')
     await expect(plan).toBeVisible()
     await expect(plan).toHaveAttribute('data-funded', 'false')
@@ -720,7 +690,7 @@ test.describe('rebalance', () => {
       { ...leg, legNo: 3, symbol: 'CCC', side: 'SELL', match: 'none' },
     ]
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     const rows = page.getByTestId('leg-row')
     await expect(rows.nth(0)).toHaveAttribute('data-match', 'matched')
     await expect(rows.nth(0)).toContainText('묶임')
@@ -734,7 +704,7 @@ test.describe('rebalance', () => {
     gw.plan.plan.funded = true
     gw.plan.plan.dollars = { haveUsd: '20.00', needUsd: '10.00', shortUsd: '0.00' }
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('plan')).toHaveAttribute('data-funded', 'true')
     await expect(page.getByTestId('plan-funding')).toHaveCount(0)
     await expect(page.getByTestId('leg-unfunded')).toHaveCount(0)
@@ -744,7 +714,7 @@ test.describe('rebalance', () => {
   test('skipping asks twice and sends the marked request for that plan', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await page.getByTestId('skip-button').click()
     expect(callsTo(gw, 'POST', `/api/v1/plans/${ZERO_PLAN_ID}/skip`)).toHaveLength(0)
     await page.getByTestId('skip-confirm').click()
@@ -758,7 +728,7 @@ test.describe('rebalance', () => {
   test('a plan that is no longer open says so', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     gw.force.set(`POST /api/v1/plans/${ZERO_PLAN_ID}/skip`, { status: 409, body: { error: 'plan-not-open' } })
     await page.getByTestId('skip-button').click()
     await page.getByTestId('skip-confirm').click()
@@ -769,7 +739,7 @@ test.describe('rebalance', () => {
     const gw = freshGateway()
     gw.plan.plan.state = 'SKIPPED'
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('plan-state')).toContainText('건너뜀')
     await expect(page.getByTestId('skip-button')).toHaveCount(0)
   })
@@ -778,7 +748,7 @@ test.describe('rebalance', () => {
     const gw = freshGateway()
     setHalted(gw)
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('rebalance-halted')).toContainText('참고용')
     await expect(page.getByTestId('skip-button')).toHaveCount(0)
   })
@@ -787,7 +757,7 @@ test.describe('rebalance', () => {
     const gw = freshGateway()
     gw.plan = clone(examples.plansNone)
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('no-plan')).toBeVisible()
     const form = page.getByTestId('contribution-form')
     // How it works opens from the "?" beside the title (#42).
@@ -811,7 +781,7 @@ test.describe('rebalance', () => {
     const gw = freshGateway()
     gw.contribution = { ...gw.contribution, legs: [], leftUsd: '3.00' }
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await page.getByTestId('contribution-usd').fill('3')
     await page.getByTestId('contribution-submit').click()
     await expect(page.getByTestId('contribution-result')).toContainText('살 수 있는')
@@ -826,7 +796,7 @@ test.describe('rebalance', () => {
       await held
       await route.fallback()
     })
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     const amount = page.getByTestId('contribution-usd')
     await amount.click()
     await page.keyboard.type('1')
@@ -843,7 +813,7 @@ test.describe('rebalance', () => {
     const gw = freshGateway()
     gw.force.set('GET /api/v1/plans/current', { status: 500, body: { error: 'internal' } })
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('gateway-error')).toBeVisible()
     await page.getByTestId('contribution-usd').fill('10')
     await page.getByTestId('contribution-submit').click()
@@ -869,11 +839,12 @@ test.describe('log', () => {
     const gw = freshGateway()
     gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
     await start(page, gw)
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     await expect(page.getByTestId('log')).toBeVisible()
     await expect(page.getByTestId('fills-summary')).toContainText('3')
     await expect(page.getByTestId('fills-summary')).toContainText('+0.12%')
     await expect(page.getByTestId('fills-summary')).toContainText('1.00%')
+    await expect(page.getByTestId('fills-summary')).not.toContainText('종가 대비')
     const row = page.getByTestId('log-row')
     await expect(row).toHaveCount(1)
     await expect(row).toContainText('점검')
@@ -891,7 +862,7 @@ test.describe('log', () => {
     gw.logPages = [{ items: [fill(3, 'SELL', 0.3), fill(2, 'BUY', -0.2), fill(1, 'BUY', 0), sideless], next: null }]
     gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
     await start(page, gw)
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     const rows = page.getByTestId('log-row')
     await expect(rows).toHaveCount(4)
     await expect(rows.nth(3)).toContainText('+0.50%')
@@ -924,7 +895,7 @@ test.describe('log', () => {
     gw.logPages = [{ items: [check, manual, fill(3, { closeDiffPct: 0.4 }), fill(2, { closeDiffPct: -0.3 }), fill(1, {})], next: null }]
     gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.1, meanCloseDiffPct: 0.25, assumedSlipPct: 1 }
     await start(page, gw)
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     const rows = page.getByTestId('log-row')
     await expect(rows.nth(0)).not.toContainText('종가')
     await expect(rows.nth(1)).toContainText('종가 대비 −0.98%')
@@ -937,19 +908,10 @@ test.describe('log', () => {
     await expect(page.getByTestId('fills-summary')).toContainText('+0.25%')
   })
 
-  test('hides the summary\'s close-price line when no fill has a close yet', async ({ page }) => {
-    const gw = freshGateway()
-    gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
-    await start(page, gw)
-    await openTab(page, 'log')
-    await expect(page.getByTestId('fills-summary')).toContainText('+0.12%')
-    await expect(page.getByTestId('fills-summary')).not.toContainText('종가 대비')
-  })
-
   test('says when there are no fills yet', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     await expect(page.getByTestId('fills-summary')).toContainText('체결')
     await expect(page.getByTestId('fills-summary')).toContainText('아직')
   })
@@ -963,7 +925,7 @@ test.describe('log', () => {
       { items: [], next: null },
     ]
     await start(page, gw)
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     await expect(page.getByTestId('log-row')).toHaveCount(2)
     await page.getByTestId('log-more').click()
     await expect(page.getByTestId('log-row')).toHaveCount(3)
@@ -978,7 +940,7 @@ test.describe('log', () => {
     const gw = freshGateway()
     gw.status = { ...gw.status, ledger: { ...gw.status.ledger, chainOk: false } }
     await start(page, gw)
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     await expect(page.getByTestId('ledger-state')).toContainText('확인 필요')
   })
 })
@@ -987,10 +949,10 @@ test.describe('session and routes', () => {
   test('a session that ends while the app is open brings the login screen on the next read', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home')).toBeVisible()
     gw.session = false
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('login')).toBeVisible()
   })
 
@@ -999,7 +961,7 @@ test.describe('session and routes', () => {
     await start(page, gw, '#/rebalance')
     await expect(page.getByTestId('rebalance')).toBeVisible()
     await expect(page.getByTestId('tab-rebalance')).toHaveAttribute('aria-current', 'page')
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page).toHaveURL(/#\/home$/)
     await page.getByTestId('tab-lab').click()
     await expect(page.getByTestId('display')).toBeVisible()
@@ -1021,7 +983,7 @@ test.describe('session and routes', () => {
   test('Back from a tab opened at the bare address returns to the lab', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home')).toBeVisible()
     await page.goBack()
     await expect(page.getByTestId('display')).toBeVisible()
@@ -1036,13 +998,9 @@ test.describe('notifications', () => {
 
   test('turning notifications on registers the worker, subscribes with the key from the gateway and sends the subscription', async ({ page }) => {
     const gw = freshGateway()
-    // 65 bytes of an uncompressed P-256 point: first byte 0x04, then 64 more, in base64url without padding.
-    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
+    gw.pushKey = PUSH_KEY
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('push-state')).toContainText('꺼짐')
     await page.getByTestId('push-toggle').click()
     await expect(page.getByTestId('push-state')).toContainText('켜짐')
@@ -1065,7 +1023,7 @@ test.describe('notifications', () => {
     const gw = freshGateway()
     gw.pushKey = null
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('push-toggle').click()
     await expect(page.getByTestId('push-error')).toContainText('키')
     expect(callsTo(gw, 'POST', '/api/v1/push/subscribe')).toHaveLength(0)
@@ -1087,7 +1045,7 @@ test.describe('phone width', () => {
   async function checkScreens(page: Page, gw: FakeGateway, label: string): Promise<void> {
     await start(page, gw)
     for (const id of ['home', 'rebalance', 'log'] as const) {
-      await openTab(page, id)
+      await goTab(page, id)
       await expect(page.getByTestId(id === 'log' ? 'log' : 'home')).toBeVisible()
       await page.waitForTimeout(150)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label} ${id} page`).toBe(true)
@@ -1113,12 +1071,12 @@ test.describe('phone width', () => {
     const gw = freshGateway()
     gw.session = false
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('login')).toBeVisible()
     expect(await overflowOffenders(page), 'login').toEqual([])
     gw.session = true
     await page.getByTestId('tab-lab').click()
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('phone-menu-open').click()
     await page.getByTestId('phone-menu-target').getByRole('button').click()
     await page.getByTestId('target-open').click()
@@ -1137,7 +1095,7 @@ test.describe('phone width', () => {
   test('everything pressed is at least 44px tall', async ({ page }) => {
     await start(page, freshGateway())
     for (const id of ['home', 'log'] as const) {
-      await openTab(page, id)
+      await goTab(page, id)
       await page.waitForTimeout(150)
       const pressed = await page.evaluate(() =>
         // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts).
@@ -1185,15 +1143,12 @@ test.describe('under the gateway policy', () => {
 
   test('the account screens, the target window and the worker break none of its rules', async ({ page }) => {
     const gw = freshGateway()
-    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
+    gw.pushKey = PUSH_KEY
     await stubPush(page)
     await underPolicy(page, gw)
     await page.goto('/')
     await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('home')).toBeVisible()
     await expect(page.getByTestId('curve')).toBeVisible()
     await page.getByTestId('push-toggle').click()
@@ -1201,9 +1156,9 @@ test.describe('under the gateway policy', () => {
     await page.getByTestId('target-open').click()
     await expect(page.getByTestId('target-dialog')).toBeVisible()
     await page.keyboard.press('Escape')
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     await expect(page.getByTestId('plan')).toBeVisible()
-    await openTab(page, 'log')
+    await goTab(page, 'log')
     await expect(page.getByTestId('log-row').first()).toBeVisible()
     // Nothing is blocked, the theme script included: it is a file of the same origin, not an inline script.
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([])
