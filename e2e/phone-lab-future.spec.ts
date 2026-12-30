@@ -844,7 +844,8 @@ async function workers(page: Page, start: { forecast?: Mode; search?: Mode } = {
       // The first message goes out as the worker is made, before it can have said that it is ready.
       if (!up.has(this)) up.set(this, new Promise((resolve) => this.addEventListener('message', () => resolve(), { once: true })))
       const message = args[0] as { type?: string; options?: { retirementSearch?: boolean } }
-      if (message.type !== 'forecast') return post.apply(this, args)
+      // The search of the ages goes to a pool of workers as shards of its paths, where there is more than one core.
+      if (message.type !== 'forecast' && message.type !== 'searchShard') return post.apply(this, args)
       send(message.options?.retirementSearch ? 'search' : 'forecast', this, args)
     } as typeof Worker.prototype.postMessage
   }, start)
