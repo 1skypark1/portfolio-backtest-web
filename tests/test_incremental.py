@@ -1,7 +1,6 @@
 """Incremental: append after the last complete session, compare returns in a tail window, never keep a partial bar."""
 import datetime as dt
 
-import numpy as np
 import pandas as pd
 import pytest
 

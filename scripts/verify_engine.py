@@ -1056,14 +1056,12 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     cash = 0.0
     total_cost = initial - opening_value
     total_tax = 0.0
-    trade_count = 0
     invested = initial
     pnl = [0.0] * len(assets)
     cash_pnl = 0.0
     # Display money by session index. XIRR is indifferent to the units as long as every flow shares them.
     flows: list[tuple[int, float]] = [(first, initial)] if initial > 0 else []
     pending: list[int] | None = None  # breached assets judged at the previous close, awaiting execution
-    pending_set = False
     pending_date: str | None = None
 
     # ---- `korea` state (CONTRACT 해석 확정 14-17). Everything here stays empty and untouched on the `simple` path.
@@ -1196,13 +1194,12 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         if kind in ("calendar", "interval"):
             execute = calendar_due(rule, dates, i, anchor_month)
         elif kind in ("band", "composite"):
-            if pending_set:
+            if pending is not None:
                 execute = True
                 # READING: t's close decides which assets breached; amounts use the execution-day weights.
                 breached = pending if rule["policy"] == "partial" else None
                 trigger = "band" if kind == "band" else "composite_band"
                 decision_date = pending_date
-                pending_set = False
                 pending = None
             if kind == "composite" and is_first_session_of_month(dates, i) and calendar_month(dates[i]) in (1, 7):
                 execute = True
@@ -1252,7 +1249,6 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
                 # The trade sweeps the cash into the holdings, so nothing is left in cash after it (READING of CONTRACT section 4, rebalance).
                 event["postWeights"], event["postCashWeight"] = [after / sum(post) for after in post], 0.0
                 events.append(event)
-                trade_count += 1
                 for k in range(len(assets)):
                     if post[k] < holdings[k]:
                         basis[k] *= post[k] / holdings[k]
@@ -1274,7 +1270,6 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             if over:
                 pending = over
                 pending_date = dates[i]
-                pending_set = True
 
         # ⑤ record.
         # Costs are measured on the money they come out of, flow included: 1+R = (1+market)·(V+flow−cost)/(V+flow).
@@ -1403,7 +1398,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         "sharpe": sharpe,
         "sortino": sortino,
         "calmar": calmar,
-        "tradeCount": trade_count,
+        "tradeCount": len(events),
         "totalCost": total_cost,
         "totalTax": total_tax,
         "annualReturns": annual,
@@ -2154,8 +2149,7 @@ def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engi
                     continue
                 for field in YEAR_VALUE_FIELDS + YEAR_FIFO_FIELDS:
                     differences += compare_value(where, f"byYear.{year}.{field}", left_rows[year].get(field), right_rows[year].get(field), engine_label, reference_label)
-            total_fields = ("taxKrw", "withholdingKrw", "fifoTaxKrw")
-            for field in total_fields:
+            for field in ESTIMATE_TOTAL_FIELDS:
                 differences += compare_value(where, f"total.{field}", _dict(left.get("total")).get(field), _dict(right.get("total")).get(field), engine_label, reference_label)
             for field in ("movingAverage", "fifo"):
                 differences += compare_value(where, f"unrealizedGainKrw.{field}", _dict(left.get("unrealizedGainKrw")).get(field), _dict(right.get("unrealizedGainKrw")).get(field), engine_label, reference_label)

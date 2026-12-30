@@ -2,8 +2,6 @@
 import datetime as dt
 import os
 
-import pytest
-
 import pipeline.run as run_module
 from pipeline.run import run_update
 from pipeline.sources.base import FetchResult, SourceAdapter

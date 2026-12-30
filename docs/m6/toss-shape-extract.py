@@ -3,7 +3,6 @@
 #        python3 -I toss-shape-extract.py spec.json toss-shape.json  (copy this file out of docs/ first if -I blocks imports)
 # The hand-written sections (errorCodes, enums, rate limits, auth) come from overview.md and are kept in toss-shape.json; this script only rewrites 'endpoints'.
 import json,sys
-import sys
 SPEC=sys.argv[1] if len(sys.argv)>1 else 'spec.json'
 OUT=sys.argv[2] if len(sys.argv)>2 else 'toss-shape.json'
 s=json.load(open(SPEC))
@@ -57,17 +56,12 @@ def ep(p,m):
     d['params']=[]
     for x in o.get('parameters',[]):
         x=r(x); d['params'].append({'name':x['name'],'in':x['in'],'required':x.get('required',False),'schema':flat(x.get('schema',{}))})
-    rb=o.get('requestBody')
-    if rb:
-        rb=r(rb); d['requestBody']={ct:flat(v.get('schema',{})) for ct,v in rb['content'].items()}
     d['responses']={}
     for c,v in o['responses'].items():
         v2=r(v); e={'desc':v2.get('description','')[:200],'ref':name(v)}
-        e['headers']=list(v2.get('headers',{}).keys())
         for ct,cv in v2.get('content',{}).items():
             e[ct]=flat(cv.get('schema',{}))
         d['responses'][c]=e
-    d['x']={k:v for k,v in o.items() if k.startswith('x-')}
     return d
 
 def paths(f,pre='',out=None):
@@ -102,8 +96,7 @@ for m,p in READ:
     out['endpoints'][f'{m} {p}']=e
 
 import hashlib
-sh=out
-for e in sh['endpoints'].values():
+for e in out['endpoints'].values():
     for v in e['ok'].values():
         if 'desc' in v: v['desc']=v['desc'][:100]
         if v.get('req') is None: v.pop('req')
@@ -118,12 +111,12 @@ except FileNotFoundError:
     old = {}
 if not isinstance(old, dict):
     raise ValueError(f'{OUT}: expected a JSON object')
-for k,e in sh['endpoints'].items():
+for k,e in out['endpoints'].items():
     g=old.get('endpoints',{}).get(k,{}).get('rateGroup')
     if g: e['rateGroup']=g
 with open(SPEC, 'rb') as f:
     spec_sha = hashlib.sha256(f.read()).hexdigest()
-old.update({'specVersion':s['info']['version'],'specSha256':spec_sha,'endpoints':sh['endpoints']})
+old.update({'specVersion':s['info']['version'],'specSha256':spec_sha,'endpoints':out['endpoints']})
 with open(OUT, 'w', encoding='utf-8') as f:
     json.dump(old, f, ensure_ascii=False, indent=1)
 print(old['specVersion'],old['specSha256'])

@@ -518,12 +518,11 @@ def leg(no, sym, side, qty, limit, ref, notional, fee):
             "limitPriceUsd": limit, "refPriceUsd": ref, "refPriceAt": Q, "estNotionalUsd": notional, "estFeeUsd": fee}
 
 
-def plan(case, funded, short, legs, violations=(), over=False, variant=None, reason=None):
+def plan(case, funded, short, legs, violations=(), over=False):
     """Expected build result; the amounts are the hand-computed ones, the hashes come from the hash functions."""
     snap, cfg = case["snapshot"], case["config"]
     cutoff = "2026-03-10T19:00:00.000Z"
-    variant = variant or case["variant"]
-    reason = reason or case["reason"]
+    variant, reason = case["variant"], case["reason"]
     t, s, h = target_hash(case["target"]), snapshot_hash(snap), holdings_hash(snap)
     p = obj_hash("pbl/plan/v1", {"ruleVersion": cfg["ruleVersion"], "targetHash": t, "snapshotHash": s,
                                  "holdingsHash": h, "reason": reason, "variant": variant, "legs": legs,

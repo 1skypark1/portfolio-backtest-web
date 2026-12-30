@@ -6,7 +6,6 @@ the way the real file would be. Nothing here needs real data or the network.
 import datetime as dt
 import json
 
-import pandas as pd
 import pytest
 
 import pipeline.sources.fred as fred_module
