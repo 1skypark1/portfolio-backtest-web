@@ -15,7 +15,10 @@ use pbl_gateway::nytime;
 use pbl_gateway::push::RecordingPush;
 use pbl_gateway::schedule::CheckKind;
 use pbl_gateway::settings::Settings;
-use pbl_toss::{ClientCredentials, HostPolicy, Secret, SystemClock, TokenLock, TossClient};
+use pbl_toss::{
+    ClientCredentials, Clock as TossClock, HostPolicy, ManualClock, Secret, SystemClock, TokenLock,
+    TossClient,
+};
 use pbl_toss_fake::{Control, FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, Scenario, Server};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,6 +91,19 @@ pub async fn start(scenario: Scenario) -> Harness {
     start_at(scenario, T0).await
 }
 
+/// Starts with a real wall-clock limiter, for tests that assert wall-clock `Retry-After` waits.
+pub async fn start_with_system_clock(scenario: Scenario) -> Harness {
+    start_full_with_clock(
+        scenario,
+        T0,
+        settings_json(),
+        false,
+        |c| c,
+        Arc::new(SystemClock::new()),
+    )
+    .await
+}
+
 pub async fn start_at(scenario: Scenario, now_ms: i64) -> Harness {
     start_with(scenario, now_ms, settings_json()).await
 }
@@ -154,6 +170,25 @@ pub async fn start_full_on(
     recovered: bool,
     gw_clock: impl FnOnce(Arc<ManualGwClock>) -> Arc<dyn GwClock>,
 ) -> Harness {
+    start_full_with_clock(
+        scenario,
+        now_ms,
+        settings_text,
+        recovered,
+        gw_clock,
+        Arc::new(ManualClock::new()),
+    )
+    .await
+}
+
+async fn start_full_with_clock(
+    scenario: Scenario,
+    now_ms: i64,
+    settings_text: &str,
+    recovered: bool,
+    gw_clock: impl FnOnce(Arc<ManualGwClock>) -> Arc<dyn GwClock>,
+    toss_clock: Arc<dyn TossClock>,
+) -> Harness {
     let server = pbl_toss_fake::start(scenario).await;
     let ctl = server.control();
     let dir = tempdir("gw");
@@ -174,7 +209,7 @@ pub async fn start_full_on(
     let creds =
         ClientCredentials::new(Secret::new(FAKE_CLIENT_ID), Secret::new(FAKE_CLIENT_SECRET));
     let lock = TokenLock::acquire(&dir.join("token.lock")).unwrap();
-    let client = Arc::new(TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new())).unwrap());
+    let client = Arc::new(TossClient::new(cfg, creds, lock, toss_clock).unwrap());
     let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
     gw.set_broker(
         Arc::new(Broker::new(api, None)),
@@ -283,7 +318,7 @@ impl Harness {
         let lock =
             TokenLock::acquire(&dir.join("token.lock")).expect("the token lock was released");
         let client =
-            Arc::new(TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new())).unwrap());
+            Arc::new(TossClient::new(cfg, creds, lock, Arc::new(ManualClock::new())).unwrap());
         let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
         gw.set_broker(
             Arc::new(Broker::new(api, None)),

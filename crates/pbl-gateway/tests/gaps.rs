@@ -1297,7 +1297,7 @@ async fn f3_two_gateways_starting_together_issue_one_token() {
     use pbl_gateway::engine::TossTokenControl;
     use pbl_gateway::keys::{KeyStore, MemoryKeyStore};
     use pbl_gateway::run::{self, BrokerFactory, Options};
-    use pbl_toss::{ClientCredentials, HostPolicy, SystemClock, TokenLock, TossClient};
+    use pbl_toss::{ClientCredentials, HostPolicy, ManualClock, TokenLock, TossClient};
     use std::sync::Arc;
 
     let mut scenario = sc::f03_concurrent_start();
@@ -1323,7 +1323,7 @@ async fn f3_two_gateways_starting_together_issue_one_token() {
         let creds =
             ClientCredentials::new(pbl_toss::Secret::new(id), pbl_toss::Secret::new(secret));
         let client = Arc::new(
-            TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new()))
+            TossClient::new(cfg, creds, lock, Arc::new(ManualClock::new()))
                 .map_err(|_| "config")?,
         );
         let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
@@ -1365,7 +1365,7 @@ async fn f3_two_gateways_starting_together_issue_one_token() {
 async fn f4_the_client_waits_out_retry_after_before_the_next_read() {
     let mut s = sc::f04_rate_limited(1, 1);
     s.clock = Clock::Fixed(T0);
-    let h = start(s).await;
+    let h = start_with_system_clock(s).await;
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.codes, vec![Code::RateLimited]);
     assert!(h.halt_codes().is_empty());
