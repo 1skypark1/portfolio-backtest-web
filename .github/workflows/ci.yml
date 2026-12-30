@@ -81,13 +81,13 @@ jobs:
       # The runner image ships an older shellcheck that flags lines 0.11.0 passes (F15). The tool tests require the
       # pinned version (ops/ops.test.mjs), so it goes first on PATH, hash-checked.
       - name: Restore the shellcheck download
-        if: steps.scope.outputs.linux != 'false'
+        if: steps.scope.outputs.tools != 'false'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pbl-tools
           key: pbl-tool-cache-shellcheck-0.11.0
       - name: shellcheck 0.11.0
-        if: steps.scope.outputs.linux != 'false'
+        if: steps.scope.outputs.tools != 'false'
         run: |
           mkdir -p ~/.cache/pbl-tools
           tarball=~/.cache/pbl-tools/shellcheck-v0.11.0.linux.x86_64.tar.xz
@@ -105,7 +105,7 @@ jobs:
           node-version: 22
           cache: npm
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.scope.outputs.linux != 'false'
+        if: steps.scope.outputs.pytest != 'false'
         with:
           python-version: "3.12"
           cache: pip
@@ -114,43 +114,116 @@ jobs:
       # so the native-tls system libraries (libssl-dev) the old Linux CI installed for the Rust tests are not needed.
       # The Rust tests run on the owner's Mac, which uses its own TLS.
       - name: Install Rust (version from rust-toolchain.toml)
-        if: steps.scope.outputs.linux != 'false'
+        if: steps.scope.outputs.typecheck != 'false' || steps.scope.outputs.vitest != 'false' || steps.scope.outputs.pytest != 'false' || steps.scope.outputs.deny != 'false' || steps.scope.outputs.build != 'false'
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.scope.outputs.linux != 'false'
+        if: steps.scope.outputs.typecheck != 'false' || steps.scope.outputs.vitest != 'false' || steps.scope.outputs.pytest != 'false' || steps.scope.outputs.deny != 'false' || steps.scope.outputs.build != 'false'
         with:
           cache-bin: false
       # Prebuilt, hash-checked binaries from the action's manifest. The wasm-bindgen version must equal the
       # `wasm-bindgen = "=0.2.130"` pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
-        if: steps.scope.outputs.linux != 'false'
+        if: steps.scope.outputs.typecheck != 'false' || steps.scope.outputs.vitest != 'false' || steps.scope.outputs.pytest != 'false' || steps.scope.outputs.deny != 'false' || steps.scope.outputs.build != 'false'
         with:
           tool: cargo-deny@0.20.2,wasm-bindgen-cli@0.2.130
           fallback: none
-      - name: Install
-        if: steps.scope.outputs.linux != 'false'
+      - name: Install Node dependencies
+        if: steps.scope.outputs.typecheck != 'false' || steps.scope.outputs.vitest != 'false' || steps.scope.outputs.pytest != 'false' || steps.scope.outputs.build != 'false'
+        run: npm ci
+      - name: Install Python dependencies
+        if: steps.scope.outputs.pytest != 'false'
         run: |
-          npm ci
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
+      # Warm `src/wasm/pkg` once before the parallel checks start so concurrent lanes read a stable build stamp.
       - name: Typecheck
         if: steps.scope.outputs.typecheck != 'false'
         run: npm run typecheck
-      - name: Unit tests (vitest)
-        if: steps.scope.outputs.vitest != 'false'
-        run: npm test
-      - name: Python tests
-        if: steps.scope.outputs.pytest != 'false'
-        run: npm run test:py
-      - name: Tool tests
-        if: steps.scope.outputs.tools != 'false'
-        run: npm run test:tools
-      - name: Dependency policy (cargo-deny)
-        if: steps.scope.outputs.deny != 'false'
-        run: cargo deny --locked check
-      - name: Public build
-        if: steps.scope.outputs.build != 'false'
+      # Independent check lanes run concurrently across all 4 runner vCPUs, with pytest split into 4 balanced workers.
+      - name: Run checks in parallel
+        if: steps.scope.outputs.linux != 'false'
+        env:
+          RUN_VITEST: ${{ steps.scope.outputs.vitest }}
+          RUN_PYTEST: ${{ steps.scope.outputs.pytest }}
+          RUN_TOOLS: ${{ steps.scope.outputs.tools }}
+          RUN_DENY: ${{ steps.scope.outputs.deny }}
+          RUN_BUILD: ${{ steps.scope.outputs.build }}
         run: |
-          npm run build:public
-          # CONTRACT.md: the public build never ships the data.
-          test ! -e dist/data
+          set -euo pipefail
+          log_dir="$(mktemp -d "$RUNNER_TEMP/ci-logs.XXXXXX")"
+          pids=() titles=() logs=()
+          start() {
+            local title="$1"
+            shift
+            local log="$log_dir/${#pids[@]}.log"
+            titles+=("$title")
+            logs+=("$log")
+            "$@" > "$log" 2>&1 &
+            pids+=($!)
+          }
+
+          if [ "${RUN_VITEST:-}" != 'false' ] || [ "${RUN_BUILD:-}" != 'false' ]; then
+            start "Web (vitest + public build)" bash -euo pipefail -c '
+              if [ "${RUN_VITEST:-}" != "false" ]; then
+                npm test
+              fi
+              if [ "${RUN_BUILD:-}" != "false" ]; then
+                npm run build:public
+                # CONTRACT.md: the public build never ships the data.
+                test ! -e dist/data
+              fi
+            '
+          fi
+
+          if [ "${RUN_TOOLS:-}" != 'false' ]; then
+            start "Tool tests" npm run test:tools
+          fi
+
+          if [ "${RUN_DENY:-}" != 'false' ]; then
+            start "Dependency policy (cargo-deny)" cargo deny --locked check
+          fi
+
+          if [ "${RUN_PYTEST:-}" != 'false' ]; then
+            # Partition every tests/test_*.py file dynamically across 4 balanced workers (heavy suites isolated).
+            mapfile -t py_lanes < <(.venv/bin/python - <<'PY'
+          from pathlib import Path
+          all_files = sorted(str(p) for p in Path("tests").glob("test_*.py"))
+          heavy = [
+              ["tests/test_forecast_crosscheck.py"],
+              ["tests/test_audit_regressions.py", "tests/test_verify_forecast.py"],
+              ["tests/test_audit_round2.py", "tests/test_baseline_guard.py"],
+              [],
+          ]
+          assigned = set()
+          lanes = []
+          for group in heavy:
+              lane = [f for f in group if f in all_files]
+              assigned.update(lane)
+              lanes.append(lane)
+          rest = [f for f in all_files if f not in assigned]
+          lanes[3].extend(rest)
+          assert sorted(f for lane in lanes for f in lane) == all_files
+          for lane in lanes:
+              if lane:
+                  print(" ".join(lane))
+          PY
+            )
+            for idx in "${!py_lanes[@]}"; do
+              # shellcheck disable=SC2086
+              start "Python tests (shard $((idx + 1))/${#py_lanes[@]})" .venv/bin/python -m pytest -q ${py_lanes[$idx]}
+            done
+          fi
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit $status)"
+            cat "${logs[$i]}"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
