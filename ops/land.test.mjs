@@ -160,7 +160,9 @@ test('it refuses develop, uncommitted files, bad arguments and a lock another la
   assert.equal(held.status, 1)
   assert.ok(held.out.includes(`claude/y pid ${process.pid}`), held.out)
   assert.ok(existsSync(join(lock, 'owner')), 'another landing\'s lock is left alone')
-  const waited = r.land({}, ['--wait', '1'])
+  // Two, not one: `land.sh` counts whole seconds, so a second that turns over right after the start ends a wait of one
+  // before the holder is named.
+  const waited = r.land({}, ['--wait', '2'])
   assert.match(waited.out, /waiting for another landing \(claude\/y/)
   // A killed landing: reported at once, whatever --wait says, and not taken over.
   writeFileSync(join(lock, 'owner'), `claude/y pid ${spawnSync('true').pid}\n`)
