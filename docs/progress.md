@@ -16,7 +16,7 @@
 
 ## 다음 할 일
 
-**전수 감사 후속(2026-12-30):** 1차 수정과 정리는 `develop`에 있다([이력](history.md)). Rust, Python 검산기, 웹 화면, 운영 스크립트의 2차 묶음이 진행 중이다. 주문 판단 경로의 고위험 정리와 이득이 작은 정리는 하지 않기로 했다.
+**전수 감사 후속(2026-12-30):** 1차와 2차 수정이 모두 `develop`에 있다([이력](history.md)). 게이트웨이와 운영 스크립트의 수정(#206 등)은 설치된 `m6-install-14`에는 없고 다음 설치 때 적용된다. 주문 판단 경로의 고위험 정리와 이득이 작은 정리는 하지 않기로 했다.
 
 **스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켜며(#179), 살아나지 못하면 Mac과 폰에 알린다(#180, #195, CONTRACT §8.13 N7). `m6-install-12`의 지킴이는 실제 Mac에서 서비스를 켜지 못했고(launchd가 plist 사본을 거절), #200에서 고쳐 `m6-install-13`으로 설치했다(2026-12-27). 그 설치에서 지킴이가 cron에서 서비스를 켰다(기록: 16:48:00 `state=down action=bootstrap`, 16:49:01 `state=up`). 결과 블록에 "터미널에 묶였음"이 없다. 시험 알림은 Mac과 폰 모두 보낸 것으로 기록됐다. 소유자가 알림을 실제로 보았는지는 [#181](https://github.com/1skypark1/portfolio-backtest-web/issues/181)에서 확인한다. 다음 설치도 [`ops/upgrade.sh <태그> --test-alerts`](m6/runbook.md#6-1-업그레이드)로 한다.
 
