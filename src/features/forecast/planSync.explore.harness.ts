@@ -361,7 +361,13 @@ function keyOf(w: World, textId: (text: string | null) => number | null): string
     // the wording reads these notes
     note?.kind === 'deleted' || note?.kind === 'reappeared' ? note.kind : null,
     note?.kind === 'saveFailed' || note?.kind === 'deleteFailed' ? [note.kind, note.code] : null,
-    op && { ...op, text: 'text' in op ? textId(op.text) : undefined, id: 0, base: rank(opBase) },
+    op && {
+      ...op,
+      text: 'text' in op ? textId(op.text) : undefined,
+      id: 0,
+      base: rank(opBase),
+      generation: 'generation' in op && op.generation !== undefined ? op.generation === w.client.generation : undefined,
+    },
     [rank(w.server.version), textId(w.server.text)],
     w.unreadable,
     // of a request's number only this counts: whether the screen still waits to see that write arrive

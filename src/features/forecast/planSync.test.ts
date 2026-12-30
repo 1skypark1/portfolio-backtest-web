@@ -843,6 +843,35 @@ describe('the cells a load could not read stay named until the plan is saved or 
     s.saved(7)
     expect([cashOf(s), s.state.unread, isSaved(s.state)]).toEqual([33, [], true])
   })
+
+  it('through a late save answer or verify read when the replaced document has the same serialized body', () => {
+    const answered = inStep(100)
+    answered.type(150)
+    answered.send({ type: 'save' })
+    answered.send({ type: 'replace', form: cash(150), paths: ['inflationPct'] })
+    answered.saved(6)
+    expect([cashOf(answered), answered.state.unread, isSaved(answered.state)]).toEqual([150, ['inflationPct'], true])
+
+    const verified = inStep(100)
+    verified.type(150)
+    verified.send({ type: 'save' })
+    verified.send({ type: 'replace', form: cash(150), paths: ['inflationPct'] })
+    verified.fail(0, 'timeout')
+    verified.got(6, 150)
+    expect([cashOf(verified), verified.state.unread, isSaved(verified.state)]).toEqual([150, ['inflationPct'], true])
+  })
+
+  it('through edits made while saving the same document, and clears once the edited plan is saved', () => {
+    const s = loadedWithAWrongCell()
+    s.send({ type: 'save' })
+    s.type(150)
+    s.saved(6)
+    expect([cashOf(s), s.state.unread, isSaved(s.state), canSave(s.state)]).toEqual([150, ['inflationPct'], false, true])
+
+    s.send({ type: 'save' })
+    s.saved(7)
+    expect([cashOf(s), s.state.unread, isSaved(s.state), canSave(s.state)]).toEqual([150, [], true, false])
+  })
 })
 
 describe('being told that the session ended elsewhere (a log out, a 401 another read got)', () => {

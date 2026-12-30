@@ -45,9 +45,9 @@ export type Link =
 type Op =
   | { id: number; kind: 'check' }
   | { id: number; kind: 'take'; text: string }
-  | { id: number; kind: 'save'; base: number; text: string }
+  | { id: number; kind: 'save'; base: number; text: string; generation: number }
   | { id: number; kind: 'delete'; base: number }
-  | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number }
+  | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number; generation?: number }
 
 export type Note =
   | { kind: 'loaded' | 'updated' | 'imported' }
@@ -196,7 +196,8 @@ export function step(state: SyncState, event: SyncEvent): Step {
       const op = state.op
       if (op?.id !== event.id || op.kind !== 'save') return [state, null]
       // Every earlier write named an older version now, so none of them can arrive while something is saved.
-      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: op.text === localText(state) ? [] : state.unread, note: null }, null]
+      const clearsUnread = op.generation === state.generation && op.text === localText(state)
+      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: clearsUnread ? [] : state.unread, note: null }, null]
     }
     case 'deleted':
       if (state.op?.id !== event.id || state.op.kind !== 'delete') return [state, null]
@@ -268,7 +269,7 @@ function put(state: SyncState, version: number): Step {
   const next = { ...state, form }
   const body = localText(next)
   const id = state.seq + 1
-  return [{ ...next, seq: id, op: { id, kind: 'save', base: version, text: body }, note: null }, { type: 'put', id, version, body }]
+  return [{ ...next, seq: id, op: { id, kind: 'save', base: version, text: body, generation: state.generation }, note: null }, { type: 'put', id, version, body }]
 }
 
 /** Answers that say the gateway did not take the write. Anything else leaves it unknown. */
@@ -292,7 +293,8 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
   // the gateway says this after trying: the request is over, though a part of the write may have stayed (W8)
   const id = state.seq + 1
   const writes = unknown ? unanswered(state, op, failure.code === 'life-plan-write-failed' ? failure.code : undefined) : {}
-  return [{ ...state, ...writes, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
+  const generation = op.kind === 'save' ? op.generation : undefined
+  return [{ ...state, ...writes, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base, ...(generation === undefined ? {} : { generation }) } }, { type: 'get', id }]
 }
 
 /** The gateway was read: decide what that means for the screen. */
@@ -331,7 +333,8 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   if (read?.kind === 'refused') return { ...next, other: null, locked: { version: stored.version, reason: read.reason, paths: read.paths } }
 
   const local = localText(state)
-  const inStep: SyncState = { ...next, base: stored, other: null, unread: stored.text === local ? [] : state.unread }
+  const sameGeneration = op.kind !== 'verify' || op.after !== 'save' || op.generation === state.generation
+  const inStep: SyncState = { ...next, base: stored, other: null, unread: stored.text === local && sameGeneration ? [] : state.unread }
   const adopt = (kind: 'loaded' | 'updated'): SyncState => ({
     ...inStep,
     form: read!.form,
