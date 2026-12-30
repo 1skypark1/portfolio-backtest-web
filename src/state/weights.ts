@@ -24,16 +24,31 @@ function fromHundredths(assets: readonly AssetWeight[], hundredths: readonly num
   return assets.map((asset, i) => ({ id: asset.id, weight: hundredths[i]! / SCALE }))
 }
 
-/** Puts rounding drift on the largest entry so the total lands on exactly 100. */
-function closeToHundred(hundredths: number[]): number[] {
-  const drift = 100 * SCALE - hundredths.reduce((a, b) => a + b, 0)
-  if (drift === 0) return hundredths
-  let largest = 0
-  hundredths.forEach((h, i) => {
-    if (h > hundredths[largest]!) largest = i
-  })
+/**
+ * Absorbs rounding drift across `indices` so the total lands on exactly 100.
+ * Positive drift goes to the largest entry; negative drift is drained from the largest positive entries so none go
+ * negative. When a single entry can cover it, behavior matches adding drift directly to the largest entry.
+ */
+function closeToHundred(hundredths: readonly number[], indices: readonly number[] = hundredths.map((_, i) => i)): number[] {
   const out = [...hundredths]
-  out[largest] = out[largest]! + drift
+  let drift = 100 * SCALE - out.reduce((a, b) => a + b, 0)
+  if (drift === 0 || indices.length === 0) return out
+  if (drift > 0) {
+    let largest = indices[0]!
+    for (const i of indices) if (out[i]! > out[largest]!) largest = i
+    out[largest] = out[largest]! + drift
+    return out
+  }
+  while (drift < 0) {
+    let largest = -1
+    for (const i of indices) {
+      if (out[i]! > 0 && (largest === -1 || out[i]! > out[largest]!)) largest = i
+    }
+    if (largest === -1) break
+    const take = Math.min(out[largest]!, -drift)
+    out[largest] = out[largest]! - take
+    drift += take
+  }
   return out
 }
 
@@ -60,11 +75,7 @@ export function fillRemainder(assets: readonly AssetWeight[], lastEditedId: stri
   if (pool > 0 && pool + remainder >= 0) {
     for (const i of others) next[i] = Math.round(current[i]! + (remainder * current[i]!) / pool)
     // Absorb rounding within the assets allowed to move, so the edited one really stays put.
-    const drift = 100 * SCALE - next.reduce((a, b) => a + b, 0)
-    let largest = others[0]!
-    for (const i of others) if (next[i]! > next[largest]!) largest = i
-    next[largest] = next[largest]! + drift
-    return fromHundredths(assets, next)
+    return fromHundredths(assets, closeToHundred(next, others))
   }
   if (pool === 0 && remainder > 0) {
     const share = Math.floor(remainder / others.length)
