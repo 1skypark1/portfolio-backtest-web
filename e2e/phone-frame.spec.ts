@@ -28,7 +28,7 @@ async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await page.goto(`/${hash}`)
 }
 
-const SCREEN = { home: '.view .acct', lab: '.view .plab__scroll', forecast: '.view .pfut__scroll' } as const
+const SCREEN = { home: '.view .acct:not(.mkt)', lab: '.view .plab__scroll', forecast: '.view .pfut__scroll' } as const
 const top = (page: Page, tab: keyof typeof SCREEN) => page.locator(SCREEN[tab]).evaluate((el) => Math.round(el.scrollTop))
 const scrollTo = (page: Page, tab: keyof typeof SCREEN, by: number) => page.locator(SCREEN[tab]).evaluate((el, by) => void (el.scrollTop = by), by)
 const tall = (page: Page, tab: keyof typeof SCREEN) => expect.poll(() => page.locator(SCREEN[tab]).evaluate((el) => el.scrollHeight - el.clientHeight), { timeout: 30_000 }).toBeGreaterThan(120)
