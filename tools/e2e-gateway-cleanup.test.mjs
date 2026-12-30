@@ -82,20 +82,19 @@ const ownTemporaryFolder = () => {
   process.env.TMPDIR = mkdtempSync(join(work, 'tmp-'))
 }
 
-test('a service that was killed has its folder removed when the spec stops it', async () => {
+async function stopKilledService(name) {
   ownTemporaryFolder()
   const { startGateway } = await import(fixture)
-  const gateway = await startGateway(fakeService('pbl-e2e-00000000000000aa'), work)
+  const gateway = await startGateway(fakeService(name), work)
   process.kill(Number(readFileSync(join(gateway.storage, 'pid'), 'utf8')), 'SIGKILL')
   await gateway.stop()
-  assert.equal(existsSync(gateway.storage), false)
+  return gateway.storage
+}
+
+test('a service that was killed has its folder removed when the spec stops it', async () => {
+  assert.equal(existsSync(await stopKilledService('pbl-e2e-00000000000000aa')), false)
 })
 
 test('a folder that is not one of the test service’s is left alone', async () => {
-  ownTemporaryFolder()
-  const { startGateway } = await import(fixture)
-  const gateway = await startGateway(fakeService('pbl-e2e-somebody-elses'), work)
-  process.kill(Number(readFileSync(join(gateway.storage, 'pid'), 'utf8')), 'SIGKILL')
-  await gateway.stop()
-  assert.equal(existsSync(gateway.storage), true)
+  assert.equal(existsSync(await stopKilledService('pbl-e2e-somebody-elses')), true)
 })

@@ -124,14 +124,20 @@ test('zero timeout takes a baseline and exits 3 immediately', async () => {
   assert.equal(result.reads, 1);
 });
 
+const cli = fileURLToPath(new URL('./worker-watch.mjs', import.meta.url));
+const runHelpCli = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+let helpResult;
+function cliHelp() {
+  helpResult ??= runHelpCli('--help');
+  assert.equal(helpResult.status, 0, helpResult.stderr);
+  return helpResult;
+}
+
 test('CLI help succeeds and CLI usage exits 2 without calling superset', () => {
-  const tool = new URL('./worker-watch.mjs', import.meta.url);
-  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(tool), ...args], { encoding: 'utf8' });
-  const help = run('--help');
-  assert.equal(help.status, 0, help.stderr);
+  const help = cliHelp();
   assert.match(help.stdout, /default 15/);
   assert.match(help.stdout, /default 21600/);
-  assert.equal(run('--interval', '1').status, 2);
+  assert.equal(runHelpCli('--interval', '1').status, 2);
 });
 
 test('a workspace pending past --pending-limit is reported as stopped; 0 means no limit', async () => {
@@ -270,9 +276,7 @@ test('without the new flags a workspace that went from running to pending prints
 });
 
 test('the help text names both flags', () => {
-  const tool = new URL('./worker-watch.mjs', import.meta.url);
-  const help = spawnSync(process.execPath, [fileURLToPath(tool), '--help'], { encoding: 'utf8' });
-  assert.equal(help.status, 0, help.stderr);
+  const help = cliHelp();
   assert.match(help.stdout, /--settle S/);
   assert.match(help.stdout, /--until-closed N/);
   assert.match(help.stdout, /closed: #N/);
@@ -456,9 +460,7 @@ test('--all-closed: a stopped workspace still reports at once; issues already al
 });
 
 test('the help text names the three new behaviours', () => {
-  const tool = new URL('./worker-watch.mjs', import.meta.url);
-  const help = spawnSync(process.execPath, [fileURLToPath(tool), '--help'], { encoding: 'utf8' });
-  assert.equal(help.status, 0, help.stderr);
+  const help = cliHelp();
   assert.match(help.stdout, /--skip-stopped/);
   assert.match(help.stdout, /--all-closed/);
   assert.match(help.stdout, /result JSON/);

@@ -2,9 +2,8 @@
 // a stub tailscale. None of these tests needs launchctl, Keychain or a service account.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import * as cp from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -412,19 +411,12 @@ for (const [flag, dir, name, recovery, otherFlag, otherDir] of [
   })
 }
 
-function stubTailscale(dir, json) {
-  const p = join(dir, 'tailscale')
-  writeFileSync(p, `#!/bin/sh\ncat <<'EOF'\n${json}\nEOF\n`)
-  chmodSync(p, 0o755)
-  return p
-}
-
 // A local HTTP server for the API check. Nothing reads the TCP table: the listener checks run on fixed netstat, lsof and ps
 // output (below), so they run the same on any platform (G1 of the M6 review).
 function listen(host, status = 200) {
   return new Promise((resolve) => {
     const code = `const s=require('http').createServer((q,r)=>{r.statusCode=${status};r.end('ok')}).listen(0,${JSON.stringify(host)},()=>console.log(s.address().port));setInterval(()=>{},1000)`
-    const child = cp.spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
     child.stdout.once('data', (d) => resolve({ address: () => ({ port: Number(String(d).trim()) }), close: () => child.kill() }))
   })
 }
@@ -521,7 +513,7 @@ test('canary: lsof seeing a listener of this account fails even when netstat has
 
 function runCanary(args, env = {}) {
   return new Promise((resolve) => {
-    const p = cp.spawn('bash', [canary, ...args], { env: { ...process.env, PBL_CANARY_ROOT: '/nonexistent-pbl-root', ...env } })
+    const p = spawn('bash', [canary, ...args], { env: { ...process.env, PBL_CANARY_ROOT: '/nonexistent-pbl-root', ...env } })
     let out = ''
     p.stdout.on('data', (d) => (out += d))
     p.on('close', (code) => resolve({ code, out }))
@@ -540,22 +532,22 @@ test('canary: a world-readable folder fails; a closed, stub-free run has no secr
 
 test('canary: Funnel on fails, Funnel off with a loopback proxy passes, no addresses are printed', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pbl-ts-'))
-  const off = stubTailscale(dir, JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'host.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } } } } }, null, 2))
+  const off = stubCommand(dir, 'tailscale', JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'host.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } } } } }, null, 2))
   const a = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: off })
   assert.match(a.out, /PASS {2}Funnel is off/)
   assert.match(a.out, /PASS {2}every Serve proxy entry points at the gateway port on loopback/)
   assert.ok(!a.out.includes('example.ts.net'))
 
-  const on = stubTailscale(dir, JSON.stringify({ AllowFunnel: { 'host.example.ts.net:443': true }, Web: { 'host.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } } } } }, null, 2))
+  const on = stubCommand(dir, 'tailscale', JSON.stringify({ AllowFunnel: { 'host.example.ts.net:443': true }, Web: { 'host.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } } } } }, null, 2))
   const b = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: on })
   assert.match(b.out, /FAIL {2}Funnel is on/)
   assert.equal(b.code, 1)
 
-  const bad = stubTailscale(dir, JSON.stringify({ Web: { 'h:443': { Handlers: { '/': { Proxy: 'http://0.0.0.0:8787' } } } } }, null, 2))
+  const bad = stubCommand(dir, 'tailscale', JSON.stringify({ Web: { 'h:443': { Handlers: { '/': { Proxy: 'http://0.0.0.0:8787' } } } } }, null, 2))
   const c = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: bad })
   assert.match(c.out, /FAIL {2}a Serve entry proxies somewhere other/)
   // launchd holds only IPv4 127.0.0.1; "localhost" may go to ::1, which any account can bind (SEC1)
-  const lh = stubTailscale(dir, JSON.stringify({ Web: { 'h:443': { Handlers: { '/': { Proxy: 'http://localhost:8787' } } } } }, null, 2))
+  const lh = stubCommand(dir, 'tailscale', JSON.stringify({ Web: { 'h:443': { Handlers: { '/': { Proxy: 'http://localhost:8787' } } } } }, null, 2))
   const d = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: lh })
   assert.match(d.out, /FAIL {2}a Serve entry proxies somewhere other/)
 })

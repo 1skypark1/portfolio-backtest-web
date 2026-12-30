@@ -2,10 +2,9 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DOWN, JOB, LINE, LOGIN, MAC, RUNNING, T0, TEST, broken, disabledList, fixture, minutes, phone, printed, script } from './pbl-keeper-fixture.mjs'
+import { DOWN, JOB, LINE, LOGIN, MAC, RUNNING, T0, TEST, broken, disabledList, fixture, minutes, patchedKeeper, phone, printed, script } from './pbl-keeper-fixture.mjs'
 
 describe('ops/pbl-keeper.sh', () => {
 test('keeper: shell syntax is valid and shellcheck is clean', () => {
@@ -45,8 +44,7 @@ test('keeper: a job without a process is started, and the log has its exit code'
 })
 
 test('keeper: starts that do not help come at growing intervals, every second one a fresh load', () => {
-  const f = fixture()
-  f.set('job', printed('not running', '\tlast exit code = 2'))
+  const f = broken()
   const at = []
   const states = []
   // Every minute at first, then the minutes around each expected start (a run in between only finds it too early).
@@ -108,9 +106,7 @@ test('keeper: a service that launchd itself restarts again and again counts as f
 })
 
 test('keeper: a fresh load that launchd refuses is tried again at once, and once more a minute later', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
-  const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^LOAD_MAX=10 /m, 'LOAD_MAX=2 '))
+  const short = patchedKeeper((source) => source.replace(/^LOAD_MAX=10 /m, 'LOAD_MAX=2 '))
   const f = fixture({ from: short })
   f.set('job', printed('not running'))
   f.run(T0)
@@ -126,9 +122,7 @@ test('keeper: a fresh load that launchd refuses is tried again at once, and once
 })
 
 test('keeper: a launchctl that refuses is in the log, with the command and its code, also when the state stays the same', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
-  const fastLoad = join(dir, 'pbl-keeper-fast.sh')
-  writeFileSync(fastLoad, readFileSync(script, 'utf8').replace(/^LOAD_MAX=10 /m, 'LOAD_MAX=0 '))
+  const fastLoad = patchedKeeper((source) => source.replace(/^LOAD_MAX=10 /m, 'LOAD_MAX=0 '))
   const f = fixture({ from: fastLoad })
   f.absent()
   f.touch('refuses')
@@ -143,8 +137,7 @@ test('keeper: a launchctl that refuses is in the log, with the command and its c
   g.run(T0 + 60)
   assert.deepEqual(g.failures(), ['kickstart-failed code=5', 'bootout-failed code=36'])
   // One that gives no answer is killed.
-  const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^CALL_MAX=20 /m, 'CALL_MAX=2 ').replace(/^LOAD_MAX=10 /m, 'LOAD_MAX=0 '))
+  const short = patchedKeeper((source) => source.replace(/^CALL_MAX=20 /m, 'CALL_MAX=2 ').replace(/^LOAD_MAX=10 /m, 'LOAD_MAX=0 '))
   const h = fixture({ from: short })
   h.absent()
   writeFileSync(join(h.root, 'bin/launchctl'), readFileSync(join(h.root, 'bin/launchctl'), 'utf8').replace('case "$1" in\n', '[ "$1" != bootstrap ] || exec sleep 60\ncase "$1" in\n'))

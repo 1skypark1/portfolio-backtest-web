@@ -5,8 +5,9 @@ import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commitIn, gitIn } from './git-fixture.mjs'
 import { JOBS, problems } from './land-judge.mjs'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
@@ -19,19 +20,8 @@ function repo() {
     ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
   }
-  const git = (cwd, ...args) => {
-    const r = spawnSync('git', args, { cwd, encoding: 'utf8', env })
-    assert.equal(r.status, 0, r.stderr)
-    return r.stdout.trim()
-  }
-  const commit = (cwd, files, message = 'change') => {
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(cwd, path)), { recursive: true })
-      writeFileSync(join(cwd, path), text)
-    }
-    git(cwd, 'add', '-A')
-    git(cwd, 'commit', '-q', '-m', message)
-  }
+  const git = gitIn(env)
+  const commit = commitIn(git)
   const clone = (name) => { git(root, 'clone', '-q', origin, name); return join(root, name) }
   git(root, 'init', '-q', '--bare', '-b', 'develop', origin)
   const work = clone('work')

@@ -16,6 +16,12 @@ export const printed = (state, more = '') => `${JOB} = {\n\tactive count = 1\n\t
 export const RUNNING = printed('running', '\tpid = 4242\n\tlast exit code = (never exited)')
 export const disabledList = (word) => `\n\tdisabled services = {\n\t\t"com.example.other" => disabled\n${word ? `\t\t"local.pbl.gateway" => ${word}\n` : ''}\t}\n`
 
+export function patchedKeeper(patch) {
+  const file = join(mkdtempSync(join(tmpdir(), 'pbl-keeper-short-')), 'pbl-keeper.sh')
+  writeFileSync(file, patch(readFileSync(script, 'utf8')))
+  return file
+}
+
 export function fixture({ from = script } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pbl-keeper-'))
   const [bin, etc, state, stub, agents] = ['bin', 'etc', 'var/db/pbl-keeper', 'stub', 'home/Library/LaunchAgents'].map((d) => join(root, d))
