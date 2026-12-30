@@ -5,6 +5,7 @@
 //! a forgotten null check poisons a result instead of quietly behaving as 0; the engine refuses a range that contains
 //! one (`null_gap`) before any arithmetic, so no `NaN` reaches an output.
 
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -372,7 +373,7 @@ impl PreparedDataset {
     /// Validates loose JSON. A shape the typed form cannot read (a missing field, a null where a number is required, an
     /// unknown reliability level) is `invalid_dataset` like any other malformed dataset.
     pub fn from_value(value: &serde_json::Value) -> Result<Self, DatasetError> {
-        match Dataset::deserialize_from(value) {
+        match Dataset::deserialize(value) {
             Ok(dataset) => PreparedDataset::from_dataset(&dataset),
             Err(error) => unreadable(Some(value), &error.to_string()),
         }
@@ -440,12 +441,6 @@ impl PreparedDataset {
 
     pub fn is_first_of_month(&self, i: usize) -> bool {
         i > 0 && self.month_index[i - 1] != self.month_index[i]
-    }
-}
-
-impl Dataset {
-    fn deserialize_from(value: &serde_json::Value) -> Result<Dataset, serde_json::Error> {
-        serde::Deserialize::deserialize(value)
     }
 }
 

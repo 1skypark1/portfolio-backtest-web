@@ -29,14 +29,6 @@ pub(crate) const WEIGHT_SUM_TOLERANCE: f64 = 1e-9;
 const ROLLING_3Y: usize = 756;
 const ROLLING_5Y: usize = 1260;
 
-fn failure(
-    portfolio_id: &str,
-    reason: FailureReason,
-    message: impl Into<String>,
-) -> BacktestFailure {
-    BacktestFailure::new(portfolio_id, reason, message)
-}
-
 fn non_negative_finite(x: f64) -> bool {
     x.is_finite() && x >= 0.0
 }
@@ -238,7 +230,7 @@ fn resolve_portfolio<'a>(
     let mut percents = Vec::new();
     for (id, weight) in portfolio.weights.iter() {
         if !non_negative_finite(*weight) {
-            return Err(failure(
+            return Err(BacktestFailure::new(
                 &portfolio.id,
                 FailureReason::InvalidWeights,
                 format!("{id} 비중이 올바르지 않습니다: {weight}"),
@@ -251,14 +243,14 @@ fn resolve_portfolio<'a>(
         }
     }
     if asset_ids.is_empty() {
-        return Err(failure(
+        return Err(BacktestFailure::new(
             &portfolio.id,
             FailureReason::InvalidWeights,
             "비중이 있는 자산이 없습니다.",
         ));
     }
     if (sum - 100.0).abs() > WEIGHT_SUM_TOLERANCE {
-        return Err(failure(
+        return Err(BacktestFailure::new(
             &portfolio.id,
             FailureReason::InvalidWeights,
             format!("비중 합이 100이 아닙니다: {sum}"),
@@ -269,7 +261,7 @@ fn resolve_portfolio<'a>(
         match prepared.asset(id) {
             Some(asset) => assets.push(asset),
             None => {
-                return Err(failure(
+                return Err(BacktestFailure::new(
                     &portfolio.id,
                     FailureReason::UnknownAsset,
                     format!("데이터셋에 없는 자산입니다: {id}"),
@@ -281,11 +273,13 @@ fn resolve_portfolio<'a>(
         .rebalance
         .clone()
         .unwrap_or_else(|| options.rebalance.clone());
-    let parsed_rule = parse_rule(&rule)
-        .map_err(|message| failure(&portfolio.id, FailureReason::InvalidRule, message))?;
+    let parsed_rule = parse_rule(&rule).map_err(|message| {
+        BacktestFailure::new(&portfolio.id, FailureReason::InvalidRule, message)
+    })?;
     let target_pct: Vec<f64> = percents.iter().map(|w| w / sum * 100.0).collect();
-    let bounds = parse_bounds(&portfolio.bounds, &asset_ids, &target_pct)
-        .map_err(|message| failure(&portfolio.id, FailureReason::InvalidBounds, message))?;
+    let bounds = parse_bounds(&portfolio.bounds, &asset_ids, &target_pct).map_err(|message| {
+        BacktestFailure::new(&portfolio.id, FailureReason::InvalidBounds, message)
+    })?;
     Ok(Held {
         id: &portfolio.id,
         name: &portfolio.name,
@@ -344,7 +338,11 @@ fn resolve_range(
         let mut latest_id = "";
         for asset in group {
             if let Some(message) = actual_history_error(prepared, asset, &options.end) {
-                return Err(failure(owner_id, FailureReason::NoActualData, message));
+                return Err(BacktestFailure::new(
+                    owner_id,
+                    FailureReason::NoActualData,
+                    message,
+                ));
             }
             let actual_from = asset.actual_from.as_deref().unwrap_or_default();
             if actual_from > latest.as_str() {
@@ -363,7 +361,7 @@ fn resolve_range(
     let s = lower_bound(dates, &requested);
     let e = upper_bound(dates, &options.end) as isize - 1;
     if s >= dates.len() || e < 0 || (e as usize) < s + 1 {
-        return Err(failure(
+        return Err(BacktestFailure::new(
             owner_id,
             FailureReason::EmptyRange,
             format!(
@@ -501,7 +499,7 @@ fn build_deflator(
     let cpi = prepared.cpi();
     let months = prepared.month_indices();
     if cpi.status[s] == CpiStatus::BeforeFirst {
-        return Err(failure(
+        return Err(BacktestFailure::new(
             owner_id,
             FailureReason::CpiUnavailable,
             format!(
@@ -621,7 +619,7 @@ fn run_resolved(
     let dates = prepared.dates();
     let fx_applied = options.fx_mode == "fxApplied";
     let fail = |reason: FailureReason, message: String| {
-        BacktestOutcome::Failure(failure(held.id, reason, message))
+        BacktestOutcome::Failure(BacktestFailure::new(held.id, reason, message))
     };
 
     let gaps = find_null_gaps(
@@ -633,7 +631,7 @@ fn run_resolved(
         e,
     );
     if !gaps.is_empty() {
-        let mut refused = failure(held.id, FailureReason::NullGap, gap_message(&gaps));
+        let mut refused = BacktestFailure::new(held.id, FailureReason::NullGap, gap_message(&gaps));
         refused.gaps = gaps;
         return BacktestOutcome::Failure(refused);
     }
@@ -962,7 +960,7 @@ pub fn run_backtest(
     options: &BacktestOptions,
 ) -> BacktestOutcome {
     if let Some(message) = options_error(options) {
-        return BacktestOutcome::Failure(failure(
+        return BacktestOutcome::Failure(BacktestFailure::new(
             &portfolio.id,
             FailureReason::InvalidOptions,
             message,
@@ -998,7 +996,9 @@ pub fn compare_backtests(
         return fallback(
             portfolios
                 .iter()
-                .map(|p| failure(&p.id, FailureReason::InvalidOptions, message.clone()))
+                .map(|p| {
+                    BacktestFailure::new(&p.id, FailureReason::InvalidOptions, message.clone())
+                })
                 .collect(),
         );
     }
@@ -1023,7 +1023,11 @@ pub fn compare_backtests(
                 .iter()
                 .find_map(|asset| actual_history_error(prepared, asset, &options.end))
         {
-            failures[index] = Some(failure(&portfolio.id, FailureReason::NoActualData, message));
+            failures[index] = Some(BacktestFailure::new(
+                &portfolio.id,
+                FailureReason::NoActualData,
+                message,
+            ));
             helds.push(None);
             continue;
         }

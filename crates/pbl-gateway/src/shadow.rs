@@ -46,10 +46,9 @@ fn try_reasons(rule: &pbl_account::target::Rule) -> Vec<Reason> {
     }
 }
 
-fn hash_of(view: &LedgerView, reason: Reason, snapshot_hash: &str) -> Option<String> {
+fn hash_of(view: &LedgerView, reason: Reason) -> Option<String> {
+    // The check's own snapshot is the latest one before it.
     let (_, snap, _) = view.last_snapshot.as_ref()?;
-    // the check's own snapshot is the latest one before it
-    let _ = snapshot_hash;
     let target = view.effective_target()?;
     let cfg = view.config.as_ref()?;
     let ctx = GateContext {
@@ -109,24 +108,18 @@ pub fn replay(core: &Core) -> Result<Replay, Code> {
                 }
                 Event::Check(c) if c.plan_hash.is_some() || c.forced_plan_hash.is_some() => {
                     out.plans_checked += 1;
-                    let snapshot_hash = view
-                        .last_snapshot
-                        .as_ref()
-                        .map(|(h, _, _)| h.clone())
-                        .unwrap_or_default();
                     let mut ok = true;
                     if let Some(want) = &c.plan_hash {
                         let reasons = view
                             .effective_target()
                             .map(|t| try_reasons(&t.rule))
                             .unwrap_or_default();
-                        ok &= reasons.into_iter().any(|r| {
-                            hash_of(&view, r, &snapshot_hash).as_deref() == Some(want.as_str())
-                        });
+                        ok &= reasons
+                            .into_iter()
+                            .any(|r| hash_of(&view, r).as_deref() == Some(want.as_str()));
                     }
                     if let Some(want) = &c.forced_plan_hash {
-                        ok &= hash_of(&view, Reason::Calendar, &snapshot_hash).as_deref()
-                            == Some(want.as_str());
+                        ok &= hash_of(&view, Reason::Calendar).as_deref() == Some(want.as_str());
                     }
                     if !ok {
                         out.diffs += 1;
