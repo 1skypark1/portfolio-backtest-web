@@ -15,6 +15,9 @@ const LIVING = '3333333'
 /** Every amount a test types, as typed and as shown. */
 const SECRETS = [ASSET, INCOME, LIVING, '222222222', '333333999', '444444444', '555555555', '666666666'].flatMap((v) => [v, Number(v).toLocaleString('en-US')])
 
+// Shares module-scoped gateway/browser/said fixtures across beforeAll/beforeEach/afterEach, so tests in this file run sequentially.
+test.describe.configure({ mode: 'default' })
+
 let executable = ''
 let gateway: RealGateway
 let browser: Browser
