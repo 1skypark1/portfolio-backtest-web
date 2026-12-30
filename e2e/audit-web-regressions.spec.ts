@@ -218,11 +218,12 @@ test('SaveBar reports file read failures under forecast-import-error and drops a
   await expect(page.getByTestId('forecast-import-error')).toHaveCount(0)
 })
 
-test('ReliabilityPanel shows sensitivity-error on worker rejection and sensitivity-pending while superseded', async ({ page }) => {
-  await page.addInitScript(() => {
+/** The sensitivity runs of the page fail, wait for ever or go through, as `__sensCtrl.mode` says. */
+async function controlSensitivity(page: Page, mode: 'fail' | 'hold' | 'pass'): Promise<void> {
+  await page.addInitScript((first: 'fail' | 'hold' | 'pass') => {
     const OrigWorker = window.Worker
     const ctrl = {
-      mode: 'fail' as 'fail' | 'hold',
+      mode: first,
       compareCount: 0,
     }
     ;(window as unknown as { __sensCtrl: typeof ctrl }).__sensCtrl = ctrl
@@ -244,7 +245,19 @@ test('ReliabilityPanel shows sensitivity-error on worker rejection and sensitivi
         return super.postMessage(message as never, transfer as never)
       }
     }
+  }, mode)
+}
+
+async function holdAndSwitchData(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    ;(window as unknown as { __sensCtrl: { mode: 'hold' } }).__sensCtrl.mode = 'hold'
   })
+  await page.locator('#key-cond').click().catch(() => undefined)
+  await page.getByTestId('data-mode').getByRole('radio', { name: '실제 ETF 데이터만' }).check()
+}
+
+test('ReliabilityPanel shows sensitivity-error on worker rejection and sensitivity-pending while superseded', async ({ page }) => {
+  await controlSensitivity(page, 'fail')
 
   await openLab(page)
   await expect(page.getByTestId('results')).toBeVisible()
@@ -253,12 +266,20 @@ test('ReliabilityPanel shows sensitivity-error on worker rejection and sensitivi
   await expect(page.getByTestId('sensitivity-error')).toBeVisible()
   await expect(page.getByTestId('sensitivity-error')).toContainText('계산하지 못했습니다.')
 
-  // Hold mode: switching data mode puts sensitivity into pending state (no stale rows, no error).
-  await page.evaluate(() => {
-    ;(window as unknown as { __sensCtrl: { mode: 'hold' } }).__sensCtrl.mode = 'hold'
-  })
-  await page.locator('#key-cond').click().catch(() => undefined)
-  await page.getByTestId('data-mode').getByRole('radio', { name: '실제 ETF 데이터만' }).check()
+  // With no rows to keep up, a held run is pending: no error, and no "no SCHD" either.
+  await holdAndSwitchData(page)
   await expect(page.getByTestId('sensitivity-pending')).toBeVisible()
   await expect(page.getByTestId('sensitivity-error')).toHaveCount(0)
+})
+
+test('ReliabilityPanel keeps the last sensitivity rows up while a newer run computes', async ({ page }) => {
+  await controlSensitivity(page, 'pass')
+  await openLab(page)
+  await expect(page.getByTestId('sensitivity-row').first()).toBeAttached()
+  const runs = () => page.evaluate(() => (window as unknown as { __sensCtrl: { compareCount: number } }).__sensCtrl.compareCount)
+  const before = await runs()
+  await holdAndSwitchData(page)
+  await expect.poll(runs).toBeGreaterThan(before)
+  await expect(page.getByTestId('sensitivity-row').first()).toBeAttached()
+  await expect(page.getByTestId('sensitivity-pending')).toHaveCount(0)
 })

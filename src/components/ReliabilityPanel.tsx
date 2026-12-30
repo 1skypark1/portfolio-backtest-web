@@ -616,9 +616,9 @@ function ComparedNotices({ active, results, manifest }: { active: BacktestResult
 const SENSITIVITY_CHANNEL = 'sensitivity'
 
 /**
- * The sensitivity runs in the engine worker once the screen is settled; while a newer input settles or computes, the
- * previous run's rows are marked pending rather than shown as the new configuration's result. A `null` answer means a
- * newer request superseded this one and leaves state untouched; only a rejection is shown as a failure.
+ * The sensitivity runs in the engine worker once the screen is settled; the last settled rows stay up while a newer
+ * edit computes, as the results beside them do, and with none to keep up it is pending, not "no SCHD". A `null` answer
+ * means a newer request superseded this one and leaves state untouched; only a rejection is shown as a failure.
  */
 const SENSITIVITY_DEBOUNCE_MS = 250
 
@@ -660,7 +660,7 @@ function useSensitivity(): { rows: SensitivityRow[]; failed: boolean; pending: b
     }
   }, [inputKey, view, data.dataset, state.portfolios, state.settings])
   const pending = view.isStale || sensitivity.forKey !== inputKey
-  return { rows: pending ? [] : sensitivity.rows, failed: !pending && sensitivity.failed, pending }
+  return { rows: sensitivity.rows, failed: !pending && sensitivity.failed, pending: pending && sensitivity.rows.length === 0 }
 }
 
 function Sensitivity({ activeId }: { activeId: string }) {
