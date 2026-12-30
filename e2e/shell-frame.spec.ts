@@ -142,7 +142,7 @@ for (const size of SIZES) {
       await goTab(page, tab as 'home')
       expect(await contentTop(page), tab).toBe(STATUS_BAR)
       // The account screens' own padding starts where the view does, not over the status bar.
-      if (tab !== 'market') expect(await topOf(page, '.acct'), `${tab} screen`).toBe(await topOf(page, '.view'))
+      if (tab !== 'market') expect(await topOf(page, '.acct:not(.mkt)'), `${tab} screen`).toBe(await topOf(page, '.view'))
     }
   })
 }

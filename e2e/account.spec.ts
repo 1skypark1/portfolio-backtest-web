@@ -17,8 +17,8 @@ const ZERO_PLAN_ID = '00000000000000000000000000'
 async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await useGateway(page, gw)
   await page.goto(`/${hash || '#/lab'}`)
-  // The lab can be behind another tab (a notification link), so "attached" is what is waited for.
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+  // The lab mounts only once its tab is opened, so an address of another tab is ready when its own screen is.
+  const ready = await page.waitForSelector('[data-testid="account"], [data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
   test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
 }
 
