@@ -299,16 +299,20 @@ fn unreadable_error_bodies_still_latch_and_penalize() {
     assert!(clk.slept() >= Duration::from_secs(3));
 }
 
-#[test]
-fn reissue_only_recovers_a_token_latch() {
-    let stub = router(|r| {
+fn ip_not_allowed_router() -> Stub {
+    router(|r| {
         r.target.starts_with("/api/v1/accounts").then(|| {
             Resp::json(
                 403,
                 r#"{"error":{"requestId":"q","code":"ip-not-allowed","message":""}}"#,
             )
         })
-    });
+    })
+}
+
+#[test]
+fn reissue_only_recovers_a_token_latch() {
+    let stub = ip_not_allowed_router();
     let (c, _clk) = client(&stub, "reissue_ip");
     c.authenticate().unwrap();
     // Not latched: no-op, no new token.
@@ -360,14 +364,7 @@ fn a_401_on_a_read_latches_and_never_reissues_by_itself() {
 
 #[test]
 fn ip_not_allowed_also_latches() {
-    let stub = router(|r| {
-        r.target.starts_with("/api/v1/accounts").then(|| {
-            Resp::json(
-                403,
-                r#"{"error":{"requestId":"q","code":"ip-not-allowed","message":""}}"#,
-            )
-        })
-    });
+    let stub = ip_not_allowed_router();
     let (c, _clk) = client(&stub, "ipl");
     c.authenticate().unwrap();
     assert_eq!(c.accounts().unwrap_err().class(), ErrorClass::IpNotAllowed);

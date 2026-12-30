@@ -28,7 +28,6 @@ fn xirr_is_none_without_a_sign_change_or_a_span() {
     assert_eq!(xirr(&[0, 365], &[-100.0, -110.0]), None);
     assert_eq!(xirr(&[0, 0], &[-100.0, 110.0]), None);
     assert_eq!(xirr(&[0, 1], &[-100.0, -1.0]), None);
-    assert_eq!(xirr(&[0, 0], &[-100.0, 110.0]), None);
     // The rate cannot be represented.
     assert_eq!(xirr(&[0, 1], &[-1.0, 1e300]), None);
 }

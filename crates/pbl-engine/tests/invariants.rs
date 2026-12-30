@@ -2321,7 +2321,7 @@ fn inv30(ctx: &Ctx, rep: &mut Reporter) {
     }
 }
 
-fn inv31_applies(ctx: &Ctx) -> bool {
+fn successful_band_or_composite(ctx: &Ctx) -> bool {
     ctx.ok() && is_band_or_composite(&ctx.rule)
 }
 
@@ -2624,10 +2624,6 @@ fn inv32(ctx: &Ctx, rep: &mut Reporter) {
 }
 
 /* ------------------------------------------------------------------ INV-33 */
-
-fn inv33_applies(ctx: &Ctx) -> bool {
-    ctx.ok() && is_band_or_composite(&ctx.rule)
-}
 
 /// Bounds equal to the band on every held asset (`target% -/+ bandPct`, clamped to [0, 100]) change nothing: the run
 /// equals the run without bounds. Cases with a decision row whose deviation is within 1e-12 of the band are left out:
@@ -3646,7 +3642,7 @@ fn invariants() -> Vec<Invariant> {
         },
         Invariant {
             id: "INV-31",
-            applies: inv31_applies,
+            applies: successful_band_or_composite,
             check: inv31,
         },
         Invariant {
@@ -3656,7 +3652,7 @@ fn invariants() -> Vec<Invariant> {
         },
         Invariant {
             id: "INV-33",
-            applies: inv33_applies,
+            applies: successful_band_or_composite,
             check: inv33,
         },
         Invariant {
@@ -3890,26 +3886,7 @@ fn first_lines(lines: &[String], limit: usize) -> String {
 
 /// Runs the invariants `ids` over `contexts`; a violation, or a case that expects a result and got none, fails.
 fn check_on(what: &str, ids: &[&str], contexts: &[Ctx]) {
-    let refused: Vec<String> = contexts
-        .iter()
-        .filter(|c| c.case.expect_failure.is_none() && !c.ok())
-        .map(|c| {
-            let failure = c.outcome.failure();
-            format!(
-                "[{}] expected a result, got {}: {}",
-                c.case.id,
-                failure.map_or("?", |f| f.reason.as_str()),
-                failure.map_or("", |f| f.message.as_str())
-            )
-        })
-        .collect();
-    assert!(
-        refused.is_empty(),
-        "{what}: {} of {} cases did not run:\n{}",
-        refused.len(),
-        contexts.len(),
-        first_lines(&refused, 4)
-    );
+    assert_ran(what, contexts);
     let invs = invariants();
     let mut violations = Vec::new();
     for id in ids {
@@ -4410,7 +4387,7 @@ fn assert_ran(what: &str, contexts: &[Ctx]) {
         .map(|c| {
             let failure = c.outcome.failure();
             format!(
-                "[{}] {}: {}",
+                "[{}] expected a result, got {}: {}",
                 c.case.id,
                 failure.map_or("?", |f| f.reason.as_str()),
                 failure.map_or("", |f| f.message.as_str())
@@ -4419,8 +4396,9 @@ fn assert_ran(what: &str, contexts: &[Ctx]) {
         .collect();
     assert!(
         refused.is_empty(),
-        "{what}: {} cases did not run:\n{}",
+        "{what}: {} of {} cases did not run:\n{}",
         refused.len(),
+        contexts.len(),
         first_lines(&refused, 4)
     );
 }

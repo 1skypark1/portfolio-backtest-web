@@ -174,11 +174,6 @@ mod tests {
                 (Executing, Expired),
             ]
         );
-        // a bound plan that is executing is neither skipped nor replaced, and an expired one never completes
-        assert!(!allowed(Executing, Skipped, Stage::M6));
-        assert!(!allowed(Executing, Superseded, Stage::M6));
-        assert!(!allowed(Executing, Proposed, Stage::M6));
-        assert!(!allowed(Expired, Done, Stage::M6));
         assert_eq!(
             transition(Expired, Done, Stage::M6),
             Err(BadTransition {
