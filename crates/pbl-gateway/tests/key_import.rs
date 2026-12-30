@@ -11,7 +11,7 @@ use pbl_gateway::clock::ManualGwClock;
 use pbl_gateway::engine::TossTokenControl;
 use pbl_gateway::keys::{KeyStore, MemoryKeyStore};
 use pbl_gateway::run::{self, BrokerFactory, Options};
-use pbl_toss::{ClientCredentials, HostPolicy, SystemClock, TokenLock, TossClient};
+use pbl_toss::{ClientCredentials, HostPolicy, ManualClock, TokenLock, TossClient};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -38,7 +38,7 @@ async fn start_service(
         let creds =
             ClientCredentials::new(pbl_toss::Secret::new(id), pbl_toss::Secret::new(secret));
         let client = Arc::new(
-            TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new()))
+            TossClient::new(cfg, creds, lock, Arc::new(ManualClock::new()))
                 .map_err(|_| "config")?,
         );
         let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();

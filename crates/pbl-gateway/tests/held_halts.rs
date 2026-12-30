@@ -21,7 +21,7 @@ use pbl_gateway::keys::MemoryKeyStore;
 use pbl_gateway::run::{self, BrokerFactory, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
-use pbl_toss::{ClientCredentials, HostPolicy, Secret, SystemClock, TossClient};
+use pbl_toss::{ClientCredentials, HostPolicy, ManualClock, Secret, TossClient};
 use pbl_toss_fake::{Fault, QuoteTime, Scenario};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
@@ -243,7 +243,7 @@ async fn a_halt_of_a_check_that_outlasts_the_stop_is_in_force_after_it() {
         let cfg = pbl_toss::Config::new(&base, HostPolicy::loopback_http_for_tests())
             .map_err(|_| "config")?;
         let creds = ClientCredentials::new(Secret::new(id), Secret::new(secret));
-        let client = TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new()));
+        let client = TossClient::new(cfg, creds, lock, Arc::new(ManualClock::new()));
         let client = Arc::new(client.map_err(|_| "config")?);
         let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
         Ok((
