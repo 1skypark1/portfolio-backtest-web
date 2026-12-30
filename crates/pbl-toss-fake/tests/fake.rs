@@ -678,8 +678,7 @@ async fn f11_delay_and_paging() {
     let srv = start(f11_scenario(400)).await;
     let (ctl, a) = (srv.control(), srv.addr());
     let tok = token(a).await;
-    // Orders are timestamped 1 s apart starting now, so the last ones are still "in the future" of the list delay for a while;
-    // push the fake clock instead of sleeping.
+    // Move the fake clock forward so the staged orders are older than the list delay.
     f11_stage(&ctl, 46);
     let r = get(a, &tok, "/api/v1/orders?status=CLOSED&limit=100").await;
     assert!(
@@ -969,4 +968,33 @@ async fn unencoded_plus_in_before_works() {
     )
     .await;
     assert_eq!(c2.status, 200);
+}
+
+#[tokio::test]
+async fn f26_today_order_fills_after_it_was_placed() {
+    let sc = f26_scenario(F26Variant::TodayOrder, pbl_toss_fake::Clock::Fixed(1_800_000_000_000));
+    let today = sc
+        .orders
+        .iter()
+        .find(|o| o.order_id == "FAKE-ORD-F26-TODAY")
+        .unwrap();
+    let filled = today.filled_at_ms.unwrap();
+    assert!(
+        filled >= today.ordered_at_ms,
+        "filled_at_ms {filled} < ordered_at_ms {}",
+        today.ordered_at_ms
+    );
+}
+
+#[tokio::test]
+async fn order_info_peak_headers_match_enforced_limit() {
+    // 2026-11-05 00:05:00Z = 09:05:00 KST (inside the 09:00-09:10 peak window).
+    let mut sc = Scenario::baseline_fixed(1_793_837_100_000);
+    sc.toggles.enforce_rate_limits = true;
+    let srv = start(sc).await;
+    let tok = token(srv.addr()).await;
+    let r1 = get(srv.addr(), &tok, "/api/v1/buying-power?currency=USD").await;
+    assert_eq!(r1.status, 200);
+    assert_eq!(r1.h("x-ratelimit-limit"), Some("3"));
+    assert_eq!(r1.h("x-ratelimit-remaining"), Some("2"));
 }
