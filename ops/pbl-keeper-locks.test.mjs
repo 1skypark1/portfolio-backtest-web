@@ -265,7 +265,7 @@ test('keeper: a crontab it should not write is refused, and one that only root r
 })
 
 test('keeper: a crontab it cannot read whole is left as it is', () => {
-  for (const [verb, fails] of [[['install', 'other'], '*"== 0"*'], [['uninstall'], '*"== 0"*'], [['uninstall'], '*']]) {
+  for (const [verb, fails] of [[['install', 'other'], '*"want=0"*'], [['uninstall'], '*"want=0"*'], [['uninstall'], '*']]) {
     const f = fixture()
     const text = `# mine\n${LINE}\n`
     writeFileSync(f.crontab, text)
