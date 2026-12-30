@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BacktestResult, RollingSeries } from '../../engine/types'
-import { annualMatrix, hasPartialYear, partialYears, withAlpha } from './annualData'
+import { annualMatrix, partialYears, withAlpha } from './annualData'
 import { niceExtent, percentDigits, riskReturnPoints } from './riskReturnData'
 import { rollingAvailability, rollingPoints, summarizeRolling, windowYears } from './rollingData'
 
@@ -72,11 +72,10 @@ describe('annualMatrix', () => {
     expect(m.years).toEqual(['2000', '2001'])
     expect(m.byPortfolio.get('a')!.get('2000')).toEqual({ value: -0.1, partial: true })
     expect(m.byPortfolio.get('b')!.has('2000')).toBe(false)
-    expect(hasPartialYear(m)).toBe(true)
     expect(partialYears(m)).toEqual(['2000'])
   })
   it('reports no partial years when every year is whole', () => {
-    expect(hasPartialYear(annualMatrix([fake('c', { annualReturns: [{ period: '2010', return: 0.1, partial: false }] })]))).toBe(false)
+    expect(partialYears(annualMatrix([fake('c', { annualReturns: [{ period: '2010', return: 0.1, partial: false }] })]))).toEqual([])
   })
 })
 

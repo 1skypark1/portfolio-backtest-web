@@ -114,15 +114,11 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   const against = (base: number): number | null => changeSince(base, last, series.kind)
   const ratioTo = (base: number): number | null => (isRate ? null : against(base))
   if (n >= 2) row.change1d = against(levels[n - 2]!)
-  // The last close dated before 1 January of 기준일's year. The series is ascending, so scan back to the first one before it.
+  // The last close dated before 1 January of 기준일's year.
   const yearStart = `${asOf.slice(0, 4)}-01-01`
-  for (let i = n - 2; i >= 0; i--) {
-    if (dates[i]! < yearStart) {
-      row.ytd = against(levels[i]!)
-      break
-    }
-  }
   const held = dates.slice(0, n)
+  const first = lowerBound(held, yearStart)
+  if (first > 0) row.ytd = against(levels[first - 1]!)
   const since = (start: string): number | null => {
     const i = onOrBefore(held, start)
     return i < 0 ? null : levels[i]! // i < n - 1 always: a start before 기준일 never lands on it
@@ -162,7 +158,6 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   }
 
   // 올해 최대 낙폭: from the year's first close, the peak is only ever taken inside the year.
-  const first = lowerBound(held, yearStart)
   let runMax = levels[first]!
   let worst: number | null = 0
   for (let i = first; i < n && worst !== null; i++) {

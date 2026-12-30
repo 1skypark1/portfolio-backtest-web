@@ -2,7 +2,7 @@
 // calculator. This build places, approves and arms nothing (M6 is read only): the only actions are skipping a plan
 // and the calculator, which reads.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
 import { useFlight } from '../../phone/useFlight'
@@ -402,18 +402,31 @@ export function ContributionForm({ gateway }: { gateway: Gateway }) {
   const [result, setResult] = useState<Contribution | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const runSeq = useRef(0)
+  const editSeq = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const valid = AMOUNT.test(text.trim()) && /[1-9]/.test(text)
 
   const run = async (): Promise<void> => {
+    const req = ++runSeq.current
+    const edit = editSeq.current
     setBusy(true)
     setError('')
     const outcome = await calculateContribution(gateway, text.trim())
+    if (!mounted.current || req !== runSeq.current) return
+    setBusy(false)
+    if (edit !== editSeq.current) return
     if (outcome.ok) setResult(outcome.value)
     else {
       setResult(null)
       setError(outcome.message)
     }
-    setBusy(false)
   }
 
   return (
@@ -441,8 +454,10 @@ export function ContributionForm({ gateway }: { gateway: Gateway }) {
             className="field__input acct-input__el"
             value={text}
             onChange={(event) => {
+              editSeq.current += 1
               setText(event.target.value)
               setResult(null)
+              setError('')
             }}
             inputMode="decimal"
             autoComplete="off"

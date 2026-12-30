@@ -1,6 +1,7 @@
 // What each rebalancing rule does, in the words the screen uses. The timing follows docs/CONTRACT.md §4.
 
 import type { RebalanceRule } from '../engine/types'
+import type { ContributionPolicy } from '../state/types'
 
 export type RuleChoice = 'none' | 'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'interval' | 'band' | 'composite'
 
@@ -90,12 +91,16 @@ const NO_REBALANCE: RuleTiming = {
   execution: '시작일 매수 뒤에는 거래하지 않아 비중이 시장 움직임대로 흘러갑니다. 납입금은 그날 목표 비중대로 매수합니다.',
   cost: '시작일 매수와 납입 때의 거래비용만 듭니다. 리밸런싱 비용은 없습니다.',
 }
+const NO_REBALANCE_SHORTFALL: RuleTiming = {
+  execution: '시작일 매수 뒤에는 거래하지 않아 비중이 시장 움직임대로 흘러갑니다. 납입금은 목표에 못 미친 종목부터 채워 매수합니다.',
+  cost: '시작일 매수와 납입 때의 거래비용만 듭니다. 리밸런싱 비용은 없습니다.',
+}
 const COST_ON_EXECUTION = `${COST_SAME_DAY} 비용은 판정일이 아니라 실행일에 나갑니다.`
 
-export function ruleTiming(rule: RebalanceRule): RuleTiming {
+export function ruleTiming(rule: RebalanceRule, contributionPolicy: ContributionPolicy = 'target'): RuleTiming {
   switch (rule.kind) {
     case 'none':
-      return NO_REBALANCE
+      return contributionPolicy === 'shortfall' ? NO_REBALANCE_SHORTFALL : NO_REBALANCE
     case 'calendar':
       return { execution: calendarExecution({ monthly: '매달', quarterly: '3·6·9·12월', semiannual: '6·12월', annual: '12월' }[rule.period]), cost: COST_SAME_DAY }
     case 'interval':

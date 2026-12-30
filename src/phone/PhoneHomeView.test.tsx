@@ -74,7 +74,12 @@ vi.mock('../components/HelpTip', async (importOriginal) => (await import('../tes
 /** What is read, with the tags that keep a date or a bracket on one line taken out. */
 const words = (html: string): string => html.replace(/<[^>]+>/g, '')
 /** The state card only: the sheets, closed, are in the page too and are not what is on the screen. */
-const card = (html: string): string => html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('</section>'))
+const card = (html: string): string => {
+  const start = html.indexOf('data-testid="home-status"')
+  const end = start >= 0 ? html.indexOf('</section>', start) : -1
+  if (start < 0 || end < 0) throw new Error('home-status section not found in rendered HTML')
+  return html.slice(start, end)
+}
 
 describe('the phone home', () => {
   // Before the example plan's cutoff; what a passed one says is e2e/phone-cutoff.spec.ts's.

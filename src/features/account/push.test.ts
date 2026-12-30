@@ -13,9 +13,13 @@ afterEach(() => vi.unstubAllGlobals())
 
 function browser(permission: NotificationPermission = 'granted') {
   const subscribed: unknown[] = []
+  let unsubscribed = 0
   const subscription = {
     options: {},
-    unsubscribe: async () => true,
+    unsubscribe: async () => {
+      unsubscribed += 1
+      return true
+    },
     toJSON: () => ({ endpoint: 'https://push.test/e', expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }),
   }
   const pushManager = {
@@ -32,7 +36,7 @@ function browser(permission: NotificationPermission = 'granted') {
   vi.stubGlobal('Notification', Notification)
   vi.stubGlobal('PushManager', PushManager)
   vi.stubGlobal('navigator', { serviceWorker: { register: async () => registration, ready: Promise.resolve(registration), getRegistration: async () => registration } })
-  return { subscribed }
+  return { subscribed, unsubscribed: () => unsubscribed }
 }
 
 async function open() {
@@ -83,5 +87,14 @@ describe('enablePush through the session', () => {
     const { gateway, memory } = await open()
     await expect(enablePush(gateway)).rejects.toBeInstanceOf(PushError)
     expect(memory.calls.filter((c) => c === 'getPushKey')).toEqual([])
+  })
+
+  it('unsubscribes the browser subscription when registering with the gateway fails', async () => {
+    const { unsubscribed } = browser()
+    const { gateway, memory, phase } = await open()
+    memory.failNext('postSubscribe', new GatewayError(500, 'SERVER_ERROR'))
+    await expect(enablePush(gateway)).rejects.toMatchObject({ status: 500 })
+    expect(unsubscribed()).toBe(1)
+    expect(phase().kind).toBe('authed')
   })
 })

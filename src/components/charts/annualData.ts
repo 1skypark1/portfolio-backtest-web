@@ -30,11 +30,6 @@ export function annualMatrix(results: readonly BacktestResult[]): AnnualMatrix {
   return { years: [...years].sort(), byPortfolio }
 }
 
-export function hasPartialYear(matrix: AnnualMatrix): boolean {
-  for (const cells of matrix.byPortfolio.values()) for (const cell of cells.values()) if (cell.partial) return true
-  return false
-}
-
 /** Years that are partial for at least one run, sorted. */
 export function partialYears(matrix: AnnualMatrix): string[] {
   const out = new Set<string>()

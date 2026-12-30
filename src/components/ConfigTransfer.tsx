@@ -16,6 +16,7 @@ export function ConfigTransfer() {
   const { state, dispatch } = useStore()
   const { data } = useRun()
   const fileInput = useRef<HTMLInputElement>(null)
+  const importSeq = useRef(0)
   const [message, setMessage] = useState<{ kind: 'good' | 'critical'; text: string } | null>(null)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
 
@@ -37,11 +38,21 @@ export function ConfigTransfer() {
   }
 
   const importFile = async (file: File): Promise<void> => {
+    const seq = ++importSeq.current
     if (file.size > MAX_IMPORT_BYTES) {
       setMessage({ kind: 'critical', text: `${file.name}은 설정 파일로 보기에 너무 큽니다.` })
       return
     }
-    const result = parseConfigText(await file.text(), new Set(Object.keys(data.dataset.assets)))
+    let text: string
+    try {
+      text = await file.text()
+    } catch {
+      if (seq !== importSeq.current) return
+      setMessage({ kind: 'critical', text: `${file.name}을 읽지 못했습니다.` })
+      return
+    }
+    if (seq !== importSeq.current) return
+    const result = parseConfigText(text, new Set(Object.keys(data.dataset.assets)))
     if (!result.ok) {
       setMessage({ kind: 'critical', text: `가져오지 않았습니다. ${result.errors.join(' ')}` })
       return

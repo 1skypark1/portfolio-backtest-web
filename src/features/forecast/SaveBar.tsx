@@ -23,6 +23,8 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
   // the version the delete question was asked about; it is withdrawn when that version is not the one any more
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null)
   const [imported, setImported] = useState<Imported | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const importSeq = useRef(0)
   const current = saveStatus(state)
   const note = noteText(state.note)
   const unread = unreadText(state.unread)
@@ -39,6 +41,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
 
   const replace = (outcome: Imported) => {
     setImported(null)
+    setImportError(null)
     send({ type: 'replace', form: outcome.form, paths: outcome.paths })
   }
 
@@ -47,8 +50,23 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
+    const seq = ++importSeq.current
     setImported(null)
-    const outcome: ReadOutcome = file.size > MAX_PLAN_BYTES ? { kind: 'refused', reason: 'too-large', paths: [] } : parseDocumentText(await file.text())
+    setImportError(null)
+    let outcome: ReadOutcome
+    if (file.size > MAX_PLAN_BYTES) outcome = { kind: 'refused', reason: 'too-large', paths: [] }
+    else {
+      let text: string
+      try {
+        text = await file.text()
+      } catch {
+        if (seq !== importSeq.current) return
+        setImportError('파일을 읽지 못했습니다. 지금 입력은 그대로입니다.')
+        return
+      }
+      if (seq !== importSeq.current) return
+      outcome = parseDocumentText(text)
+    }
     if (outcome.kind === 'refused') send({ type: 'importRefused', reason: outcome.reason, paths: outcome.paths })
     // what is on screen and not known to be kept elsewhere is replaced only after a yes
     else if (replaceNeedsAsking(latest.current)) setImported(outcome)
@@ -80,6 +98,11 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
       {note ? (
         <p className="note" data-testid="forecast-save-note" role={state.note?.kind === 'importRefused' ? 'alert' : undefined}>
           {note}
+        </p>
+      ) : null}
+      {importError ? (
+        <p className="note" data-testid="forecast-import-error" role="alert">
+          {importError}
         </p>
       ) : null}
       {unread ? (

@@ -100,8 +100,9 @@ describe('nearestEventIndex', () => {
     expect(nearestEventIndex(ms, 999, 10)).toBe(-1)
     expect(nearestEventIndex([], 5, 10)).toBe(-1)
   })
-  it('breaks a tie towards the closer of two neighbours', () => {
+  it('breaks a tie towards the closer of two neighbours, and the earlier on an exact tie', () => {
     expect(nearestEventIndex(ms, 160, 100)).toBe(1)
     expect(nearestEventIndex(ms, 140, 100)).toBe(0)
+    expect(nearestEventIndex(ms, 150, 100)).toBe(0)
   })
 })

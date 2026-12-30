@@ -1,6 +1,6 @@
 // Period presets on the dataset calendar. Dates stay strings, as in the engine.
 
-import { lowerBound } from '../lib/dates'
+import { lowerBound, subtractMonths } from '../lib/dates'
 import type { PeriodPreset, Settings } from './types'
 
 export const PERIOD_PRESETS: readonly { id: PeriodPreset; label: string }[] = [
@@ -19,11 +19,7 @@ const FIXED_FROM: Partial<Record<PeriodPreset, string>> = { from2000: '2000-01-0
 const YEARS_BACK: Partial<Record<PeriodPreset, number>> = { last10y: 10, last5y: 5, last3y: 3, last1y: 1 }
 
 export function yearsBefore(date: string, years: number): string {
-  const year = Number(date.slice(0, 4)) - years
-  const rest = date.slice(4)
-  if (rest !== '-02-29') return `${year}${rest}`
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
-  return `${year}-02-${leap ? '29' : '28'}`
+  return subtractMonths(date, years * 12)
 }
 
 /** Presets snap to trading days so that they never raise an "adjusted" warning. Custom dates go to the engine as typed. */

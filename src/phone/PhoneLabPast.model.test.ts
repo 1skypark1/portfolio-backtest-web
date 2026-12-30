@@ -106,4 +106,19 @@ describe('choosing a preset', () => {
     const bounded = { ...a, bounds: { QQQM: { maxPct: 60 } } }
     expect(matchingPortfolio([broken(a), ruled, bounded], preset)).toBeNull()
   })
+
+  it('matches bounds regardless of key order and ignores empty bound entries', () => {
+    const reorderedPreset = {
+      ...preset,
+      bounds: { A: { minPct: 10, maxPct: 60 }, B: { maxPct: 50 } },
+    }
+    const same = {
+      ...a,
+      assets: [...preset.assets],
+      bounds: { B: { maxPct: 50 }, A: { maxPct: 60, minPct: 10 } },
+    }
+    expect(matchingPortfolio([same], reorderedPreset)?.id).toBe(a.id)
+    const emptyBounds = { ...a, assets: [...preset.assets], bounds: { A: {} } }
+    expect(matchingPortfolio([emptyBounds], preset)?.id).toBe(a.id)
+  })
 })

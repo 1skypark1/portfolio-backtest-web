@@ -64,8 +64,33 @@ export function hiddenConditions(settings: Settings, drafts: readonly PortfolioD
   return out
 }
 
+const sameBounds = (a: PortfolioDraft['bounds'], b: PresetDefinition['bounds']): boolean => {
+  const entries = (bounds: PortfolioDraft['bounds']) =>
+    Object.entries(bounds ?? {})
+      .filter(([, v]) => v && (v.minPct !== undefined || v.maxPct !== undefined))
+      .sort(([ka], [kb]) => ka.localeCompare(kb))
+  const left = entries(a)
+  const right = entries(b)
+  return (
+    left.length === right.length &&
+    left.every(([key, lv], i) => {
+      const [rKey, rv] = right[i]!
+      return key === rKey && lv.minPct === rv.minPct && lv.maxPct === rv.maxPct
+    })
+  )
+}
+
+const sameRebalance = (a: PortfolioDraft['rebalance'], b: PresetDefinition['rebalance']): boolean => {
+  if (!a && !b) return true
+  if (!a || !b || a.kind !== b.kind) return false
+  if (a.kind === 'calendar' && b.kind === 'calendar') return a.period === b.period
+  if (a.kind === 'interval' && b.kind === 'interval') return a.months === b.months
+  if ((a.kind === 'band' && b.kind === 'band') || (a.kind === 'composite' && b.kind === 'composite')) return a.bandPct === b.bandPct && a.policy === b.policy
+  return true
+}
+
 const sameRules = (a: PortfolioDraft, preset: PresetDefinition): boolean =>
-  JSON.stringify(a.rebalance ?? null) === JSON.stringify(preset.rebalance ?? null) && JSON.stringify(a.bounds ?? {}) === JSON.stringify(preset.bounds ?? {})
+  sameRebalance(a.rebalance, preset.rebalance) && sameBounds(a.bounds, preset.bounds)
 
 const holdings = (assets: PresetDefinition['assets']): string => JSON.stringify(assets.map((a) => [a.id, a.weight]).sort())
 
