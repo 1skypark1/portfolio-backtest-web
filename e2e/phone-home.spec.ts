@@ -405,12 +405,18 @@ test('a late old answer does not cover a newer one', async ({ page }) => {
   const old = JSON.stringify({ ...gw.account, totalUsd: '1111.00' })
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
+  let markDone = () => {}
+  const oldDone = new Promise<void>((resolve) => (markDone = resolve))
   let first = true
   await page.route('**/api/v1/account', async (route) => {
     if (!first) return route.fallback()
     first = false
-    await held
-    await route.fulfill({ contentType: 'application/json', body: old }).catch(() => {})
+    try {
+      await held
+      await route.fulfill({ contentType: 'application/json', body: old }).catch(() => {})
+    } finally {
+      markDone()
+    }
   })
   await comeBack(page)
   await expect.poll(() => first).toBe(false)
@@ -418,7 +424,8 @@ test('a late old answer does not cover a newer one', async ({ page }) => {
   await comeBack(page)
   await expect(page.getByTestId('home-total')).toContainText('$2,222')
   release()
-  await page.waitForTimeout(200)
+  await oldDone
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(page.getByTestId('home-total')).toContainText('$2,222')
 })
 
