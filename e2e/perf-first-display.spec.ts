@@ -2,6 +2,7 @@
 // Not a gate and not part of `npm run test:e2e`: `PBL_PERF=1 npx playwright test e2e/perf-first-display.spec.ts`,
 // with PBL_REAL_DATA_DIR=/path/to/public/data for the real dataset (read only).
 import { expect, test } from './fixtures'
+import { servePerfData } from './fixtures/perf-data'
 
 declare const process: { env: Record<string, string | undefined> }
 const REAL_DIR = process.env.PBL_REAL_DATA_DIR
@@ -11,11 +12,7 @@ test.use({ viewport: { width: 1440, height: 1000 } })
 
 test('@perf lab first display', async ({ page }) => {
   test.setTimeout(240_000)
-  if (REAL_DIR) {
-    for (const file of ['dataset.json', 'manifest.json']) {
-      await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${REAL_DIR}/${file}`, contentType: 'application/json' }))
-    }
-  }
+  await servePerfData(page, REAL_DIR)
   const ms: number[] = []
   for (let i = 0; i < RUNS; i++) {
     await page.goto('about:blank')

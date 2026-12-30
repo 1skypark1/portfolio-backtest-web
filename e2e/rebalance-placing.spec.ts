@@ -2,9 +2,9 @@
 // tapped over an open screen reads the status and the plan again (#170), as coming back to the app does (#191). Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { callsTo, freshGateway, openGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
-import { expect, test } from './fixtures'
+import { expect, test, comeBack, tapped, holdResponses } from './fixtures'
 
 test.use({ viewport: { width: 1024, height: 900 } })
 
@@ -18,8 +18,6 @@ const screen = (page: Page) => page.getByTestId('rebalance')
 const guide = (page: Page) => page.getByTestId('manual-guide')
 const notNow = (page: Page) => page.getByTestId('manual-not-now')
 
-/** The word the service worker sends an open window when a notification is tapped. */
-const tapped = (page: Page) => page.evaluate(() => void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { pbl: 'notification' } })))
 
 function funded(): FakeGateway {
   const gw = freshGateway()
@@ -27,8 +25,6 @@ function funded(): FakeGateway {
   return gw
 }
 
-/** The app coming back to the front. */
-const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
 
 /** The example plan with these legs, by side and match. */
 function withLegs(gw: FakeGateway, ...legs: [side: string, match: string][]): FakeGateway {
@@ -38,19 +34,7 @@ function withLegs(gw: FakeGateway, ...legs: [side: string, match: string][]): Fa
 }
 
 async function open(page: Page, gw: FakeGateway, hash = '#/rebalance'): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash}`)
-}
-
-/** Holds the answers of `path` until the returned function is called. */
-async function hold(page: Page, path: string): Promise<() => void> {
-  let release = (): void => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  await page.route(`**${path}`, async (route) => {
-    await held
-    await route.fallback()
-  })
-  return release
+  await openGateway(page, gw, hash)
 }
 
 test.describe('placing by hand (#169)', () => {
@@ -115,7 +99,7 @@ test.describe('a notification tapped over the open screen (#170)', () => {
         gw.plan.plan.funded = isFunded
         await open(page, gw)
         await expect(guide(page)).toBeVisible()
-        const release = await hold(page, path)
+        const release = await holdResponses(page, `**${path}`)
         await tapped(page)
         await expect(notNow(page)).toContainText('다시 읽기 전에는 내지 마세요')
         await expect(page.getByTestId('rebalance-reading')).toBeVisible()
@@ -200,7 +184,7 @@ test.describe('a notification tapped over the open screen (#170)', () => {
     const card = page.getByTestId('home-status')
     await expect(card).toContainText('토스 앱에서 직접 냅니다')
     gw.plan.plan.state = 'EXECUTING'
-    const release = await hold(page, PLAN)
+    const release = await holdResponses(page, `**${PLAN}`)
     await tapped(page)
     await expect(card).toHaveAttribute('data-state', 'unknown')
     await expect(card).not.toContainText(PLACE)
@@ -278,7 +262,7 @@ test.describe('coming back to the app (#191)', () => {
       await expect(place).toBeVisible()
       const paths = hash === '#/home' ? [STATUS, PLAN, '/api/v1/account'] : [STATUS, PLAN]
       const before = paths.map((path) => callsTo(gw, 'GET', path).length)
-      const release = await hold(page, PLAN)
+      const release = await holdResponses(page, `**${PLAN}`)
       await comeBack(page)
       await expect(place).toHaveCount(0)
       release()
@@ -293,7 +277,7 @@ test.describe('coming back to the app (#191)', () => {
     await open(page, gw)
     const mark = guide(page).getByRole('button', { name: '컷오프 설명' })
     await mark.focus()
-    const release = await hold(page, PLAN)
+    const release = await holdResponses(page, `**${PLAN}`)
     await comeBack(page)
     await expect(notNow(page)).toBeFocused()
     release()

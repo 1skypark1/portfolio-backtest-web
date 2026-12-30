@@ -3,20 +3,13 @@
 // the display. Judged by boxes: the popover is inside the viewport and the results area, so never over the display. A phone keeps its sheet.
 
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, monthlyResults } from './fixtures'
 
 async function openResults(page: Page): Promise<void> {
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-  // Monthly rebalancing: over 40 rebalances, so the weights "?" says its longest text (the "횟수가 많아" sentence).
-  const cond = page.locator('.panelbar [data-p="cond"]')
-  if (await cond.isVisible()) await cond.click()
-  await page.getByTestId('rebalance-controls').locator('select').first().selectOption('monthly')
-  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 20_000 })
-  const res = page.locator('.panelbar [data-p="res"]')
-  if (await res.isVisible()) await res.click()
+  await monthlyResults(page)
   await expect(page.getByTestId('dashboard')).toBeVisible()
 }
 

@@ -2,11 +2,11 @@
 // Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { callsTo, freshGateway, openGateway as open, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { faintText } from './contrast'
-import { expect, test } from './fixtures'
+import { expect, test, comeBack, tapped, holdResponses } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
@@ -17,11 +17,6 @@ test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2000-01-03T16:00
 
 const PLAN = examples.plansCurrent.plan.planId as string
 const NEXT_PLAN = '00000000000000000000000009'
-
-async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash}`)
-}
 
 /** The test id of the focused element, or of what holds it (a row, a card). */
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-testid]:not(dialog):not([data-testid="app"])')?.getAttribute('data-testid') ?? document.activeElement?.tagName)
@@ -250,14 +245,9 @@ test('old values say when they were read', async ({ page }) => {
 
 test('while reading it does not say nothing to do, and a failed read can be tried again', async ({ page }) => {
   const gw = quiet()
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
   gw.force.set('GET /api/v1/account', { status: 500 })
   await useGateway(page, gw)
-  await page.route('**/api/v1/plans/current', async (route) => {
-    await held
-    await route.fallback()
-  })
+  const release = await holdResponses(page, '**/api/v1/plans/current')
   await page.goto('/')
   await expect(page.getByTestId('home-status')).toContainText('확인하는 중')
   await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
@@ -357,20 +347,7 @@ for (const width of [320, 390, 402]) {
   })
 }
 
-/** The app coming back to the front, as iOS reports it. */
-const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
 const accountReads = (gw: FakeGateway) => callsTo(gw, 'GET', '/api/v1/account').length
-
-/** Holds the answers of one path until released. */
-async function hold(page: Page, path: string): Promise<() => void> {
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  await page.route(`**${path}`, async (route) => {
-    await held
-    await route.fallback()
-  })
-  return release
-}
 
 test('the notification moving an open app from the home to the rebalance address reads the plan again', async ({ page }) => {
   const gw = quiet()
@@ -410,7 +387,7 @@ test('coming back to the front reads the status, the account and the plan again,
   gw.account = { ...gw.account, totalUsd: '4321.00' }
   gw.plan = freshGateway().plan
   setHalted(gw)
-  const release = await hold(page, '/api/v1/account')
+  const release = await holdResponses(page, '**/api/v1/account')
   await comeBack(page)
   await expect(page.getByTestId('home-asof')).toContainText('다시 읽는 중')
   await expect(page.getByTestId('home-total')).toContainText(before.split('\n')[1]!)
@@ -487,7 +464,7 @@ test('while the plan is read again, the sheet holds back the ways out as the car
   await page.getByTestId('plan-open').click()
   const ways = page.getByTestId('plan-ways')
   await expect(ways.getByText('환전하기.')).toBeVisible()
-  const release = await hold(page, '/api/v1/plans/current')
+  const release = await holdResponses(page, '**/api/v1/plans/current')
   await comeBack(page)
   await expect(page.getByTestId('plan-reference')).toContainText('다시 읽는 중')
   await expect(ways.getByText('환전하기.')).toBeHidden()
@@ -577,15 +554,9 @@ test('the sheet has the expected amount of each order, and the card does not', a
 test('a skip that fails after the sheet was closed is still said', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
-  const release = await hold(page, '/skip')
-  gw.force.set(`POST /api/v1/plans/${PLAN}/skip`, { status: 500 })
-  await page.getByTestId('plan-open').click()
-  await page.getByTestId('skip-button').click()
-  await page.getByTestId('skip-confirm').click()
-  await page.keyboard.press('Escape')
-  await expect(page.getByTestId('plan-sheet')).toBeHidden()
-  await expect.poll(() => focused(page)).toBe('plan-open')
-  release()
+  await failClosed(page, gw, { status: 500 }, async () => {
+    await expect.poll(() => focused(page)).toBe('plan-open')
+  })
   await expect(page.getByTestId('home-status').getByTestId('skip-error')).toContainText('건너뛰지 못했습니다')
   expect(await focused(page)).toBe('plan-open')
   await page.keyboard.press('Enter')
@@ -649,8 +620,6 @@ test('a first open that cannot reach the gateway moves no focus', async ({ page 
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
 })
 
-/** The word the service worker sends an open window when a notification is tapped. */
-const tapped = (page: Page) => page.evaluate(() => void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { pbl: 'notification' } })))
 const statusReads = (gw: FakeGateway) => callsTo(gw, 'GET', '/api/v1/status').length
 
 for (const [name, wake] of [
@@ -711,7 +680,7 @@ for (const path of ['/api/v1/status', '/api/v1/plans/current']) {
       await expect(card.getByTestId('leg-row').first()).toBeVisible()
       const height = () => card.evaluate((el) => el.getBoundingClientRect().height)
       const before = await height()
-      await hold(page, path)
+      await holdResponses(page, `**${path}`)
       await comeBack(page)
       await expect(card).toContainText('다시 읽는 중')
       await expect(card.getByText(PLACE)).toBeHidden()
@@ -739,7 +708,7 @@ test('a reread that ends brings the words back, and a focused "?" among them kee
   const sheet = page.getByTestId('plan-sheet')
   const mark = sheet.getByRole('button', { name: '컷오프 설명' })
   await mark.focus()
-  const release = await hold(page, '/api/v1/plans/current')
+  const release = await holdResponses(page, '**/api/v1/plans/current')
   await comeBack(page)
   await expect(sheet.locator('.acct-steps')).toBeHidden()
   release()
@@ -749,15 +718,15 @@ test('a reread that ends brings the words back, and a focused "?" among them kee
 })
 
 /** A skip whose failure arrives after its sheet was closed. */
-async function failClosed(page: Page, gw: FakeGateway, answer: { status: number; body?: unknown }, meanwhile: () => void = () => {}): Promise<void> {
-  const release = await hold(page, '/skip')
+async function failClosed(page: Page, gw: FakeGateway, answer: { status: number; body?: unknown }, meanwhile?: () => void | Promise<void>): Promise<void> {
+  const release = await holdResponses(page, '**/skip')
   gw.force.set(`POST /api/v1/plans/${PLAN}/skip`, answer)
   await page.getByTestId('plan-open').click()
   await page.getByTestId('skip-button').click()
   await page.getByTestId('skip-confirm').click()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('plan-sheet')).toBeHidden()
-  meanwhile()
+  if (meanwhile) await meanwhile()
   release()
 }
 
@@ -868,7 +837,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const card = page.getByTestId('home-status')
     await unfold(page)
     await expect(card.getByTestId('leg-row')).toHaveCount(2)
-    await hold(page, '/api/v1/plans/current')
+    await holdResponses(page, '**/api/v1/plans/current')
     await comeBack(page)
     // The timer of the retry button starts with the read: the clock moves once the card says it is reading.
     await expect(card).toContainText('다시 읽는 중')

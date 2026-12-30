@@ -4,22 +4,16 @@
 // which this checks with a mouse at 1440 and a touch screen at 402.
 
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, test, openPanel } from './fixtures'
 import { ZOOM_SLIDER, ZOOM_SLIDER_NAME } from '../src/components/charts/chartBase'
 
 const pop = (page: Page): Locator => page.locator('.tip__pop')
 
 async function openLab(page: Page): Promise<void> {
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-}
-
-async function openPanel(page: Page, key: 'cond' | 'res'): Promise<void> {
-  const button = page.locator(`.panelbar [data-p="${key}"]`)
-  if (await button.isVisible()) await button.click()
 }
 
 async function openAnnual(page: Page): Promise<Locator> {
