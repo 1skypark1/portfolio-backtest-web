@@ -277,7 +277,9 @@ async fn without_a_close_difference_the_keys_are_absent() {
     let sum = pbl_gateway::api::fills_summary(&h.gw);
     assert!(sum.get("meanCloseDiffPct").is_none(), "{sum}");
     let log = pbl_gateway::api::log(&h.gw, Some("FILL_OBSERVED"), None);
-    assert!(log["items"][0].get("closeDiffPct").is_none(), "{log}");
+    let items = log["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{log}");
+    assert!(items[0].get("closeDiffPct").is_none(), "{log}");
 }
 
 // ---------------------------------------------------------------------------------------------------------------

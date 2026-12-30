@@ -178,6 +178,7 @@ fn drift_is_the_gross_amount_that_has_to_move() {
 
 #[test]
 fn a_gap_below_the_epsilon_moves_nothing() {
+    assert_eq!(TRADE_EPSILON, 1e-10);
     assert!(moves_nothing(100.0, &[50.0, 50.0], &[0.5, 0.5]));
     let tiny = TRADE_EPSILON * 100.0 * 0.25;
     assert!(moves_nothing(

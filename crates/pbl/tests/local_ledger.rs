@@ -287,7 +287,8 @@ fn the_ten_day_window_includes_its_first_day_and_stops_after_it() {
 
 #[test]
 fn today_in_new_york_is_judged_conservatively() {
-    // 02:00Z on Saturday is still Friday evening in New York: Friday is the newest date allowed, Saturday is not.
+    // 02:00Z on Friday 2026-11-06 is still Thursday evening (21:00 EST) in New York:
+    // both dates are weekdays so the weekend check cannot mask a missing NY offset.
     let d = storage();
     let at = |ms: i64, date: &str, dir: &Path| {
         let mut c = cfg(Path::new("/nonexistent/x.sock"));
@@ -299,9 +300,9 @@ fn today_in_new_york_is_judged_conservatively() {
             &mut FakeTerm::owner(&[]),
         )
     };
-    let sat_0200z = NOW_MS + (24 + 14) * 3_600_000;
-    assert_eq!(at(sat_0200z, "2026-11-07", &d.0).code, 2);
-    assert_eq!(at(sat_0200z, "2026-11-06", &d.0).code, 0);
+    let fri_0200z = NOW_MS - 10 * 3_600_000;
+    assert_eq!(at(fri_0200z, "2026-11-06", &d.0).code, 2);
+    assert_eq!(at(fri_0200z, "2026-11-05", &d.0).code, 0);
 }
 
 #[test]

@@ -594,8 +594,11 @@ fn the_same_input_gives_the_same_taxed_result_bit_for_bit() {
     let data = bumpy();
     let p = busy(json!({ "kind": "band", "bandPct": 3, "policy": "full" }));
     let options = json!({ "paths": 50, "seed": 4, "tracePaths": [3] });
-    assert_eq!(
-        run_forecast(&data, &p, &options),
-        run_forecast(&data, &p, &options)
+    let first = run_forecast(&data, &p, &options);
+    let second = run_forecast(&data, &p, &options);
+    assert!(
+        matches!(first, pbl_engine::ForecastOutcome::Ok(_)),
+        "{first:?}"
     );
+    assert_eq!(first, second);
 }

@@ -75,6 +75,21 @@ fn status_without_flag_asks_for_the_unredacted_form_but_prints_the_same_shape() 
     let o = go(&["status"], &cfg(&gw.sock), &mut FakeTerm::piped());
     assert_eq!(gw.finish(), vec![Request::Status { redacted: false }]);
     assert_eq!(o.code, 0);
+    assert_eq!(
+        keys(&o.out),
+        [
+            "chainOk",
+            "haltCodes",
+            "halted",
+            "headHashPrefix",
+            "headSeq",
+            "lastReconcileAt",
+            "lastSnapshotAt",
+            "liveOrders",
+            "pendingAcks",
+            "reconcileOk",
+        ]
+    );
 }
 
 #[test]
@@ -141,6 +156,7 @@ fn control_characters_in_server_text_do_not_reach_the_terminal() {
         &mut FakeTerm::owner(&[]),
     );
     gw.finish();
+    assert!(o.out.contains("O1"), "{:?}", o.out);
     assert!(
         !o.out.contains('\u{1b}') && !o.out.contains('\r'),
         "{:?}",

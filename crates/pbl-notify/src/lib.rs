@@ -527,6 +527,7 @@ mod tests {
 
     #[test]
     fn rate_rule_is_six_hours() {
+        assert_eq!(MIN_RESEND_SECS, 6 * 3600);
         assert!(may_send(None, 100));
         assert!(!may_send(Some(1000), 1000 + MIN_RESEND_SECS - 1));
         assert!(may_send(Some(1000), 1000 + MIN_RESEND_SECS));
