@@ -292,4 +292,11 @@ test('keeper: install and uninstall preserve comments and other cron jobs that m
   assert.equal(readFileSync(f.crontab, 'utf8'), kept)
 })
 
+test('keeper: its own line with a space left at the end is still its own', () => {
+  const f = fixture()
+  writeFileSync(f.crontab, `${LINE} \n`)
+  assert.equal(f.call(['install', 'pblsvc']).status, 0)
+  assert.equal(readFileSync(f.crontab, 'utf8'), `${LINE}\n`)
+})
+
 })

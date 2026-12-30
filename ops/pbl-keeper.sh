@@ -647,7 +647,7 @@ is_our_line() {
       if (substr($0, 1, length(prefix)) == prefix) {
         rest = substr($0, length(prefix) + 1)
         sp = index(rest, " ")
-        if (sp > 1 && substr(rest, 1, sp - 1) ~ /^[a-z0-9_-]+$/ && substr(rest, sp) == " >/dev/null 2>&1") hit = 1
+        if (sp > 1 && substr(rest, 1, sp - 1) ~ /^[a-z0-9_-]+$/ && substr(rest, sp) ~ /^ >\/dev\/null 2>&1[ \t]*$/) hit = 1
       }
       if (hit == want) print
     }' "$crontab"

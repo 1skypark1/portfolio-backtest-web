@@ -479,7 +479,7 @@ test('upgrade: if re-holding the keeper fails after the wait times out, it refus
   f.put(keeper, readFileSync(keeper, 'utf8').replace('hold) ', `hold) if grep -q 'keeper release' '${f.state}/calls'; then exit 1; fi; `))
   const r = await f.run()
   assert.equal(r.status, 1, r.stdout)
-  assert.match(ended(f, r, '❌'), /지킴이를 다시 멈추지 못해 직접 시작하지 않았습니다/)
+  assert.match(ended(f, r, '❌'), /지킴이를 다시 멈추지 못해 직접 시작하지 않았습니다\n[^]*서비스: 멈춰 있습니다\(지킴이가 시간 안에 켜지 못했고/)
   assert.doesNotMatch(f.calls(), /launchctl bootstrap/)
 })
 

@@ -374,6 +374,7 @@ main() {
       # Held again, so that only one of the two starts the service. It may have done so in this very moment.
       if ! hold_keeper; then
         refused="$(keeper_failure "$since")"
+        service="멈춰 있습니다(지킴이가 시간 안에 켜지 못했고, 지킴이를 다시 멈추지도 못함)$was_down"
         fail "지킴이를 다시 멈추지 못해 직접 시작하지 않았습니다" "여기서 멈추세요. 폰에서 앱을 열지 말고, 복사된 내용을 에이전트에게 붙여 넣으세요."
       fi
       if ! job; then

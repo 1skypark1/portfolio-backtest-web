@@ -144,12 +144,14 @@ impl WebPush {
         }
         let mut f = opts.open(&tmp)?;
         use std::io::Write;
-        if let Err(e) = f.write_all(text.as_bytes()).and_then(|()| f.sync_all()) {
+        let written = f
+            .write_all(text.as_bytes())
+            .and_then(|()| f.sync_all())
+            .and_then(|()| std::fs::rename(&tmp, &self.path));
+        if written.is_err() {
             let _ = std::fs::remove_file(&tmp);
-            return Err(e);
         }
-        std::fs::rename(&tmp, &self.path)?;
-        Ok(())
+        written
     }
 }
 
