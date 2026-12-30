@@ -44,7 +44,7 @@ test('the 13-step completion flow', async ({ page }) => {
     // quietly landed there would block the screen while it computes.
     await expect(page.getByTestId('lab')).toHaveAttribute('data-engine-mode', 'worker')
     await expect(page.getByTestId('lab')).toHaveAttribute('data-round-trip-ms', /^\d+(\.\d+)?$/)
-    await expect(page.getByTestId('lab')).not.toHaveAttribute('data-runs', '0')
+    await expect(page.getByTestId('lab')).toHaveAttribute('data-runs', /^[1-9]\d*$/)
   })
 
   await test.step('2-3. the default portfolio is QQQM 50, SCHD 25, SGOV 15, GLDM 10', async () => {

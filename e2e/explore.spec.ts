@@ -14,7 +14,7 @@ async function openExplore(page: Page): Promise<void> {
 
 test('the grid ranks candidates three ways and names no winner', async ({ page }) => {
   await openExplore(page)
-  // QQQM and SCHD hold 75%: in 5%p steps that is 16 candidates over four windows.
+  // QQQM and SCHD hold 75%: in 5%p steps that is 16 candidates over five windows.
   await expect(page.getByTestId('explore-plan')).toContainText('후보 16개 × 5개 구간 = 80회')
   await page.getByTestId('explore-run').click()
   await expect(page.getByTestId('explore-result')).toBeVisible()
@@ -27,7 +27,7 @@ test('the grid ranks candidates three ways and names no winner', async ({ page }
   await expect(page.getByTestId('explore-rows').getByTestId('explore-row')).toHaveCount(16)
   // Sorting by the held-out rank puts a candidate whose held-out rank is 1 first (the third cell of a row).
   await page.getByTestId('explore-sort').selectOption('testRank')
-  await expect(page.getByTestId('explore-row').first().locator('dl > div').nth(2)).toContainText('1위/16')
+  await expect(page.getByTestId('explore-row').first().locator('dl > div').nth(2).locator('dd')).toHaveText(/(?:^|\s)1위\/16$/)
   // Changing the step marks the old result as outdated instead of silently keeping it.
   await page.getByTestId('explore-step').selectOption('25')
   await expect(page.getByTestId('explore-outdated')).toBeVisible()

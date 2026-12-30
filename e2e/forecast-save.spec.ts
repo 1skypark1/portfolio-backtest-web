@@ -11,7 +11,7 @@ declare const process: { env: Record<string, string | undefined> }
 declare const Buffer: { from(text: string): unknown }
 
 /** Every amount a test types, as typed and as shown. */
-const SECRETS = [ASSET, INCOME, LIVING, '222222222', '333333999', '444444444', '555555555', '666666666'].flatMap((v) => [v, Number(v).toLocaleString('en-US')])
+const SECRETS = [ASSET, INCOME, LIVING, '222222222', '333333999', '345000000', '444444444', '555555555', '666666666'].flatMap((v) => [v, Number(v).toLocaleString('en-US')])
 
 // Shares module-scoped gateway/browser/said fixtures across beforeAll/beforeEach/afterEach, so tests in this file run sequentially.
 test.describe.configure({ mode: 'default' })
@@ -32,13 +32,21 @@ test.beforeEach(async () => {
   gateway = await startGateway(executable, process.env.PBL_E2E_FIXTURE_DIR!)
   // this browser only visits the service on this machine; a proxy from the environment would be asked for its made-up name
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => !/^(https?|all)_proxy$/i.test(key) && value !== undefined)) as Record<string, string>
-  browser = await chromium.launch({ args: gateway.browserArgs, env })
+  try {
+    browser = await chromium.launch({ args: gateway.browserArgs, env })
+  } catch (error) {
+    await gateway.stop()
+    throw error
+  }
   said = []
 })
 
 test.afterEach(async () => {
-  await browser.close()
-  await gateway.stop()
+  try {
+    await browser?.close()
+  } finally {
+    await gateway?.stop()
+  }
 })
 
 interface Device {
@@ -265,8 +273,10 @@ async function exported(page: Page): Promise<string> {
   const waiting = page.waitForEvent('download')
   await page.getByTestId('fc-export').click()
   const stream = await (await waiting).createReadStream()
+  const decoder = new TextDecoder()
   let text = ''
-  for await (const chunk of stream) text += String(chunk)
+  for await (const chunk of stream) text += decoder.decode(chunk as Uint8Array, { stream: true })
+  text += decoder.decode()
   return text
 }
 

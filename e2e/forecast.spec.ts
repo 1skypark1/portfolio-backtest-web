@@ -191,7 +191,7 @@ test('says what a log axis leaves out once some paths have run out, and offers a
   await openForecast(page)
   await fillPlan(page)
   await typeForecastField(page, 'fc-expense-e1-amount', '20000000') // spends far more than the plan has
-  await expect(page.getByTestId('forecast-success')).toContainText('0.0%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-success')).toHaveText(/(?:^|[^\d])0\.0%(?!\d)/, { timeout: 30_000 })
   await page.getByTestId('forecast-scale').getByRole('radio', { name: '로그' }).check({ force: true })
   await expect(page.getByTestId('forecast-clipped')).toContainText('그리지 않습니다')
   await page.getByTestId('forecast-scale').getByRole('radio', { name: '선형' }).check({ force: true })
@@ -433,8 +433,10 @@ test('says when retirement becomes possible, with the run 2 %p lower, and shows 
   await expect(rows).toHaveCount(95 - 35)
   // Every rate comes with the error from the number of paths.
   await expect(rows.first().locator('td, th').nth(2)).toContainText('~')
-  // The answer is the first age of the table at or above the threshold.
+  // The answer is the first age of the table at or above the threshold, with ages listed in ascending order.
   const rates = await rows.evaluateAll((trs) => trs.map((tr) => [tr.children[0]!.textContent!, parseFloat(tr.children[1]!.textContent!)] as const))
+  const ages = rates.map(([label]) => Number.parseInt(label, 10))
+  expect(ages).toEqual([...ages].sort((a, b) => a - b))
   expect(rates.find(([, rate]) => rate >= 90)![0]).toBe(`${found}세`)
 
   // Nothing reaches a higher bar than these paths can give, and a lower one comes no later.
@@ -613,8 +615,10 @@ test('keeps the amounts of the value axis apart on a short 768px screen, and lea
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
   for (const scale of ['로그', '선형']) {
     await page.getByTestId('forecast-scale').getByRole('radio', { name: scale }).check({ force: true })
-    await expect.poll(async () => (await amountAxis(page)).count).toBeGreaterThanOrEqual(2)
-    await expect.poll(async () => (await amountAxis(page)).gap).toBeGreaterThanOrEqual(12)
+    await expect.poll(async () => {
+      const axis = await amountAxis(page)
+      return axis.count >= 2 && Number.isFinite(axis.gap) && axis.gap >= 12
+    }).toBe(true)
   }
   const pane = (await page.locator('.forecast .panels').boundingBox())!
   expect(pane.height).toBeGreaterThanOrEqual(44)
