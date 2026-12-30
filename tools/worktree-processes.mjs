@@ -179,9 +179,8 @@ export function createProcessManager({ pid = process.pid, list, cwds,
 
   async function stop(seeds, all, by) {
     const roots = seeds.map((p) => all.find((q) => same(p, q))).filter(eligible);
-    const unique = new Map(withDescendants(all, roots.map((p) => p.pid)).map((p) => [p.pid, p]));
     const stopped = [];
-    for (const p of unique.values()) {
+    for (const p of withDescendants(all, roots.map((p) => p.pid))) {
       if (!eligible(p)) continue;
       // Re-list immediately before signalling; a stale table entry is never enough.
       try {

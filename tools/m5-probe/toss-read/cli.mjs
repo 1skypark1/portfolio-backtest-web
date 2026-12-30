@@ -100,14 +100,9 @@ export async function main(argv, io = {}) {
 
     const config = loadConfig(flags.config);
     const token = env[TOKEN_ENV];
-    const extraHeaders = {};
-    for (const [name, envName] of Object.entries(config.extraHeaders)) {
-      if (env[envName]) extraHeaders[name] = env[envName];
-    }
-    const paramValues = {};
-    for (const [name, envName] of Object.entries(config.params)) {
-      if (env[envName]) paramValues[name] = env[envName];
-    }
+    const pickEnv = (map) => Object.fromEntries(Object.entries(map).filter(([, envName]) => env[envName]).map(([name, envName]) => [name, env[envName]]));
+    const extraHeaders = pickEnv(config.extraHeaders);
+    const paramValues = pickEnv(config.params);
     secrets = [token, ...Object.values(extraHeaders), ...Object.values(paramValues)].filter(Boolean);
 
     if (cmd === 'list') {

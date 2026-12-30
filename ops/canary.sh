@@ -10,7 +10,7 @@ set -u
 svc_user=""
 port="8787"
 dir_override=""
-ts_override="${PBL_CANARY_TAILSCALE:-}"
+ts="${PBL_CANARY_TAILSCALE:-}"
 
 die() { echo "canary: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -173,7 +173,6 @@ EOF
 fi
 
 # ---- 3. Funnel is off and Serve points at loopback -------------------------
-ts="$ts_override"
 if [ -z "$ts" ]; then
   if command -v tailscale >/dev/null 2>&1; then
     ts="tailscale"

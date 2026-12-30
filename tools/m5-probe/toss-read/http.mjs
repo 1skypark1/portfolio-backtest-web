@@ -28,9 +28,7 @@ export function classify(status) {
 export const FATAL = new Set(['unauthorized', 'forbidden', 'rate-limited', 'redirect-refused', 'server-error']);
 
 /**
- * @param deps.fetchImpl injected for tests; defaults to global fetch
- * @param request {endpointId, params, query}
- * @param auth {header, scheme, token}; extraHeaders: {name: value}
+ * @param opts.fetchImpl injected for tests; defaults to global fetch
  */
 export async function guardedGet({ fetchImpl = fetch, config, request, token, extraHeaders = {}, timeoutMs = 15000 }) {
   const target = assertAllowed({ method: ALLOWED_METHOD, ...request }, config.endpoints, config.baseUrl);
