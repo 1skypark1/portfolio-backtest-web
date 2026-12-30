@@ -16,7 +16,8 @@ test.use({ viewport: PHONE, hasTouch: true })
 async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await useGateway(page, gw)
   await page.goto(`/${hash}`)
-  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
+  // Heavy tabs mount on their first visit, so this waits for the screen the address opens, not for the lab behind it.
+  await page.waitForSelector('[data-testid="account"], [data-testid="phone-market-list"], [data-testid="display"]', { timeout: 20_000, state: 'attached' })
 }
 
 const phoneTabs = (page: Page) => page.locator('.nav__list button')

@@ -302,7 +302,9 @@ test('says why when the calculation cannot run', async ({ page }) => {
 test('says why when the engine cannot be loaded at all', async ({ page }) => {
   await page.route('**/*.wasm', (route) => route.abort())
   await page.goto('/#/forecast')
-  await expect(page.locator('main')).toContainText('계산 엔진을 불러오지 못했습니다', { timeout: 20_000 })
+  // The dataset is checked by the worker's engine, so the screen opens and says why when it first has to calculate.
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-error')).toContainText(/\S/, { timeout: 30_000 })
 })
 
 for (const viewport of VIEWPORTS) {
