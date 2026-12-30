@@ -2,9 +2,8 @@
 // sheets. A phone is an app container narrower than 768; from 768 the six tabs stay.
 
 import type { Locator, Page } from '@playwright/test'
-import { documentText } from '../src/features/forecast/planDocument'
-import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
 import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { syntheticForecastDocument } from './fixtures/forecast-form'
 import { setHalted } from './fixtures/account/halted'
 import { expect, test } from './fixtures'
 import { faintText } from './contrast'
@@ -176,7 +175,7 @@ test('says a halt and a short on every tab but home, and the line leads home', a
   await open(page, gw)
   await expect(page.getByTestId('home')).toBeVisible()
   await expect(page.getByTestId('phone-warning')).toHaveCount(0)
-  for (const tab of ['market', 'lab']) {
+  for (const tab of ['market', 'lab', 'forecast']) {
     await page.getByTestId(`tab-${tab}`).click()
     await expect(page.getByTestId('phone-warning')).toContainText('주문 정지됨')
     await expect(page.getByTestId('phone-warning')).toContainText('오래된 데이터')
@@ -347,10 +346,13 @@ for (const width of [320, 390, 402]) {
     // The settings open from the account screens' links.
     await page.getByTestId('tab-home').click()
     await (await menuRow(page, 'phone-menu-settings')).click()
-    const low = await page.getByTestId('settings').locator('button, label').evaluateAll((els) =>
-      els.filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44 && !el.classList.contains('tip__btn')).map((el) => el.textContent),
-    )
-    expect(low).toEqual([])
+    await expect(page.getByTestId('menu-settings-screen')).toBeVisible()
+    const settings = await page.getByTestId('menu-settings-screen').locator('button, label').evaluateAll((els) => ({
+      count: els.filter((el) => el.getBoundingClientRect().height > 0 && !el.classList.contains('tip__btn')).length,
+      low: els.filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44 && !el.classList.contains('tip__btn')).map((el) => el.textContent),
+    }))
+    expect(settings.count).toBeGreaterThan(0)
+    expect(settings.low).toEqual([])
   })
 }
 
@@ -362,17 +364,6 @@ test('keeps the settings button of the lab and forecast displays from 768', asyn
   }
 })
 
-/** A synthetic life plan, so that the future screen has a result and its sheets. */
-const PLAN: ForecastForm = {
-  ...EMPTY_FORM,
-  currentAge: 35,
-  retirementAge: 55,
-  endAge: 90,
-  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: 123_456_789, growthKind: 'proxy', proxyId: 'SPY' }],
-  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: 7_654_321 }],
-  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: 3_333_333 }],
-}
-
 /**
  * The app at a width: a fraction of a pixel cannot be a viewport, so the app element is narrowed after it is up. The
  * clock stands before the example plan's cutoff, so that the steps to place it are on the screen too.
@@ -382,7 +373,7 @@ async function openAt(page: Page, width: number, gw = freshGateway()): Promise<v
   await page.setViewportSize({ width: Math.ceil(width), height: 900 })
   await open(page, gw)
   // After the fake gateway's routes, so that this one answers for the life plan.
-  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2000-01')) as object } }))
+  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: syntheticForecastDocument('2000-01') } }))
   if (!Number.isInteger(width)) await page.addStyleTag({ content: `.app { width: ${width}px !important; max-width: ${width}px !important }` })
   await page.getByTestId('tab-home').click()
   // A halted home has the plan folded away.

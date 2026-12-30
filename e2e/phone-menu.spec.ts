@@ -2,19 +2,15 @@
 // signing out. Fake gateway (synthetic examples) only.
 
 import type { Locator, Page, Route } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { callsTo, freshGateway, openGateway as open, useGateway, withSell } from './fixtures/account/gateway'
+import { cancelBeforeStatusError } from './fixtures/account/cancel'
+import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
-import { examples } from './fixtures/account/examples.mjs'
-import { drawLate, expect, test } from './fixtures'
+import { drawLate, expect, test, comeBack, tapped, holdResponses } from './fixtures'
 import { faintText } from './contrast'
 import { overflowOffenders } from './overflow'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
-
-async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash}`)
-}
 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-testid]:not(dialog):not([data-testid="app"])')?.getAttribute('data-testid') ?? document.activeElement?.tagName)
 const row = (page: Page, id: string) => page.getByTestId(id).getByRole('button')
@@ -84,21 +80,9 @@ for (const [name, leave] of [
 }
 
 test('the notification is a switch only while it is off; once on it says so, with how to turn it off behind "?"', async ({ page }) => {
-  await page.addInitScript(() => {
-    let permission = 'default'
-    Object.defineProperty(Notification, 'permission', { get: () => permission })
-    Notification.requestPermission = async () => (permission = 'granted') as NotificationPermission
-    let current: PushSubscription | null = null
-    PushManager.prototype.getSubscription = async () => current
-    PushManager.prototype.subscribe = async () => {
-      const json = { endpoint: 'https://push.test/endpoint', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }
-      current = { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription
-      return current
-    }
-  })
+  await stubPush(page)
   const gw = freshGateway()
-  // An uncompressed P-256 point in base64url: 0x04 and 64 more bytes.
-  gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  gw.pushKey = PUSH_KEY
   await open(page, gw)
   await openMenu(page)
   const row = menu(page).getByTestId('push')
@@ -117,13 +101,8 @@ test('the notification is a switch only while it is off; once on it says so, wit
 
 test('extra funds: typing survives the plan arriving late (F66)', async ({ page }) => {
   const gw = freshGateway()
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
   await useGateway(page, gw)
-  await page.route('**/api/v1/plans/current', async (route) => {
-    await held
-    await route.fallback()
-  })
+  const release = await holdResponses(page, '**/api/v1/plans/current')
   await page.goto('/')
   await openMenu(page)
   await row(page, 'phone-menu-contribution').click()
@@ -252,7 +231,6 @@ for (const width of [320, 390, 402]) {
   test(`the menu and its sheets do not overflow sideways and every press area is 44px at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     const gw = freshGateway()
-    gw.target = JSON.parse(JSON.stringify(examples.target))
     await open(page, gw)
     const small = () =>
       page.evaluate(() =>
@@ -488,8 +466,6 @@ for (const width of [320, 390, 402]) {
   })
 }
 
-const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
-const tapped = (page: Page) => page.evaluate(() => void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { pbl: 'notification' } })))
 
 test('on the log a return reads the status for the menu, and leaves the log list as it was', async ({ page }) => {
   const gw = freshGateway()
@@ -551,10 +527,7 @@ test('a cancel that was accepted while the status cannot be read says so and kee
   await open(page, gw)
   await openMenu(page)
   await row(page, 'phone-menu-target').click()
-  await page.getByTestId('target-cancel').click()
-  await page.waitForTimeout(100)
-  gw.force.set('GET /api/v1/status', { status: 500 })
-  await page.getByTestId('target-cancel-confirm').click()
+  await cancelBeforeStatusError(page, gw)
   await expect(menu(page).getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
   await expect(page.getByTestId('target-sheet')).toBeVisible()
   await expect.poll(() => focused(page)).toBe('target-open')
@@ -577,12 +550,7 @@ for (const width of [320, 390, 402]) {
     gw.plan.plan.funded = false
     await open(page, gw)
     await expect(page.getByTestId('leg-row').first()).toBeVisible()
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    await page.route('**/api/v1/plans/current', async (route) => {
-      await held
-      await route.fallback()
-    })
+    const release = await holdResponses(page, '**/api/v1/plans/current')
     await comeBack(page)
     await expect(page.getByTestId('home-status')).toContainText('다시 읽는 중')
     expect(await overflowOffenders(page), 'card being read').toEqual([])
@@ -603,10 +571,7 @@ for (const width of [320, 390, 402]) {
     await page.getByTestId('log-back').click()
     await openMenu(page)
     await row(page, 'phone-menu-target').click()
-    await page.getByTestId('target-cancel').click()
-    await page.waitForTimeout(100)
-    gw.force.set('GET /api/v1/status', { status: 500 })
-    await page.getByTestId('target-cancel-confirm').click()
+    await cancelBeforeStatusError(page, gw)
     await expect(page.getByTestId('cancel-accepted')).toBeVisible()
     expect(await overflowOffenders(page), 'accepted cancel').toEqual([])
     expect(await page.getByTestId('retry').evaluate((el) => el.getBoundingClientRect().height >= 43.5)).toBe(true)
@@ -732,8 +697,10 @@ test('a status that answers after the settings were opened changes neither the s
   await theme.check()
   await theme.focus()
   await expect.poll(reads.count).toBeGreaterThan(0)
+  const answered = page.waitForResponse((res) => res.url().endsWith('/api/v1/status'))
   reads.all()
-  await page.waitForTimeout(300)
+  await (await answered).finished()
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(title(page)).toHaveText('설정')
   await expect(theme).toBeFocused()
   await expect(theme).toBeChecked()
@@ -798,8 +765,10 @@ test('a status read sent before an accepted halt never replaces it', async ({ pa
   await expect.poll(() => reads).toBeGreaterThan(0)
   halts.all()
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  const oldAnswered = page.waitForResponse((res) => res.url().endsWith('/api/v1/status'))
   releaseOld()
-  await page.waitForTimeout(300)
+  await (await oldAnswered).finished()
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
 })
 

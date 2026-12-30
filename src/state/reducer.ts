@@ -46,7 +46,7 @@ function configOf(state: AppState): AppConfig {
   return { portfolios: state.portfolios, settings: state.settings, customPresets: state.customPresets }
 }
 
-function uiFor(config: AppConfig): UiState {
+function uiFor(config: Pick<AppConfig, 'portfolios'>): UiState {
   return { activePortfolioId: config.portfolios[0]?.id ?? null, hiddenPortfolioIds: [], collapsedPortfolioIds: [], lastEditedAsset: {} }
 }
 
@@ -185,14 +185,16 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'deletePreset':
       return { ...state, customPresets: state.customPresets.filter((p) => p.id !== action.presetId) }
-    case 'importConfig':
+    case 'importConfig': {
+      const config = action.keepCustomPresets ? { ...action.config, customPresets: state.customPresets } : action.config
       return {
         ...state,
-        ...action.config,
-        ui: uiFor(action.config),
-        previous: configOf(state),
+        ...config,
+        ui: uiFor(config),
+        previous: action.keepCustomPresets ? { portfolios: state.portfolios, settings: state.settings } : configOf(state),
         notice: { kind: 'info', message: action.message, canUndo: true },
       }
+    }
     case 'undoImport':
       return state.previous ? { ...state, ...state.previous, ui: uiFor(state.previous), previous: null, notice: null } : state
     case 'setNotice':

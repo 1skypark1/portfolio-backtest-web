@@ -3,10 +3,11 @@
 // Account screens run against the fake gateway (synthetic examples); the lab against the synthetic dataset.
 
 import type { Locator, Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { freshGateway, openGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
-import { expect, test, goTab } from './fixtures'
+import { expect, test, goTab, openPanel } from './fixtures'
 import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
 import { RESUME_ON_MAC } from '../src/features/account/haltMessage'
@@ -16,14 +17,8 @@ import { count, placeWordsIn } from '../src/test-support/screenText'
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
 async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
-  await useGateway(page, gw)
-  await page.goto(`/${hash || '#/lab'}`)
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
-}
-
-async function openTab(page: Page, id: 'home' | 'rebalance' | 'log'): Promise<void> {
-  await goTab(page, id)
+  await openGateway(page, gw, hash || '#/lab')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
 }
 
 const pop = (page: Page): Locator => page.locator('.tip__pop')
@@ -71,7 +66,7 @@ for (const { name, width, height } of WIDTHS) {
       const base = gw.account.positions[0]
       gw.account.positions = [base, { ...base, symbol: 'CCC', band: 'untracked', targetPct: 0, lowerPct: 0, upperPct: 0, weightPct: 0 }]
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       await expect(page.getByTestId('home')).toBeVisible()
 
       // Facts: the state, the figures and when they were read, the ledger, the waiting target change.
@@ -91,7 +86,7 @@ for (const { name, width, height } of WIDTHS) {
       gw.plan.plan.state = 'EXECUTING'
       for (const leg of gw.plan.plan.legs) leg.match = 'matched'
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       await expect(page.getByTestId('home-status')).toContainText('모든 다리가 묶였습니다.')
       await hidden(page, '그동안 새 계획은 나오지 않습니다')
       await opens(page, '실행 중 설명', '그동안 새 계획은 나오지 않습니다')
@@ -100,7 +95,7 @@ for (const { name, width, height } of WIDTHS) {
     test('a halt keeps its words on the screen, the warning that asks for something above all', async ({ page }) => {
       const gw = freshGateway()
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       await page.getByTestId('halt-button').click()
       // The confirmation asks a question: it is not an explanation.
       await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText('주문을 정지할까요? 새 계획을 내지 않습니다.')
@@ -117,7 +112,7 @@ for (const { name, width, height } of WIDTHS) {
     test('the target window opens its how-it-works text from a "?", and Esc closes only the "?"', async ({ page }) => {
       const gw = freshGateway()
       await start(page, gw)
-      await openTab(page, 'home')
+      await goTab(page, 'home')
       await page.getByTestId('target-open').click()
       const dialog = page.getByTestId('target-dialog')
       await expect(dialog.getByTestId('target-from-current')).toContainText('지금 적용 중인 목표로 채웠습니다.')
@@ -143,7 +138,7 @@ for (const { name, width, height } of WIDTHS) {
       gw.plan.plan.funded = true
       gw.plan.plan.dollars = { ...gw.plan.plan.dollars, shortUsd: '0.00' }
       await start(page, gw)
-      await openTab(page, 'rebalance')
+      await goTab(page, 'rebalance')
       const manual = page.getByTestId('manual-guide')
       await expect(manual).toContainText('이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.')
       await expect(manual).toContainText('컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다.')
@@ -160,7 +155,7 @@ for (const { name, width, height } of WIDTHS) {
     test('an unfunded plan keeps its warning, both ways out and the placing instructions on the screen', async ({ page }) => {
       const gw = withSell()
       await start(page, gw)
-      await openTab(page, 'rebalance')
+      await goTab(page, 'rebalance')
       await expect(page.getByTestId('leg-unfunded')).toContainText('지금 내지 않음')
       await expect(page.getByTestId('plan-funding')).toContainText('달러 부족')
       await expect(page.getByTestId('plan-funding')).toContainText('환전하기')
@@ -176,7 +171,7 @@ for (const { name, width, height } of WIDTHS) {
       gw.plan.plan.funded = true
       for (const leg of gw.plan.plan.legs) leg.match = 'matched'
       await start(page, gw)
-      await openTab(page, 'rebalance')
+      await goTab(page, 'rebalance')
       await expect(page.getByTestId('plan-executing')).toContainText('모든 다리가 묶였습니다.')
       await hidden(page, '체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다')
       await opens(page, '실행 중 설명', '체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다')
@@ -187,7 +182,7 @@ for (const { name, width, height } of WIDTHS) {
       gw.plan = clone(examples.plansNone)
       gw.contribution = { ...gw.contribution, legs: [], leftUsd: '3.00' }
       await start(page, gw)
-      await openTab(page, 'rebalance')
+      await goTab(page, 'rebalance')
       await expect(page.getByTestId('no-plan')).toContainText('지금 검토할 계획이 없습니다.')
       await expect(page.getByTestId('contribution-form')).toContainText('주문을 내지는 않습니다.')
       await hidden(page, '장이 열려 있는 동안 계획이 나옵니다', '넣을 달러로 무엇을 몇 주 살지')
@@ -204,7 +199,7 @@ for (const { name, width, height } of WIDTHS) {
       const gw = freshGateway()
       setHalted(gw)
       await start(page, gw)
-      await openTab(page, 'rebalance')
+      await goTab(page, 'rebalance')
       await expect(page.getByTestId('rebalance-halted')).toContainText(`화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ${RESUME_ON_MAC}`)
     })
   })
@@ -216,7 +211,7 @@ for (const { name, width, height } of WIDTHS) {
       const gw = freshGateway()
       gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
       await start(page, gw)
-      await openTab(page, 'log')
+      await goTab(page, 'log')
       await expect(page.getByTestId('fills-summary')).toContainText('+0.12%')
       await expect(page.getByTestId('ledger-state')).toContainText('마지막 대사')
       await hidden(page, '거래 비용 가정이 낙관적이라는 뜻입니다')
@@ -234,7 +229,7 @@ for (const { name, width, height } of WIDTHS) {
     test('without fills it says so, and when they appear opens from the "?"', async ({ page }) => {
       const gw = freshGateway()
       await start(page, gw)
-      await openTab(page, 'log')
+      await goTab(page, 'log')
       await expect(page.getByTestId('fills-summary')).toContainText('체결 기록이 아직 없습니다.')
       await hidden(page, '대사가 끝나면 여기에 쌓입니다')
       await opens(page, '체결 기록 설명', '대사가 끝나면 여기에 쌓입니다')
@@ -246,7 +241,7 @@ test.describe('the shared "?" on the account screens', () => {
   test('the mark is 16px and takes the press in a 44px area on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 402, height: 874 })
     await start(page, freshGateway())
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await page.getByTestId('plan-open').click()
     // The press goes to a place on the screen, so the sheet must have finished rising before the mark is measured.
     await page.getByTestId('plan-sheet').evaluate((sheet) => Promise.all(sheet.getAnimations().map((rise) => rise.finished)))
@@ -267,7 +262,7 @@ test.describe('the shared "?" on the account screens', () => {
     gw.plan.plan.dollars = { ...gw.plan.plan.dollars, shortUsd: '0.00' }
     await page.setViewportSize({ width: 1440, height: 900 })
     await start(page, gw)
-    await openTab(page, 'rebalance')
+    await goTab(page, 'rebalance')
     const first = page.getByRole('button', { name: '변경 후 비중 설명', exact: true })
     const second = page.getByRole('button', { name: '건너뛰기 설명', exact: true })
     await first.focus()
@@ -279,32 +274,15 @@ test.describe('the shared "?" on the account screens', () => {
     await expect(pop(page)).toContainText('같은 이유와 같은 이탈 종목이면')
     await page.mouse.click(5, 5)
     await expect(pop(page)).toHaveCount(0)
-    expect(callsTo(gw, 'POST', '/api/v1/skip')).toEqual([])
+    expect(gw.calls.filter((c) => c.method === 'POST' && c.path.includes('/skip'))).toEqual([])
   })
 
   test('a "?" in the push row is shown only while notifications are on', async ({ page }) => {
-    await page.addInitScript(() => {
-      let permission = 'default'
-      Object.defineProperty(Notification, 'permission', { get: () => permission })
-      Notification.requestPermission = async () => {
-        permission = 'granted'
-        return 'granted'
-      }
-      let current: PushSubscription | null = null
-      PushManager.prototype.getSubscription = async () => current
-      PushManager.prototype.subscribe = async () => {
-        const json = { endpoint: 'https://push.test/endpoint', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }
-        current = { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription
-        return current
-      }
-    })
+    await stubPush(page)
     const gw = freshGateway()
-    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
+    gw.pushKey = PUSH_KEY
     await start(page, gw)
-    await openTab(page, 'home')
+    await goTab(page, 'home')
     await expect(page.getByTestId('push-state')).toContainText('꺼짐')
     await expect(page.getByRole('button', { name: '알림 끄기 설명' })).toHaveCount(0)
     await page.getByTestId('push-toggle').click()
@@ -318,15 +296,9 @@ test.describe('the shared "?" on the account screens', () => {
 
 async function openLab(page: Page): Promise<void> {
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-}
-
-async function openPanel(page: Page, key: 'comp' | 'cond' | 'exp' | 'res'): Promise<void> {
-  const button = page.locator(`.panelbar [data-p="${key}"]`)
-  if (await button.isVisible()) await button.click()
 }
 
 test('the stale-data help mark takes the press in its 44px area on a phone', async ({ page }) => {
@@ -470,7 +442,7 @@ test.describe('settings', () => {
       await openLab(page)
       // A phone opens the settings from the account screens' links.
       if (width < 768) {
-        await openTab(page, 'home')
+        await goTab(page, 'home')
         await page.getByTestId('phone-menu-open').click()
         await page.getByTestId('phone-menu-settings').getByRole('button').click()
       } else await page.getByTestId('open-settings').click()
@@ -498,7 +470,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
         const gw = freshGateway()
         gw.force.set('GET /api/v1/plans/current', { status: 502 })
         await start(page, gw)
-        await openTab(page, 'home')
+        await goTab(page, 'home')
         const status = page.getByTestId('home-status')
         await expect(status).toContainText('확인하는 중')
         await expect(status).toContainText('읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.')
@@ -518,7 +490,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
           await start(page, gw)
           // An answer that never comes keeps the account "being read".
           if (account === 'loading') await page.route('**/api/v1/account', () => new Promise<void>(() => {}))
-          await openTab(page, 'home')
+          await goTab(page, 'home')
           const note = page.getByTestId('halted-note')
           await expect(note).toBeVisible()
           await expect(note).toContainText('폰이나 Mac에서 정지함')
@@ -560,7 +532,7 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
           if (state === 'no plan') gw.plan = clone(examples.plansNone)
           if (state === 'a plan that could not be read') gw.force.set('GET /api/v1/plans/current', { status: 502 })
           await start(page, gw)
-          await openTab(page, 'rebalance')
+          await goTab(page, 'rebalance')
           const note = page.getByTestId('rebalance-halted')
           await expect(note).toBeVisible()
           await expect(page.locator('.tip__pop')).toHaveCount(0)

@@ -45,7 +45,7 @@ export type Link =
 type Op =
   | { id: number; kind: 'check' }
   | { id: number; kind: 'take'; text: string }
-  | { id: number; kind: 'save'; base: number; text: string }
+  | { id: number; kind: 'save'; base: number; text: string; generation: number }
   | { id: number; kind: 'delete'; base: number }
   | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number }
 
@@ -73,7 +73,7 @@ export interface SyncState {
    * Writes not known to have been taken or refused. `text` null is a delete. Each could still arrive while the gateway
    * is at `base`, except one the gateway `answered` as failed (its code), which is only waiting to be read.
    */
-  pending: { base: number; text: string | null; answered?: string }[]
+  pending: { base: number; text: string | null; answered?: string; generation?: number }[]
   /**
    * First saves (base 0) not seen to have arrived. The version is 0 again after every delete, so they are remembered
    * past everything else, and count only while nothing is saved.
@@ -196,7 +196,8 @@ export function step(state: SyncState, event: SyncEvent): Step {
       const op = state.op
       if (op?.id !== event.id || op.kind !== 'save') return [state, null]
       // Every earlier write named an older version now, so none of them can arrive while something is saved.
-      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: [], note: null }, null]
+      const clearsUnread = op.generation === state.generation && op.text === localText(state)
+      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: clearsUnread ? [] : state.unread, note: null }, null]
     }
     case 'deleted':
       if (state.op?.id !== event.id || state.op.kind !== 'delete') return [state, null]
@@ -239,7 +240,12 @@ function ended(state: SyncState): SyncState {
 
 /** A write sent and not answered for: it can still arrive, so it is remembered until the gateway is read again. */
 function unanswered(state: SyncState, op: Extract<Op, { kind: 'save' | 'delete' }>, answered?: string): Pick<SyncState, 'pending' | 'firsts' | 'sinceDelete'> {
-  const write = { base: op.base, text: op.kind === 'save' ? op.text : null, ...(answered === undefined ? {} : { answered }) }
+  const write = {
+    base: op.base,
+    text: op.kind === 'save' ? op.text : null,
+    ...(op.kind === 'save' ? { generation: op.generation } : {}),
+    ...(answered === undefined ? {} : { answered }),
+  }
   const first = op.kind === 'save' && op.base === 0
   return {
     pending: [...state.pending, write],
@@ -268,7 +274,7 @@ function put(state: SyncState, version: number): Step {
   const next = { ...state, form }
   const body = localText(next)
   const id = state.seq + 1
-  return [{ ...next, seq: id, op: { id, kind: 'save', base: version, text: body }, note: null }, { type: 'put', id, version, body }]
+  return [{ ...next, seq: id, op: { id, kind: 'save', base: version, text: body, generation: state.generation }, note: null }, { type: 'put', id, version, body }]
 }
 
 /** Answers that say the gateway did not take the write. Anything else leaves it unknown. */
@@ -331,7 +337,11 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   if (read?.kind === 'refused') return { ...next, other: null, locked: { version: stored.version, reason: read.reason, paths: read.paths } }
 
   const local = localText(state)
-  const inStep: SyncState = { ...next, base: stored, other: null, unread: stored.text === local ? [] : state.unread }
+  // Only a pending save started in this generation can clear its unread warning via a read (verify or later check).
+  // When an equal save of an older document may be the one that arrived, the warning stays.
+  const arrived = state.pending.filter((w) => w.text === stored.text && (seen === 0 ? w.base === 0 && arrivedFirst : w.base === seen && w.base !== stored.version))
+  const clearedBySave = stored.text === local && arrived.length > 0 && arrived.every((w) => w.generation === state.generation)
+  const inStep: SyncState = { ...next, base: stored, other: null, unread: clearedBySave ? [] : state.unread }
   const adopt = (kind: 'loaded' | 'updated'): SyncState => ({
     ...inStep,
     form: read!.form,

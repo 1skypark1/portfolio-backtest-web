@@ -42,12 +42,15 @@ async fn resume(h: &Harness) -> Result<(), Refusal> {
 /// after the order lists.
 async fn a_check_that_cannot_write(h: &Harness) {
     let (clock, now) = (h.clock.clone(), h.clock_ms());
+    // The hook runs before the 3rd holdings reply returns, so hide the Date header or the skew check halts before the write.
+    h.ctl.set_toggles(|t| t.a17_date_header = false);
     h.ctl.add_hook("/api/v1/holdings", 3, false, move |_| {
         clock.set(BEYOND_LEDGER)
     });
     let before = h.events().len();
     let r = h.check(CheckKind::Regular).await;
     h.ctl.clear_hooks();
+    h.ctl.set_toggles(|t| t.a17_date_header = true);
     h.clock.set(now);
     assert_eq!(r.halted_by_check, [Code::LedgerWriteFailed], "{r:?}");
     assert_eq!(h.events().len(), before, "nothing is written");

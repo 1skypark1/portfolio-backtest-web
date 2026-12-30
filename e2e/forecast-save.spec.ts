@@ -4,16 +4,14 @@
 
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { addVirtualAuthenticator } from './fixtures/account/gateway'
+import { ASSET, INCOME, LIVING, fillPlan, typeForecastField } from './fixtures/forecast'
 import { buildGateway, ORIGIN, startGateway, type RealGateway } from './fixtures/real-gateway.mjs'
 
 declare const process: { env: Record<string, string | undefined> }
 declare const Buffer: { from(text: string): unknown }
 
-const ASSET = '123456789'
-const INCOME = '7654321'
-const LIVING = '3333333'
 /** Every amount a test types, as typed and as shown. */
-const SECRETS = [ASSET, INCOME, LIVING, '222222222', '333333999', '444444444', '555555555', '666666666'].flatMap((v) => [v, Number(v).toLocaleString('en-US')])
+const SECRETS = [ASSET, INCOME, LIVING, '222222222', '333333999', '345000000', '444444444', '555555555', '666666666'].flatMap((v) => [v, Number(v).toLocaleString('en-US')])
 
 // Shares module-scoped gateway/browser/said fixtures across beforeAll/beforeEach/afterEach, so tests in this file run sequentially.
 test.describe.configure({ mode: 'default' })
@@ -34,13 +32,21 @@ test.beforeEach(async () => {
   gateway = await startGateway(executable, process.env.PBL_E2E_FIXTURE_DIR!)
   // this browser only visits the service on this machine; a proxy from the environment would be asked for its made-up name
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => !/^(https?|all)_proxy$/i.test(key) && value !== undefined)) as Record<string, string>
-  browser = await chromium.launch({ args: gateway.browserArgs, env })
+  try {
+    browser = await chromium.launch({ args: gateway.browserArgs, env })
+  } catch (error) {
+    await gateway.stop()
+    throw error
+  }
   said = []
 })
 
 test.afterEach(async () => {
-  await browser.close()
-  await gateway.stop()
+  try {
+    await browser?.close()
+  } finally {
+    await gateway?.stop()
+  }
 })
 
 interface Device {
@@ -73,21 +79,6 @@ async function logIn(page: Page): Promise<void> {
 async function openForecast(page: Page): Promise<void> {
   await page.getByTestId('tab-forecast').click()
   await expect(page.getByTestId('forecast-save')).toBeVisible()
-}
-
-async function type(page: Page, testId: string, value: string): Promise<void> {
-  const field = page.getByTestId(testId)
-  await field.fill(value)
-  await field.press('Tab')
-}
-
-async function fillPlan(page: Page, asset = ASSET): Promise<void> {
-  await type(page, 'fc-current-age', '35')
-  await type(page, 'fc-retirement-age', '55')
-  await type(page, 'fc-asset-a1-amount', asset)
-  await type(page, 'fc-income-i1-amount', INCOME)
-  await type(page, 'fc-expense-e1-amount', LIVING)
-  await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
 }
 
 const state = (page: Page) => page.getByTestId('forecast-save')
@@ -170,9 +161,9 @@ test('two devices: a change elsewhere stops the save, and the owner loads or ove
   await expect(amount(mac.page)).toHaveValue('123,456,789')
   expect(await successLine(mac.page)).toBe(result)
 
-  await type(phone.page, 'fc-asset-a1-amount', '222222222')
+  await typeForecastField(phone.page, 'fc-asset-a1-amount', '222222222')
   await save(phone.page)
-  await type(mac.page, 'fc-asset-a1-amount', '444444444')
+  await typeForecastField(mac.page, 'fc-asset-a1-amount', '444444444')
   await mac.page.getByTestId('fc-save').click()
   await expect(status(mac.page)).toContainText('다른 기기에서 바뀌었습니다')
   await expect(mac.page.getByTestId('fc-save')).toBeDisabled()
@@ -182,7 +173,7 @@ test('two devices: a change elsewhere stops the save, and the owner loads or ove
   await expect(status(mac.page)).toHaveText('저장됨')
   expect(gateway.savedPlan()).toContain('444444444')
 
-  await type(phone.page, 'fc-asset-a1-amount', '555555555')
+  await typeForecastField(phone.page, 'fc-asset-a1-amount', '555555555')
   await phone.page.getByTestId('fc-save').click()
   await expect(status(phone.page)).toContainText('다른 기기에서 바뀌었습니다')
   await phone.page.getByTestId('fc-take').click()
@@ -202,7 +193,7 @@ test('two devices: a change elsewhere stops the save, and the owner loads or ove
   // a delete question does not carry over to a plan it was not asked about
   await phone.page.getByTestId('tab-forecast').click()
   await phone.page.getByTestId('fc-delete').click()
-  await type(mac.page, 'fc-asset-a1-amount', '666666666')
+  await typeForecastField(mac.page, 'fc-asset-a1-amount', '666666666')
   await save(mac.page)
   await phone.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(amount(phone.page)).toHaveValue('666,666,666')
@@ -221,7 +212,7 @@ test('what was typed before logging in is not replaced by the saved plan without
 
   const mac = await device()
   await openForecast(mac.page)
-  await type(mac.page, 'fc-asset-a1-amount', '666666666')
+  await typeForecastField(mac.page, 'fc-asset-a1-amount', '666666666')
   await logIn(mac.page)
   await openForecast(mac.page)
   await expect(status(mac.page)).toContainText('저장된 인생 계획이 있습니다')
@@ -251,10 +242,10 @@ test('a save with no answer, an edit during a save and an ended session lose not
   // typed while a save is on its way: the save ends, and the newer value is shown as not saved
   let answer = () => {}
   const held = gateway.fault('PUT', '/api/v1/life-plan', new Promise<void>((done) => (answer = done)))
-  await type(one.page, 'fc-asset-a1-amount', '222222222')
+  await typeForecastField(one.page, 'fc-asset-a1-amount', '222222222')
   await one.page.getByTestId('fc-save').click()
   await held
-  await type(one.page, 'fc-asset-a1-amount', '333333999')
+  await typeForecastField(one.page, 'fc-asset-a1-amount', '333333999')
   answer()
   await expect(state(one.page)).toHaveAttribute('data-state', 'unsaved')
   await expect(amount(one.page)).toHaveValue('333,333,999')
@@ -282,8 +273,10 @@ async function exported(page: Page): Promise<string> {
   const waiting = page.waitForEvent('download')
   await page.getByTestId('fc-export').click()
   const stream = await (await waiting).createReadStream()
+  const decoder = new TextDecoder()
   let text = ''
-  for await (const chunk of stream) text += String(chunk)
+  for await (const chunk of stream) text += decoder.decode(chunk as Uint8Array, { stream: true })
+  text += decoder.decode()
   return text
 }
 
@@ -294,7 +287,7 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await fillPlan(one.page)
   await one.page.getByTestId('fc-add-scenario').click()
   await one.page.getByTestId('fc-stay-add').click()
-  await type(one.page, 'fc-stay-h1-deposit', '345000000')
+  await typeForecastField(one.page, 'fc-stay-h1-deposit', '345000000')
   await successLine(one.page)
   await expect(one.page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 20_000 })
   await expect(one.page.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
@@ -329,7 +322,7 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await expect(one.page.getByTestId('fc-scenario-s1')).toHaveCount(1)
   await expect(one.page.getByTestId('fc-stay-h1-deposit')).toHaveValue('345,000,000')
 
-  await type(one.page, 'fc-asset-a1-amount', '222222222')
+  await typeForecastField(one.page, 'fc-asset-a1-amount', '222222222')
   await logOut(one.page)
   await openForecast(one.page)
   await expect(status(one.page)).toContainText('저장되지 않습니다')
@@ -368,7 +361,7 @@ test('tax switched off and a cost basis reach another device as they were', asyn
   await logIn(one.page)
   await openForecast(one.page)
   await fillPlan(one.page)
-  await type(one.page, 'fc-asset-a1-basis', '555555555')
+  await typeForecastField(one.page, 'fc-asset-a1-basis', '555555555')
   await one.page.getByTestId('fc-tax').getByText('세금 계산').click()
   await expect(one.page.getByTestId('fc-tax-on')).not.toBeChecked()
   await save(one.page)
@@ -472,7 +465,7 @@ test('the account fills the investments only after a confirm, by reading alone, 
   await logIn(one.page)
   await openForecast(one.page)
   await fillPlan(one.page)
-  await type(one.page, 'fc-cash', '222222222')
+  await typeForecastField(one.page, 'fc-cash', '222222222')
   await save(one.page)
   const sent: string[] = []
   one.page.on('request', (request) => {

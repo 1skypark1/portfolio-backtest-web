@@ -1165,15 +1165,35 @@ fn the_years_of_one_path_add_up_its_steps() {
 #[test]
 fn nothing_held_has_no_cost_whatever_is_typed() {
     let data = bumpy_paying();
-    let (_, plan) = search_plans().remove(0);
-    let mut without = plan.clone();
-    without["assets"][0]
-        .as_object_mut()
-        .expect("asset")
-        .remove("costBasisKrw");
-    let options = json!({ "paths": 40, "seed": 3, "cashflow": true });
-    assert_eq!(
-        run(&data, &plan, &options)["base"],
-        run(&data, &without, &options)["base"]
+    let (_, plan) = search_plans()
+        .into_iter()
+        .find(|(name, _)| *name == "empty-then-bought")
+        .expect("empty-then-bought");
+    assert_eq!(plan["assets"][0]["amountKrw"], json!(0));
+    assert!(
+        plan["assets"][0]["costBasisKrw"]
+            .as_f64()
+            .is_some_and(|v| v > 0.0)
     );
+    let mut without = plan.clone();
+    assert!(
+        without["assets"][0]
+            .as_object_mut()
+            .expect("asset")
+            .remove("costBasisKrw")
+            .is_some()
+    );
+    let options = json!({ "paths": 40, "seed": 3, "cashflow": true, "tracePaths": [0] });
+    let with_cost = run(&data, &plan, &options);
+    let without_cost = run(&data, &without, &options);
+    assert_eq!(with_cost["status"], "ok", "{with_cost}");
+    assert_eq!(without_cost["status"], "ok", "{without_cost}");
+    assert!(
+        with_cost["base"]["main"]["traces"][0]["steps"]
+            .as_array()
+            .expect("steps")
+            .iter()
+            .any(|s| s["assetsKrw"][0].as_f64().expect("value") > 0.0)
+    );
+    assert_eq!(with_cost["base"], without_cost["base"]);
 }

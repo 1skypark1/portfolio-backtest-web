@@ -6,8 +6,9 @@ import type { Locator, Page } from '@playwright/test'
 import type { Dataset } from '../src/engine/types'
 import { encodeShareHash } from '../src/state/config'
 import { defaultState } from '../src/state/defaults'
+import { configFrom } from '../src/state/store'
 import { recordCanvasText } from './canvas-text'
-import { expect, test } from './fixtures'
+import { expect, test, holdLaterWasm } from './fixtures'
 import { buildFixture } from './fixtures/make-fixture'
 import { overflowOffenders } from './overflow'
 
@@ -33,14 +34,10 @@ const chartAbovePanel = (page: Page) =>
     .toBeGreaterThanOrEqual(-1)
 
 /** A shared link as a wide screen writes one. */
-function link(change: (config: ReturnType<typeof config0>) => void): string {
-  const config = config0()
+function link(change: (config: ReturnType<typeof configFrom>) => void): string {
+  const config = configFrom(defaultState())
   change(config)
   return encodeShareHash(config)
-}
-function config0() {
-  const { portfolios, settings, customPresets } = defaultState()
-  return { portfolios, settings, customPresets }
 }
 
 /** Every pressable thing of the phone's lab (and of an open sheet) that is smaller than 44px. A "?" takes its press in a
@@ -369,15 +366,8 @@ test('opens a configuration shared from a wide screen, from home, and says what 
 })
 
 test('says that it is computing until the first result is up', async ({ page }) => {
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  let asked = 0
-  await page.route('**/*.wasm', async (route) => {
-    // The first fetch loads the data's checks; the run's own worker asks next.
-    asked += 1
-    if (asked > 1) await held
-    await route.fallback()
-  })
+  // The first fetch loads the data's checks; the run's own worker asks next.
+  const release = await holdLaterWasm(page)
   await page.goto('/#/lab')
   // Until the first run answers, the lab's own splash says so, as from 768.
   await expect(page.getByTestId('computing')).toContainText('계산')
@@ -533,8 +523,7 @@ for (const [width, height] of [
 
 /** The same place on the glass, pressed twice, as a quick finger does: not a locator, which would follow what moved. */
 async function twice(page: Page, target: Locator): Promise<void> {
-  await target.scrollIntoViewIfNeeded()
-  const at = await middle(target)
+  const at = await place(target)
   await page.mouse.click(at.x, at.y)
   await page.mouse.click(at.x, at.y)
 }
@@ -1128,20 +1117,7 @@ test('shows the warning of old data as the same card on every tab', async ({ pag
 })
 
 test('offers the reload of new data as a button of the kit, in a card with its mark', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-11-06T12:00:00Z') })
-  let reads = 0
-  await page.route('**/data/manifest.json', async (route) => {
-    const { readFileSync } = (globalThis as any).process.getBuiltinModule('node:fs')
-    const manifest = JSON.parse(readFileSync(`${(globalThis as any).process.env.PBL_E2E_FIXTURE_DIR}/manifest.json`, 'utf8'))
-    reads += 1
-    await route.fulfill({ json: reads === 1 ? manifest : { ...manifest, generatedAt: new Date(Date.parse(manifest.generatedAt) + 86_400_000).toISOString() } })
-  })
-  await open(page)
-  await page.clock.fastForward(60_000)
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
+  await bothNotices(page, '2026-11-06T12:00:00Z')
   const notice = page.getByTestId('new-data-notice')
   await expect(notice).toBeVisible()
   const button = notice.getByRole('button', { name: '다시 불러오기' })
@@ -1264,8 +1240,8 @@ for (const width of [390, 320])
   })
 
 /** Old data on the screen, and newer data found while it is up. */
-async function bothNotices(page: Page): Promise<void> {
-  await page.clock.install({ time: new Date('2026-11-20T03:00:00Z') })
+async function bothNotices(page: Page, now = '2026-11-20T03:00:00Z'): Promise<void> {
+  await page.clock.install({ time: new Date(now) })
   let reads = 0
   await page.route('**/data/manifest.json', async (route) => {
     const { readFileSync } = (globalThis as any).process.getBuiltinModule('node:fs')
@@ -1298,20 +1274,10 @@ test('keeps the chart and its years above the weights with both notices of the d
   // Beside the words, not under them, and still a finger's height.
   expect(button.x).toBeGreaterThanOrEqual(words.x + words.width)
   expect(button.height).toBeGreaterThanOrEqual(43.5)
-  const years = () =>
-    canvas(page).evaluate((el) => {
-      const top = el.getBoundingClientRect().top
-      const drawn = (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement)
-      return drawn.filter(([text]) => /^\d{4}$/.test(text)).map(([, y]) => top + y)
-    })
-  await expect.poll(async () => (await years()).length).toBeGreaterThanOrEqual(2)
-  await expect
-    .poll(async () => {
-      const panel = (await weights(page).boundingBox())!.y
-      // The words are centred on their line: half of one is under it.
-      return Math.max(...(await years())) + 8 - panel
-    })
-    .toBeLessThanOrEqual(0)
+  await expect.poll(async () => {
+    const years = await yearsUnder(page)
+    return years.count >= 2 && Number.isFinite(years.over) && years.over <= 0
+  }).toBe(true)
 })
 
 /** Old data, newer data and a notice of what a shared link changed, all on the screen at once. */
@@ -1343,8 +1309,9 @@ async function standsAboveWeights(page: Page, said: Locator[]): Promise<void> {
       }
       const chart = (await page.locator('.plab__chartcard').boundingBox())!
       if (chart.y < above - 1) wrong.push('the chart starts over what is said')
-      const years = (await yearsUnder(page)).over
-      if (years > 0) wrong.push(`the years reach ${years}px under the panel`)
+      const years = await yearsUnder(page)
+      if (years.count < 2 || !Number.isFinite(years.over)) wrong.push(`expected at least 2 year labels, got ${years.count}`)
+      else if (years.over > 0) wrong.push(`the years reach ${years.over}px under the panel`)
       for (const id of ['notice', 'stale-data-warning', 'new-data-notice']) {
         const notice = (await page.getByTestId(id).filter({ visible: true }).boundingBox())!
         if (notice.y < chart.y + chart.height - 1) wrong.push(`${id} stands before the chart`)

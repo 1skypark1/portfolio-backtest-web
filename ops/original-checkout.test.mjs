@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,8 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const scripts = ['original-checkout.sh', 'paths.sh', 'gate-stamp.sh', 'post-check-data-status.sh']
 const stampScript = here('gate-stamp.sh')
 const GITHUB = 'https://github.com/owner/repo.git'
+const project = here('..')
+const python = join(project, '.venv', 'bin', 'python')
 
 /** An original checkout on develop (with the ops scripts committed), its origin on GitHub in name, and stubs on PATH. */
 function repo() {
@@ -24,7 +26,7 @@ function repo() {
   // `npm run check:data` as the real one ends: it stamps the tree it ran on. STUB_CHECK changes what it does first.
   writeFileSync(join(bin, 'npm'), `#!/bin/sh
 echo "npm $* head=$(git rev-parse HEAD) branch=$(git branch --show-current) holder=$(cat .git/m6-merge.lock/owner)" >> "${log}"
-eval "$STUB_CHECK"
+eval "$STUB_CHECK" || exit "$?"
 bash ops/gate-stamp.sh end check-data "$(git rev-parse 'HEAD^{tree}')"
 `)
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
@@ -85,7 +87,7 @@ echo "gh $* branch=$(git branch --show-current)" >> "${log}"
     assert.ok(!existsSync(lockDir), 'the lock must be given back')
     assert.ok(!existsSync(updateLock), 'the data update lock must be removed')
   }
-  return { root, work, run, git, session, script, co, calls, lockDir, updateLock, real, atRest }
+  return { root, work, env, run, git, session, script, co, calls, lockDir, updateLock, real, atRest }
 }
 
 test('shell syntax is valid and shellcheck is clean', () => {
@@ -126,7 +128,7 @@ test('a failed check:data posts nothing, puts develop back and gives the lock ba
   const r = repo()
   const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
   const develop = r.git(r.work, 'rev-parse', 'HEAD')
-  const out = r.co(['check-data', sha], { STUB_CHECK: 'exit 3' })
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'sh -c "exit 3"' })
   assert.equal(out.status, 3, out.stderr)
   assert.doesNotMatch(r.calls(), /^gh /m)
   r.atRest(develop)
@@ -142,6 +144,25 @@ test('a run that is stopped (SIGTERM, SIGINT) puts develop back and gives the lo
     assert.doesNotMatch(r.calls(), /^gh /m, signal)
     r.atRest()
   }
+})
+
+test('SIGKILL on the detached checkout leaves both locks until develop is repaired', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const develop = r.git(r.work, 'rev-parse', 'HEAD')
+  const out = r.co(['run-at', sha, '--', 'sh', '-c', 'kill -KILL "$PPID"'])
+  assert.equal(out.signal, 'SIGKILL', out.stderr)
+  assert.equal(r.git(r.work, 'rev-parse', 'HEAD'), sha)
+  assert.equal(readFileSync(r.updateLock, 'utf8'), '1\n')
+  const holder = r.co(['status']).stdout.trim()
+  assert.match(holder, /^run-at [a-f0-9]+ pid \d+$/)
+  assert.equal(r.co(['release', holder]).status, 1)
+  assert.equal(readFileSync(r.updateLock, 'utf8'), '1\n')
+  assertPythonBlocked(r)
+
+  r.git(r.work, 'switch', '-q', 'develop')
+  assert.equal(r.co(['release', holder]).status, 0)
+  r.atRest(develop)
 })
 
 test('a failed status post fails the run, with the checkout at rest and the way to post again', () => {
@@ -335,23 +356,45 @@ test('a dead update\'s lock that happens to carry the script\'s own pid is not t
   assert.equal(r.calls(), '', 'nothing ran')
 })
 
-test('the data update is kept out while the checkout is away from develop: its lock holds the script\'s pid', () => {
+test('the persistent update lock is already in place when checkout changes', () => {
   const r = repo()
   const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
-  // The pipeline takes over a lock whose process is gone (pipeline/run.py), so the pid must be a live one.
-  const out = r.co(['check-data', sha], { STUB_CHECK: 'cp data/.update.lock data/seen; kill -0 "$(cat data/.update.lock)" || exit 7' })
+  const hooks = join(r.work, '.git', 'hooks')
+  r.git(r.work, 'config', 'core.hooksPath', hooks)
+  writeFileSync(join(hooks, 'post-checkout'), `#!/bin/sh
+if [ "$(git rev-parse HEAD)" = "${sha}" ]; then cp data/.update.lock data/seen-at-detach; fi
+`, { mode: 0o755 })
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'test "$(cat data/.update.lock)" = 1' })
   assert.equal(out.status, 0, out.stderr)
-  const pid = readFileSync(join(r.work, 'data', 'seen'), 'utf8').trim()
-  assert.match(r.calls(), new RegExp(` holder=check-data ${sha.slice(0, 12)} pid ${pid}$`, 'm'))
+  assert.equal(readFileSync(join(r.work, 'data', 'seen-at-detach'), 'utf8'), '1\n')
   r.atRest()
 
   // pull changes the files too.
   const [merged] = onOrigin(r, { b: 'x\n' })
-  writeFileSync(join(r.work, '.git', 'hooks', 'post-merge'), '#!/bin/sh\ncp data/.update.lock data/seen-by-pull\n', { mode: 0o755 })
-  r.git(r.work, 'config', 'core.hooksPath', join(r.work, '.git', 'hooks'))
+  writeFileSync(join(hooks, 'post-merge'), `#!/bin/sh
+cp data/.update.lock data/seen-by-pull
+bash ops/original-checkout.sh release "$(cat .git/m6-merge.lock/owner)" >data/release-while-running 2>&1
+`, { mode: 0o755 })
   assert.equal(r.co(['pull']).status, 0)
-  assert.match(readFileSync(join(r.work, 'data', 'seen-by-pull'), 'utf8'), /^\d+\n$/)
+  assert.equal(readFileSync(join(r.work, 'data', 'seen-by-pull'), 'utf8'), '1\n')
+  assert.match(readFileSync(join(r.work, 'data', 'release-while-running'), 'utf8'), /is still running/)
   r.atRest(merged)
+})
+
+test('returning to develop with carried-over edits keeps both locks', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const develop = r.git(r.work, 'rev-parse', 'HEAD')
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'echo changed by the check > a' })
+  assert.equal(out.status, 1, out.stderr)
+  assert.equal(r.git(r.work, 'branch', '--show-current'), 'develop')
+  assert.equal(readFileSync(r.updateLock, 'utf8'), '1\n')
+  assert.doesNotMatch(r.calls(), /^gh /m)
+  const holder = r.co(['status']).stdout.trim()
+  assert.match(r.co(['release', holder]).stderr, /not a clean develop/)
+  r.git(r.work, 'restore', '--', 'a')
+  assert.equal(r.co(['release', holder]).status, 0)
+  r.atRest(develop)
 })
 
 test('a data update lock that no running update holds is neither taken nor removed', () => {
@@ -442,13 +485,14 @@ test('switching back never overwrites an ignored file: it fails loudly and keeps
     writeFileSync(join(wt, '.gitignore'), 'data/\npublic/data/\na\n')
     r.git(wt, 'add', '.gitignore')
   })
-  const out = r.co(['check-data', sha], { STUB_CHECK: 'echo the only copy > a' })
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'ln data/.update.lock data/held-lock && echo the only copy > a' })
   assert.notEqual(out.status, 0)
   assert.equal(readFileSync(join(r.work, 'a'), 'utf8'), 'the only copy\n')
   assert.match(out.stderr, /COULD NOT SWITCH BACK TO DEVELOP/)
   assert.ok(existsSync(r.lockDir), 'another session must not take a checkout in this state')
   // launchd's pid never ends, so the daily update stays out until someone repairs the checkout.
   assert.equal(readFileSync(r.updateLock, 'utf8').trim(), '1')
+  assert.equal(statSync(r.updateLock).ino, statSync(join(r.work, 'data/held-lock')).ino, 'recovery needs no lock rewrite')
   const holder = readFileSync(join(r.lockDir, 'owner'), 'utf8').trim()
   assert.ok(out.stderr.includes(`release '${holder}'`), out.stderr)
 
@@ -468,7 +512,7 @@ test('run-at runs a command on a commit with both locks held, and hands on its e
   const look = 'echo "$1 $(git rev-parse HEAD) $(cat .git/m6-merge.lock/owner) / $(cat data/.update.lock)"; exit 7'
   const out = r.co(['run-at', sha, '--wait', '0', '--', 'bash', '-c', look, 'x', 'two words'])
   assert.equal(out.status, 7, out.stderr)
-  assert.match(out.stdout, new RegExp(`^two words ${sha} run-at ${sha.slice(0, 12)} pid (\\d+) / \\1$`, 'm'))
+  assert.match(out.stdout, new RegExp(`^two words ${sha} run-at ${sha.slice(0, 12)} pid \\d+ / 1$`, 'm'))
   r.atRest(develop)
   assert.equal(r.co(['run-at', sha]).status, 2, 'a command is required')
   mkdirSync(r.lockDir)
@@ -557,4 +601,87 @@ test('gate-stamp writes nothing from a linked worktree', () => {
   const end = r.run(wt, 'bash', [stampScript, 'end', 'check-data', start])
   assert.match(end.stderr, /worktree run/)
   assert.ok(!existsSync(join(r.work, '.git', 'pbl-gates')))
+})
+
+test('update lock is published atomically without empty file and leaves no temp file', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const out = r.co(['check-data', sha], {
+    STUB_CHECK: 'test -s data/.update.lock && test "$(ls data/.update.lock.* 2>/dev/null | wc -l)" -eq 0',
+  })
+  assert.equal(out.status, 0, out.stderr)
+  assert.deepEqual(readdirSync(join(r.work, 'data')), [])
+
+  // Refusing a dead lock also cleans up the unpublished temp file.
+  writeFileSync(r.updateLock, '999999999\n')
+  const refused = r.co(['check-data', sha], { PBL_UPDATE_POLL: '0' })
+  assert.equal(refused.status, 1)
+  assert.deepEqual(readdirSync(join(r.work, 'data')), ['.update.lock'])
+})
+
+function pythonProbe(r, name, source) {
+  assert.ok(existsSync(python), 'the lock integration tests require .venv/bin/python')
+  const file = join(r.root, name)
+  writeFileSync(file, `
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+from pipeline.config import Layout
+root = Path(sys.argv[1])
+${source}`)
+  return file
+}
+
+function blockedProbe(r) {
+  return pythonProbe(r, 'probe.py', `
+from pipeline.run import UpdateLocked, update_lock
+try:
+    with update_lock(Layout(root)):
+        raise SystemExit("Python acquired the checkout operation's lock")
+except UpdateLocked:
+    Path(sys.argv[3]).write_text("python denied", encoding="utf-8")
+`)
+}
+
+function assertPythonBlocked(r) {
+  const marker = join(r.root, 'python-denied')
+  const out = r.run(r.work, python, ['-I', blockedProbe(r), r.work, project, marker])
+  assert.equal(out.status, 0, out.error?.message || out.stderr)
+  assert.equal(readFileSync(marker, 'utf8'), 'python denied')
+}
+
+test('shell original-checkout and Python update_lock mutually exclude each other on a synthetic repo', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const marker = join(r.root, 'python-denied')
+  const out = r.co(['check-data', sha], {
+    STUB_CHECK: '"$PYTHON" -I "$PYTHON_PROBE" "$PWD" "$PYTHON_PROJECT" "$PYTHON_MARKER"',
+    PYTHON: python, PYTHON_PROBE: blockedProbe(r), PYTHON_PROJECT: project, PYTHON_MARKER: marker,
+  })
+  assert.equal(out.status, 0, out.error?.message || out.stderr)
+  assert.equal(readFileSync(marker, 'utf8'), 'python denied')
+  assert.match(r.calls(), new RegExp(`^npm run check:data head=${sha} branch= `, 'm'))
+  r.atRest()
+
+  const holdPy = pythonProbe(r, 'hold.py', `
+import os, subprocess
+from pipeline.run import update_lock
+script, sha = sys.argv[3:]
+with update_lock(Layout(root)):
+    assert int((root / "data/.update.lock").read_text()) == os.getpid()
+    res = subprocess.run(["bash", script, "check-data", sha], cwd=root, capture_output=True, text=True, timeout=10)
+    assert res.returncode == 1, (res.returncode, res.stderr)
+    assert f"data update (pid {os.getpid()}) still holds" in res.stderr, res.stderr
+    assert int((root / "data/.update.lock").read_text()) == os.getpid()
+    print("shell denied")
+`)
+  const callsBefore = r.calls()
+  const develop = r.git(r.work, 'rev-parse', 'HEAD')
+  const rev = r.run(r.work, python, ['-I', holdPy, r.work, project, r.script, sha], {
+    STUB_CHECK: 'echo "unexpected checkout entry" >&2; exit 42',
+  })
+  assert.equal(rev.status, 0, rev.error?.message || rev.stderr)
+  assert.equal(rev.stdout.trim(), 'shell denied')
+  assert.equal(r.calls(), callsBefore, 'shell never ran the check stub')
+  r.atRest(develop)
 })

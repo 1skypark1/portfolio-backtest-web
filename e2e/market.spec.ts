@@ -72,11 +72,11 @@ for (const width of [320, 390, 820, 1024, 1399, 1400, 1440, 1920]) {
 }
 
 for (const width of [320, 390]) {
-  test(`the three phone tabs share one row at ${width}`, async ({ page }) => {
+  test(`the phone tabs share one row at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
     await ready(page)
-    const tops = await Promise.all(['home', 'market', 'lab'].map(async (id) => (await page.getByTestId(`tab-${id}`).boundingBox())!.y))
+    const tops = await Promise.all(['home', 'market', 'lab', 'forecast'].map(async (id) => (await page.getByTestId(`tab-${id}`).boundingBox())!.y))
     expect(new Set(tops.map((y) => Math.round(y))).size).toBe(1)
   })
 }
@@ -84,16 +84,15 @@ for (const width of [320, 390]) {
 test('a column header sorts high to low, then low to high, then back to the config order', async ({ page }) => {
   await page.goto('/#/market')
   await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-  const order = () => page.locator('[data-testid^="market-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-row-'.length)))
   // The table opens high to low on the summary's period (1M), not in the config order.
   await expect(page.getByTestId('market-sort-change1m').locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
   const button = page.getByTestId('market-sort-ytd')
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
-  const desc = await order()
+  const desc = await tableRows(page)
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'ascending')
-  const asc = await order()
+  const asc = await tableRows(page)
   // A 금리 자산 (UST10Y) comes after every price row in both directions: bp and a ratio are not one unit. NDX has no values in the
   // fixture, so it is the last price row in both directions; the other price rows reverse.
   expect(desc.at(-1)).toBe('UST10Y')
@@ -103,7 +102,7 @@ test('a column header sorts high to low, then low to high, then back to the conf
   expect(asc.slice(0, -2)).toEqual(desc.slice(0, -2).reverse())
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'none')
-  expect(await order()).toEqual(['SP500', 'KOSPI', 'NDX', 'UST10Y', 'USDKRW']) // the config order of the fixture
+  expect(await tableRows(page)).toEqual(['SP500', 'KOSPI', 'NDX', 'UST10Y', 'USDKRW']) // the config order of the fixture
   await expect(page.getByTestId('market-table-order')).toHaveText('설정 순서')
 })
 
@@ -181,6 +180,8 @@ for (const width of [320, 390]) {
 const summaryRows = (page: import('@playwright/test').Page) => page.locator('[data-testid^="market-summary-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-summary-row-'.length)))
 const tableRows = (page: import('@playwright/test').Page) => page.locator('[data-testid^="market-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-row-'.length)))
 
+const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
+
 test.describe('the 시장 요약', () => {
   test('sits above the table, opens on 1M and shows prices apart from the 금리 자산', async ({ page }) => {
     await page.goto('/#/market')
@@ -248,7 +249,6 @@ test.describe('the 시장 요약', () => {
   test('the table draws a 금리 자산 and a row that failed a check in the colour the summary draws them, and a sound price in its sign', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
     const tableChanges = (id: string) => page.getByTestId(`market-row-${id}`).locator('td[data-label] > .mkt__chg')
     for (const [id, look] of [['UST10Y', 'rate'], ['USDKRW', 'review']] as const) {
       const summaryColor = await color(page.getByTestId(`market-summary-value-${id}`))
@@ -276,7 +276,6 @@ test.describe('the 시장 요약', () => {
     await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: [still, ...assets] } }))
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
     const summaryValue = page.getByTestId('market-summary-value-STILL')
     await expect(summaryValue).toHaveText('0.00%')
     await expect(summaryValue).toHaveClass(/tone-flat/)
@@ -302,7 +301,6 @@ test.describe('the 시장 요약', () => {
     await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: withShort } }))
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
     // The ink a token resolves to in the theme the page is in, measured on a probe, so the test does not copy a colour value.
     const token = (name: string) => page.evaluate((n) => {
       const probe = document.createElement('span')

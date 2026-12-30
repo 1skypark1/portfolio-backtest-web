@@ -81,6 +81,30 @@ describe('share link', () => {
     expect(decoded?.ok && decoded.config.customPresets).toEqual([])
   })
 
+  it('ignores customPresets injected into a crafted share link', () => {
+    const c = config()
+    const payload = {
+      ...serializeConfig(c),
+      customPresets: [{ id: 'evil', name: '주입된 프리셋', assets: [{ id: 'SPY', weight: 50.004 }] }],
+    }
+    const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(payload))))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    const decoded = decodeShareHash(`#config=${encoded}`)
+    expect(decoded?.ok).toBe(true)
+    if (decoded?.ok) {
+      expect(decoded.config.customPresets).toEqual([])
+      expect(decoded.warnings).toEqual([])
+    }
+    const brokenPresets = { ...serializeConfig(c), customPresets: 'not-an-array' }
+    const brokenEncoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(brokenPresets))))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    expect(decodeShareHash(`#config=${brokenEncoded}`)?.ok).toBe(true)
+  })
+
   it('stays URL-safe', () => {
     const hash = encodeShareHash(config())
     expect(hash).toMatch(/^#config=[A-Za-z0-9_-]+$/)

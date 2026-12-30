@@ -65,6 +65,10 @@ export function manifestError(value: unknown): string | null {
 
 /** The manifest has to describe the dataset it came with, or every label on the page would be about other numbers. */
 export function pairError(dataset: Dataset, manifest: Manifest): string | null {
+  const first = dataset.dates[0]
+  if (manifest.firstDate !== first) {
+    return `dataset.json은 ${String(first)}부터인데 manifest.json은 ${manifest.firstDate}부터입니다. 같은 실행에서 만든 두 파일을 쓰세요.`
+  }
   const last = dataset.dates[dataset.dates.length - 1]
   if (manifest.dataThrough !== last) {
     return `dataset.json은 ${String(last)}까지인데 manifest.json은 ${manifest.dataThrough}까지입니다. 같은 실행에서 만든 두 파일을 쓰세요.`
@@ -73,6 +77,40 @@ export function pairError(dataset: Dataset, manifest: Manifest): string | null {
     if (!manifest.assets[id]) return `dataset.json의 자산 ${id}가 manifest.json에 없습니다.`
   }
   return null
+}
+
+function generatedAtError(dataset: Dataset, manifest: Manifest, mismatchMessage: string): string | null {
+  if (!Number.isFinite(generatedAtTime(manifest.generatedAt))) {
+    return 'manifest.json의 생성 시각이 올바른 UTC 시각이 아닙니다.'
+  }
+  if (dataset.generatedAt !== manifest.generatedAt) {
+    return mismatchMessage
+  }
+  return null
+}
+
+function validationFailureMessage(validation: Manifest['validation']): string {
+  const failed = Array.isArray(validation.checks)
+    ? validation.checks.filter((check) => isRecord(check) && check.passed === false)
+    : []
+  if (failed.length === 0) {
+    return 'manifest.json의 데이터 검증이 실패했습니다(validation.passed=false). 데이터를 다시 만든 뒤 같은 실행의 두 파일을 쓰세요.'
+  }
+  const names = failed
+    .map((check) => (typeof check.name === 'string' && check.name.length > 0 ? check.name : null))
+    .filter((name): name is string => name !== null)
+  const summary = names.length > 0 ? `: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` 외 ${names.length - 5}건` : ''}` : ''
+  return `manifest.json의 데이터 검증이 ${failed.length}건 실패했습니다${summary}. 데이터를 다시 만든 뒤 같은 실행의 두 파일을 쓰세요.`
+}
+
+function dataCheckProblems(dataset: Dataset, manifest: Manifest, generatedMismatchMessage: string): string[] {
+  const problems: string[] = []
+  if (!manifest.validation.passed) problems.push(validationFailureMessage(manifest.validation))
+  const mismatch = pairError(dataset, manifest)
+  if (mismatch) problems.push(mismatch)
+  const generatedProblem = generatedAtError(dataset, manifest, generatedMismatchMessage)
+  if (generatedProblem) problems.push(generatedProblem)
+  return problems
 }
 
 /** Shape-checks both documents (the dataset by the engine, which freezes it when it passes) and pairs them, or returns every problem found. */
@@ -91,8 +129,12 @@ export async function parseData(datasetValue: unknown, manifestValue: unknown): 
   if (problems.length > 0) return { problems }
   const dataset = datasetValue as Dataset
   const manifest = manifestValue as Manifest
-  const mismatch = pairError(dataset, manifest)
-  if (mismatch) return { problems: [mismatch] }
+  const checkProblems = dataCheckProblems(
+    dataset,
+    manifest,
+    `dataset.json과 manifest.json의 생성 시각이 다릅니다(dataset.json: ${dataset.generatedAt}, manifest.json: ${manifest.generatedAt}). 같은 실행에서 만든 두 파일을 쓰세요.`,
+  )
+  if (checkProblems.length > 0) return { problems: checkProblems }
   return { data: { dataset, manifest } }
 }
 
@@ -162,16 +204,13 @@ async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<L
   if (problems.length > 0) return { status: 'missing', baseUrl, problems, invalid: true }
   const parsedDataset = dataset.value as Dataset
   const parsedManifest = manifest.value as Manifest
-  const mismatch = pairError(parsedDataset, parsedManifest)
-  if (mismatch) return { status: 'missing', baseUrl, problems: [mismatch], invalid: true }
-  const { generatedAt } = parsedManifest
-  if (!Number.isFinite(generatedAtTime(generatedAt))) {
-    return { status: 'missing', baseUrl, problems: ['manifest.json의 생성 시각이 올바른 UTC 시각이 아닙니다.'], invalid: true }
-  }
   // A publish can replace the two files between requests, even when the market cutoff stayed the same.
-  if (parsedDataset.generatedAt !== generatedAt) {
-    return { status: 'missing', baseUrl, problems: ['dataset.json과 manifest.json의 생성 시각이 다릅니다. 앱에 다시 돌아오면 서버 파일을 재확인합니다.'], invalid: true }
-  }
+  const checkProblems = dataCheckProblems(
+    parsedDataset,
+    parsedManifest,
+    'dataset.json과 manifest.json의 생성 시각이 다릅니다. 앱에 다시 돌아오면 서버 파일을 재확인합니다.',
+  )
+  if (checkProblems.length > 0) return { status: 'missing', baseUrl, problems: checkProblems, invalid: true }
   deepFreeze(parsedDataset)
   return { status: 'ready', data: { dataset: parsedDataset, manifest: parsedManifest, origin: 'served' } }
 }

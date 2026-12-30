@@ -244,10 +244,19 @@ def check_duplicate_amounts(raw: pd.DataFrame, days: int = DUPLICATE_AMOUNT_DAYS
     """The same amount twice within a few weeks is a duplicated feed row, not two dividends."""
     paid = raw["dividend"] + raw["capital_gain"]
     events = raw.loc[paid > 0, ["date"]].assign(amount=paid[paid > 0])
+    rows = sorted(
+        ((dt.date.fromisoformat(str(d)), str(d), float(a)) for d, a in events.itertuples(index=False)),
+        key=lambda item: item[0],
+    )
     pairs = []
-    for (d1, a1), (d2, a2) in zip(events.itertuples(index=False), events.iloc[1:].itertuples(index=False)):
-        if abs(a1 - a2) <= 1e-6 and (dt.date.fromisoformat(str(d2)) - dt.date.fromisoformat(str(d1))).days <= days:
-            pairs.append(f"{d1}/{d2} ${a1:g}")
+    for i in range(len(rows)):
+        day1, d1, a1 = rows[i]
+        for j in range(i + 1, len(rows)):
+            day2, d2, a2 = rows[j]
+            if (day2 - day1).days > days:
+                break
+            if abs(a1 - a2) <= 1e-6:
+                pairs.append(f"{d1}/{d2} ${a1:g}")
     return not pairs, f"{days}일 안에 같은 금액 {len(pairs)}쌍 {_preview(pairs, 5)}".strip()
 
 
@@ -757,21 +766,32 @@ def _check_risk_free(report: Report, bundle: Bundle, riskfree: pd.DataFrame) -> 
     nulls = [dates[i] for i in range(1, len(dates)) if np.isnan(stored[i])]
     report.add("riskfree.coverage", not nulls and np.isnan(stored[0]), f"null {len(nulls)}일 {_preview(nulls, 8)}; 소스 {bundle.source_label('TBILL3M')}".strip())
     finite = stored[np.isfinite(stored)]
-    report.add("riskfree.range", bool(len(finite)) and finite.min() > -1e-4 and finite.max() < 1e-2, f"일간 범위 {finite.min():.6%}~{finite.max():.6%}")
+    if len(finite):
+        report.add("riskfree.range", bool(finite.min() > -1e-4 and finite.max() < 1e-2), f"일간 범위 {finite.min():.6%}~{finite.max():.6%}")
+    else:
+        report.add("riskfree.range", False, "유효한 값 없음")
     # Independent recomputation with an explicit as-of lookup: the rate must be observed through the previous session.
     rate = bundle.scalars["TBILL3M"].dropna().sort_index()
     obs_dates, obs_values = list(rate.index), rate.to_numpy()
     params = bundle.registry["parameters"]["tbill"]
+    compared = 0
     wrong = 0
     for t in range(1, len(dates)):
         if np.isnan(stored[t]):
             continue
+        compared += 1
         i = bisect.bisect_right(obs_dates, dates[t - 1]) - 1
+        if i < 0:
+            wrong += 1
+            continue
         price = 1 - obs_values[i] / 100 * params["maturityDays"] / params["dayCountBasis"]
         delta = (dt.date.fromisoformat(dates[t]) - dt.date.fromisoformat(dates[t - 1])).days
         if abs((1 / price) ** (delta / params["maturityDays"]) - 1 - stored[t]) > 1e-10:
             wrong += 1
-    report.add("riskfree.no_lookahead_recompute", wrong == 0, f"전일까지 관측값으로 독립 재계산, 불일치 {wrong}일")
+    if compared == 0:
+        report.add("riskfree.no_lookahead_recompute", False, "비교 가능한 일수 0일 (검산 불가)")
+    else:
+        report.add("riskfree.no_lookahead_recompute", wrong == 0, f"전일까지 관측값으로 독립 재계산, 불일치 {wrong}일")
 
 
 def _check_fx_cpi(report: Report, bundle: Bundle, fx: pd.DataFrame, cpi: pd.DataFrame) -> None:
@@ -779,22 +799,35 @@ def _check_fx_cpi(report: Report, bundle: Bundle, fx: pd.DataFrame, cpi: pd.Data
     nulls = [dates[i] for i in range(len(dates)) if np.isnan(values[i])]
     report.add("fx.coverage", not nulls, f"null {len(nulls)}일 {_preview(nulls, 8)}; 소스 {bundle.source_label('USDKRW')}".strip())
     finite = values[np.isfinite(values)]
-    report.add("fx.range", bool(len(finite)) and finite.min() > 500 and finite.max() < 3000, f"범위 {finite.min():.2f}~{finite.max():.2f}")
+    if len(finite):
+        report.add("fx.range", bool(finite.min() > 500 and finite.max() < 3000), f"범위 {finite.min():.2f}~{finite.max():.2f}")
+    else:
+        report.add("fx.range", False, "유효한 값 없음")
     moves = np.abs(values[1:] / values[:-1] - 1)
-    worst = int(np.nanargmax(moves)) + 1
-    report.add("fx.continuity", moves[worst - 1] < 0.20, f"최대 일간 변동 {moves[worst - 1]:.2%} ({dates[worst]})")
+    if np.isnan(moves).all():
+        report.add("fx.continuity", False, "비교할 일간 변동 없음")
+    else:
+        worst = int(np.nanargmax(moves)) + 1
+        report.add("fx.continuity", bool(moves[worst - 1] < 0.20), f"최대 일간 변동 {moves[worst - 1]:.2%} ({dates[worst]})")
 
     months = cpi["month"].tolist()
-    expected = pd.period_range(months[0], months[-1], freq="M").astype(str).tolist() if months else []
-    missing = [m for m in expected if m not in set(months)]
-    explained = bundle.registry["series"]["CPI"].get("explainedMissingMonths", {})
-    unexplained = [m for m in missing if m not in explained]
-    report.add("cpi.missing_months", not unexplained and months[0] == bundle.dates[0][:7], f"{months[0]}~{months[-1]}, 빠진 달 {missing or '없음'}, 설명 없는 달 {unexplained or '없음'}; 소스 {bundle.source_label('CPI')}")
-    report.add("cpi.positive", bool((cpi["value"] > 0).all()), f"최저 {cpi['value'].min()}, 최고 {cpi['value'].max()}")
+    if not months:
+        report.add("cpi.missing_months", False, f"CPI 데이터 없음; 소스 {bundle.source_label('CPI')}")
+        report.add("cpi.positive", False, "CPI 데이터 없음")
+    else:
+        expected = pd.period_range(months[0], months[-1], freq="M").astype(str).tolist()
+        missing = [m for m in expected if m not in set(months)]
+        explained = bundle.registry["series"]["CPI"].get("explainedMissingMonths", {})
+        unexplained = [m for m in missing if m not in explained]
+        report.add("cpi.missing_months", not unexplained and months[0] == bundle.dates[0][:7], f"{months[0]}~{months[-1]}, 빠진 달 {missing or '없음'}, 설명 없는 달 {unexplained or '없음'}; 소스 {bundle.source_label('CPI')}")
+        report.add("cpi.positive", bool((cpi["value"] > 0).all()), f"최저 {cpi['value'].min()}, 최고 {cpi['value'].max()}")
     flags = {e.get("seasonallyAdjusted") for e in bundle.primary("CPI")}
     report.add("cpi.basis_consistent", len(flags) == 1, f"주 소스 계절조정 기준 {sorted(str(f) for f in flags)}; 다른 기준의 지수 수준을 이어 붙이지 않는다")
-    age = (dt.date.fromisoformat(dates[-1][:7] + "-01") - dt.date.fromisoformat(months[-1] + "-01")).days
-    report.add("cpi.latest_month", True, f"최신월 {months[-1]}, 데이터 마지막 달까지 {age}일. 이후는 마지막 값 + 경고(CONTRACT 4)")
+    if not months:
+        report.add("cpi.latest_month", True, "CPI 데이터 없음: 최신월 미평가(보고 전용)")
+    else:
+        age = (dt.date.fromisoformat(dates[-1][:7] + "-01") - dt.date.fromisoformat(months[-1] + "-01")).days
+        report.add("cpi.latest_month", True, f"최신월 {months[-1]}, 데이터 마지막 달까지 {age}일. 이후는 마지막 값 + 경고(CONTRACT 4)")
 
 
 def _cross_entries(bundle: Bundle, series_id: str, role: str) -> dict | None:
@@ -824,15 +857,18 @@ def _check_gold(report: Report, bundle: Bundle, layout: Layout) -> None:
     else:
         gc = read_raw(layout.raw_dir, daily["sourceKey"], daily["symbol"])[0].set_index("date")["value"].reindex(window)
         both = pd.DataFrame({"gold": level, "gc": gc}).dropna()
-        monthly = both.groupby(both.index.str[:7]).last()
-        annual = both.groupby(both.index.str[:4]).last()
-        month_gap = (monthly["gold"] / monthly["gc"] - 1).abs()
-        year_gap = (annual["gold"] / annual["gc"] - 1).abs()
-        ok = len(both) > 0 and month_gap.max() <= GOLD_MONTHLY_TOLERANCE and year_gap.max() <= GOLD_MONTHLY_TOLERANCE
-        report.add(
-            "gold.cross_check_gc", ok,
-            f"{both.index[0]}~{both.index[-1]} {len(both)}일; 월말 괴리 최대 {month_gap.max():.2%} ({month_gap.idxmax()}), 연말 괴리 최대 {year_gap.max():.2%} ({year_gap.idxmax()}), 허용 {GOLD_MONTHLY_TOLERANCE:.0%}",
-        )
+        if both.empty:
+            report.add("gold.cross_check_gc", False, f"겹치는 구간 없음 (허용 {GOLD_MONTHLY_TOLERANCE:.0%})")
+        else:
+            monthly = both.groupby(both.index.str[:7]).last()
+            annual = both.groupby(both.index.str[:4]).last()
+            month_gap = (monthly["gold"] / monthly["gc"] - 1).abs()
+            year_gap = (annual["gold"] / annual["gc"] - 1).abs()
+            ok = bool(month_gap.max() <= GOLD_MONTHLY_TOLERANCE and year_gap.max() <= GOLD_MONTHLY_TOLERANCE)
+            report.add(
+                "gold.cross_check_gc", ok,
+                f"{both.index[0]}~{both.index[-1]} {len(both)}일; 월말 괴리 최대 {month_gap.max():.2%} ({month_gap.idxmax()}), 연말 괴리 최대 {year_gap.max():.2%} ({year_gap.idxmax()}), 허용 {GOLD_MONTHLY_TOLERANCE:.0%}",
+            )
     reference = _cross_entries(bundle, "GOLD", "gold_monthly")
     if reference is None:
         report.add("gold.cross_check_monthly", True, "월간 참조 자료를 받지 못해 비교하지 못함(GC=F 이전 2000-01~08은 미검증)")
@@ -842,9 +878,12 @@ def _check_gold(report: Report, bundle: Bundle, layout: Layout) -> None:
         observed = gold[(gold.index >= window[0]) & (gold.index <= window[-1])]
         mine = observed.groupby(observed.index.str[:7]).mean()
         joined = pd.DataFrame({"mine": mine, "ref": ref}).dropna()
-        gap = (joined["mine"] / joined["ref"] - 1).abs()
-        ok = len(joined) > 0 and gap.max() <= GOLD_REFERENCE_TOLERANCE
-        report.add("gold.cross_check_monthly", ok, f"월평균 {len(joined)}개월 비교, 괴리 최대 {gap.max():.2%} ({gap.idxmax()}), 허용 {GOLD_REFERENCE_TOLERANCE:.1%}")
+        if joined.empty:
+            report.add("gold.cross_check_monthly", False, f"겹치는 월 없음 (허용 {GOLD_REFERENCE_TOLERANCE:.1%})")
+        else:
+            gap = (joined["mine"] / joined["ref"] - 1).abs()
+            ok = bool(gap.max() <= GOLD_REFERENCE_TOLERANCE)
+            report.add("gold.cross_check_monthly", ok, f"월평균 {len(joined)}개월 비교, 괴리 최대 {gap.max():.2%} ({gap.idxmax()}), 허용 {GOLD_REFERENCE_TOLERANCE:.1%}")
 
 
 def _check_scalar_crosschecks(report: Report, bundle: Bundle, layout: Layout) -> None:
@@ -867,11 +906,14 @@ def _check_scalar_crosschecks(report: Report, bundle: Bundle, layout: Layout) ->
             mine = bundle.scalars[series_id]
             both = pd.DataFrame({"a": mine, "b": other}).dropna()
             both = both[both.index >= bundle.dates[0]]
+            if both.empty:
+                report.add(name, False, f"겹치는 구간 없음 (허용 평균 {spec['maxMeanAbsDiff']})")
+                continue
             if spec["unit"] == "pct":
                 gaps = (both["a"] / both["b"] - 1).abs() * 100
             else:
                 gaps = (both["a"] - both["b"]).abs()
-            report.add(name, gaps.mean() <= spec["maxMeanAbsDiff"], f"{len(both)}일 평균 절대차 {gaps.mean():.4f}{spec['unit']}, 최대 {gaps.max():.4f}{spec['unit']} ({gaps.idxmax()}), 허용 평균 {spec['maxMeanAbsDiff']}")
+            report.add(name, bool(gaps.mean() <= spec["maxMeanAbsDiff"]), f"{len(both)}일 평균 절대차 {gaps.mean():.4f}{spec['unit']}, 최대 {gaps.max():.4f}{spec['unit']} ({gaps.idxmax()}), 허용 평균 {spec['maxMeanAbsDiff']}")
 
 
 def _check_series_timing(report: Report, bundle: Bundle, layout: Layout, series_id: str, spec: dict) -> None:

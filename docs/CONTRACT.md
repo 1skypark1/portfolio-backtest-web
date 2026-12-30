@@ -441,6 +441,7 @@ KRW 표시의 `fxMode='none'`은 시작일 환율로 고정한 환산이다(달�
 
 Yahoo·LBMA 유래 데이터는 재배포 권리를 확인하지 못했다. `public/data`는 gitignore. `npm run build`는 로컬용(데이터 포함),
 `npm run build:public`은 `dist/data`를 제거하고, 앱은 데이터가 없으면 안내 화면과 함께 사용자가 자신이 생성한 `dataset.json`·`manifest.json`을 불러오거나 `VITE_DATA_BASE_URL`로 지정하게 한다.
+서버에서 읽은 파일과 직접 불러온 파일 모두 `dataset.json`·`manifest.json`의 첫날·마지막 날·생성 시각이 다르거나 `validation.passed`가 `false`이면 계산 전에 거절하고 구체적인 이유를 안내하며, 과거의 정상 로컬 파일은 허용한다.
 
 저장소에는 일간 시계열과 원본(`data/raw`, `data/normalized`, `public/data`)을 올리지 않는다. 레지스트리·테스트·이 문서에 검토 근거로 적힌 소량의 수치(Yahoo 분배금 몇 건, 괴리 수치, 요약 통계)는 비공개 저장소에 둔다. 저장소를 공개로 바꾸기 전에 이 수치를 다시 점검한다.
 

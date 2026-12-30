@@ -15,6 +15,11 @@ async function amountField(page: Page): Promise<Locator> {
   return field
 }
 
+async function selectAll(page: Page, field: Locator): Promise<void> {
+  await field.click()
+  await page.keyboard.press('ControlOrMeta+a')
+}
+
 /** Home and End move the page on macOS, so place the caret directly. */
 const placeCaret = (field: Locator, at: number): Promise<void> => field.evaluate((el: HTMLInputElement, n) => el.setSelectionRange(n, n), at)
 
@@ -24,8 +29,7 @@ const caretDigits = (field: Locator): Promise<number> =>
 
 test('commas appear while typing and the caret follows the typed digit', async ({ page }) => {
   const field = await amountField(page)
-  await field.click()
-  await page.keyboard.press('ControlOrMeta+a')
+  await selectAll(page, field)
   const typed = '1234567'
   for (let i = 1; i <= typed.length; i++) {
     await page.keyboard.type(typed[i - 1]!)
@@ -37,8 +41,7 @@ test('commas appear while typing and the caret follows the typed digit', async (
 
 test('inserting in the middle keeps the caret right after the new digit', async ({ page }) => {
   const field = await amountField(page)
-  await field.click()
-  await page.keyboard.press('ControlOrMeta+a')
+  await selectAll(page, field)
   await page.keyboard.type('1234')
   await expect(field).toHaveValue('1,234')
   await placeCaret(field, 1)
@@ -52,8 +55,7 @@ test('inserting in the middle keeps the caret right after the new digit', async 
 
 test('backspace right after a comma deletes the digit before it', async ({ page }) => {
   const field = await amountField(page)
-  await field.click()
-  await page.keyboard.press('ControlOrMeta+a')
+  await selectAll(page, field)
   await page.keyboard.type('1234')
   await placeCaret(field, 2) // right after the comma
   await page.keyboard.press('Backspace')
@@ -75,8 +77,7 @@ test('a pasted amount with commas is accepted and overwrite-after-select-all wor
 
 test('delete right before a comma deletes the digit after it', async ({ page }) => {
   const field = await amountField(page)
-  await field.click()
-  await page.keyboard.press('ControlOrMeta+a')
+  await selectAll(page, field)
   await page.keyboard.type('1234')
   await placeCaret(field, 1) // right before the comma
   await page.keyboard.press('Delete')

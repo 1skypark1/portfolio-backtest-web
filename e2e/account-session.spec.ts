@@ -1,5 +1,5 @@
 // A session that ends while the owner is on Home: the next action sends them to the login screen (X5). Kept apart from
-// account.spec.ts, which is not touched. Same fake gateway and synthetic examples; no real gateway is involved.
+// account.spec.ts. Same fake gateway and synthetic examples; no real gateway is involved.
 
 import type { Page } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
@@ -8,8 +8,7 @@ import { expect, test } from './fixtures'
 async function openHome(page: Page, gw: FakeGateway): Promise<void> {
   await useGateway(page, gw)
   await page.goto('/')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
   await page.getByTestId('tab-home').click()
   // Everything Home reads has come back, so the next call to the gateway is the owner's action.
   await expect(page.getByTestId('home-total')).toBeVisible()
@@ -52,8 +51,7 @@ test.describe('the session ends while Rebalance is open', () => {
     const gw = freshGateway()
     await useGateway(page, gw)
     await page.goto('/')
-    const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-    test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+    await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
     await page.getByTestId('tab-rebalance').click()
     await expect(page.getByTestId('plan')).toBeVisible()
     gw.session = false
@@ -72,8 +70,7 @@ async function openFilledTarget(page: Page, gw: FakeGateway): Promise<void> {
   await addVirtualAuthenticator(page)
   await useGateway(page, gw)
   await page.goto('/')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
   await page.getByTestId('tab-home').click()
   await page.getByTestId('enroll-code').fill('a1b2c3d4')
   await page.getByTestId('enroll-button').click()

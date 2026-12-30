@@ -1,7 +1,9 @@
-// How long 탐색 and walk-forward take (docs/ROADMAP.md M4: "탐색 시간 실측 기록"). Not a gate: run `npm run perf:e2e`, with
-// PBL_REAL_DATA_DIR=/path/to/public/data for the real dataset. The numbers are the ones the panel itself prints.
+// How long 탐색 and walk-forward take (docs/ROADMAP.md M4: "탐색 시간 실측 기록"). Not a gate: run
+// `PBL_PERF=1 npx playwright test e2e/perf-explore.spec.ts`, with PBL_REAL_DATA_DIR=/path/to/public/data for the real
+// dataset. The numbers are the ones the panel itself prints.
 
 import { expect, test } from './fixtures'
+import { servePerfData } from './fixtures/perf-data'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -14,11 +16,7 @@ test.use({ viewport: { width: 1440, height: 1000 } })
 for (const taxMode of ['simple', 'korea'] as const) {
   test(`@perf exploration and walk-forward time, ${taxMode} tax`, async ({ page }, testInfo) => {
     test.setTimeout(300_000)
-    if (REAL_DIR) {
-      for (const file of ['dataset.json', 'manifest.json']) {
-        await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${REAL_DIR}/${file}`, contentType: 'application/json' }))
-      }
-    }
+    await servePerfData(page, REAL_DIR)
     await page.goto('/')
     await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
     if (taxMode === 'korea') {

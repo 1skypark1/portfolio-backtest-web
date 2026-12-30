@@ -7,24 +7,14 @@ import { newStay } from '../src/features/forecast/housingModel'
 import { documentText } from '../src/features/forecast/planDocument'
 import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
 import { recordCanvasText } from './canvas-text'
-import { expect, test } from './fixtures'
+import { syntheticForecastForm } from './fixtures/forecast-form'
+import { expect, test, holdLaterWasm } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-const ASSET = 123_456_789
-const INCOME = 7_654_321
-const LIVING = 3_333_333
 
-const PLAN: ForecastForm = {
-  ...EMPTY_FORM,
-  currentAge: 35,
-  retirementAge: 55,
-  endAge: 90,
-  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: ASSET, growthKind: 'proxy', proxyId: 'SPY' }],
-  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: INCOME }],
-  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: LIVING }],
-}
+const PLAN = syntheticForecastForm()
 
 interface Server {
   version: number
@@ -74,8 +64,9 @@ async function settled(page: Page): Promise<void> {
   await expect(page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 60_000 })
 }
 
-async function open(page: Page): Promise<void> {
+async function open(page: Page, textSize?: string): Promise<void> {
   await page.goto('/#/forecast')
+  if (textSize) await page.addStyleTag({ content: `html { font-size: ${textSize} }` })
   await settled(page)
 }
 
@@ -425,14 +416,7 @@ test('does not move the chart when the retirement answer arrives', async ({ page
   await gateway(page)
   await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  let asked = 0
-  await page.route('**/*.wasm', async (route) => {
-    asked += 1
-    if (asked > 1) await held
-    await route.fallback()
-  })
+  const release = await holdLaterWasm(page)
   await page.getByTestId('tab-forecast').click()
   await expect(success(page)).toContainText('%', { timeout: 30_000 })
   await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
@@ -589,10 +573,7 @@ test('says in words that the figures are of earlier conditions, in a place it al
   await expect(line).toHaveText('')
   const block = page.getByTestId('forecast-reading')
   const before = (await block.boundingBox())!
-  await row(page, 'assumptions').click()
-  await page.getByTestId('phone-expense-amount').fill('')
-  await page.getByTestId('phone-expense-amount').blur()
-  await page.keyboard.press('Escape')
+  await clearExpense(page)
   await expect(line).toHaveText('이전 조건')
   // The figures are dimmed, the line that says why is not.
   expect(await dimmed(line)).toBe(1)
@@ -664,9 +645,7 @@ for (const [name, width, size] of [['at 320', 320, '100%'], ['with doubled text'
   test(`keeps each "?" on the line of its last word ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await gateway(page)
-    await page.goto('/#/forecast')
-    await page.addStyleTag({ content: `html { font-size: ${size} }` })
-    await settled(page)
+    await open(page, size)
     const alone = (scope: string) =>
       page.evaluate(
         (selector) =>
@@ -770,9 +749,7 @@ for (const [name, width, size] of [['at 320', 320, '100%'], ['with doubled text'
     await page.setViewportSize({ width, height: 844 })
     // A month other than this one, so that the line about it stands right under the figures.
     await gateway(page, { ...PLAN, asOf: '2000-01' })
-    await page.goto('/#/forecast')
-    await page.addStyleTag({ content: `html { font-size: ${size} }` })
-    await settled(page)
+    await open(page, size)
     const up = page.getByTestId('phone-age-up')
     await up.scrollIntoViewIfNeeded()
     const before = (await up.boundingBox())!
@@ -786,9 +763,7 @@ for (const [name, width, size] of [['at 320', 320, '100%'], ['with doubled text'
 
 test('keeps the age larger than its threshold when the text is doubled', async ({ page }) => {
   await gateway(page)
-  await page.goto('/#/forecast')
-  await page.addStyleTag({ content: 'html { font-size: 200% }' })
-  await settled(page)
+  await open(page, '200%')
   const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize)
   const age = await page.getByTestId('forecast-earliest').evaluate(size)
   expect(age).toBeGreaterThan(await page.getByTestId('forecast-answer').locator('dt').first().evaluate(size))
@@ -923,9 +898,7 @@ for (const [width, size] of SIZES) {
     await page.setViewportSize({ width, height: 844 })
     await gateway(page, { ...PLAN, successThresholdPct: 99.5 })
     const set = await workers(page)
-    await page.goto('/#/forecast')
-    await page.addStyleTag({ content: `html { font-size: ${size} }` })
-    await settled(page)
+    await open(page, size)
     const card = page.getByTestId('forecast-answer')
     const names = card.locator('dt')
     await expect(names).toHaveText(['기본 가정', '수익률 −2%p'])
@@ -1072,7 +1045,9 @@ test('reads the last age before a press, each row led by its mark, so that it is
   // What the amounts are of, so that none is taken for what is held today.
   await expect(reading.locator('p').first()).toHaveText(/^90세에 쓸 수 있는 자산( · )?오늘 구매력/)
   await expect(reading.locator('dt')).toHaveText(['중앙값', '25–75%', '하위 5%'])
-  for (const value of await reading.locator('dd').all()) await expect(value).toContainText('원')
+  const values = reading.locator('dd')
+  expect(await values.count()).toBeGreaterThan(0)
+  for (const value of await values.all()) await expect(value).toContainText('원')
   await expect(reading.locator('dt > .pfut__mark')).toHaveCount(3)
   const looks = await reading.locator('dt > .pfut__mark').evaluateAll((marks) =>
     marks.map((m) => {
@@ -1212,9 +1187,7 @@ for (const [width, size] of SIZES) {
   test(`writes today’s money after the title of the reading, or under it, at ${width} and text ${size}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await gateway(page)
-    await page.goto('/#/forecast')
-    await page.addStyleTag({ content: `html { font-size: ${size} }` })
-    await settled(page)
+    await open(page, size)
     const title = page.getByTestId('forecast-reading').locator('p').first()
     const [lineTop, unitTop, unitRight, right] = await title.evaluate((el) => {
       const unit = el.querySelector('.pfut__unit')!.getBoundingClientRect()
@@ -1239,9 +1212,7 @@ for (const [width, size] of SIZES) {
     await page.setViewportSize({ width, height: 844 })
     // Amounts from a few hundred million won to tens of billions, or nothing.
     await gateway(page)
-    await page.goto('/#/forecast')
-    await page.addStyleTag({ content: `html { font-size: ${size} }` })
-    await settled(page)
+    await open(page, size)
     const reading = page.getByTestId('forecast-reading')
     const seen = new Set<string>()
     const ages = new Set<string>()
@@ -1260,9 +1231,7 @@ for (const [width, size] of SIZES) {
   test(`sets the retirement age's name and its buttons ${size === '100%' ? 'in one row' : 'where there is room'}, at ${width} and text ${size}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await gateway(page)
-    await page.goto('/#/forecast')
-    await page.addStyleTag({ content: `html { font-size: ${size} }` })
-    await settled(page)
+    await open(page, size)
     const name = (await page.getByTestId('phone-age').locator('p b').boundingBox())!
     const down = (await page.getByTestId('phone-age-down').boundingBox())!
     if (size === '100%') expect(Math.abs(name.y + name.height / 2 - (down.y + down.height / 2))).toBeLessThan(2)

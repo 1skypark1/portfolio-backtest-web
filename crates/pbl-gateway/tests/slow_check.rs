@@ -186,13 +186,15 @@ async fn the_grace_of_an_order_recorded_by_a_slow_check_starts_at_its_observatio
 async fn a_check_slower_than_five_minutes_still_counts_for_the_shadow_day() {
     let h = reconciled().await;
     let (clock, ctl) = (h.clock.clone(), h.ctl.clone());
-    // the holdings again: the lists' `Date` would tell a clock that far off
+    // the holdings again: the hook runs after the fake formats the Date header, so hide it or the skew check halts
+    h.ctl.set_toggles(|t| t.a17_date_header = false);
     slow_read(&h, LATER_READS[2], move |_| {
         clock.advance(300_000);
         ctl.advance_clock_ms(300_000);
     });
 
     let report = h.check(CheckKind::Regular).await;
+    h.ctl.set_toggles(|t| t.a17_date_header = true);
 
     assert_eq!(report.reconcile_ok, Some(true), "{report:?}");
     let core = h.gw.core.lock().unwrap();

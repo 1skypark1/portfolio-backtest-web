@@ -2,8 +2,9 @@
 // failure. The account tabs (a phone notification opens #/rebalance) and the market tab still open.
 
 import type { Page } from '@playwright/test'
-import { encodeShareHash } from '../src/state/config'
+import { encodeShareHash, HASH_KEY, serializeConfig } from '../src/state/config'
 import { defaultState } from '../src/state/defaults'
+import { serializeState } from '../src/state/persist'
 import { configFrom } from '../src/state/store'
 import { expect, test } from './fixtures'
 
@@ -80,6 +81,61 @@ test('a share link opened while the lab is showing is applied once', async ({ pa
   await page.evaluate((hash) => void (window.location.hash = hash), link)
   await expect(page.getByTestId('portfolio-name').first()).toHaveValue('뒤늦은 공유', { timeout: 20_000 })
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('')
+})
+
+test('share links keep saved custom presets and ignore injected presets across reload', async ({ page }) => {
+  const base = defaultState()
+  const myPreset = { id: 'mine-1', name: '보존 프리셋', assets: [{ id: 'SPY', weight: 100 }] }
+  const saved = serializeState({ ...base, customPresets: [myPreset] })
+  const config = configFrom(base)
+  const payload = {
+    ...serializeConfig({ ...config, portfolios: config.portfolios.map((p, i) => (i === 0 ? { ...p, name: '공유 구성' } : p)) }),
+    customPresets: [{ id: 'evil-1', name: '외부 프리셋', assets: [{ id: 'QQQM', weight: 100 }] }],
+  }
+  // `encodeShareHash` intentionally strips `customPresets`, and `toBase64Url` is internal to `src/state/config.ts`.
+  const bytes = new TextEncoder().encode(JSON.stringify(payload))
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  const crafted = `#${HASH_KEY}${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`
+
+  const readStored = () =>
+    page.evaluate(() => {
+      const raw = localStorage.getItem('pbl.state')
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as { config: { portfolios: { name: string }[]; customPresets: { name: string }[] } }
+      return {
+        firstName: parsed.config.portfolios[0]?.name ?? null,
+        presets: parsed.config.customPresets.map((p) => p.name),
+      }
+    })
+
+  // Seed before the app boots so no prior pagehide listener can overwrite the seed.
+  await page.addInitScript((raw) => {
+    if (location.origin !== 'null' && localStorage.getItem('pbl.state') === null) {
+      localStorage.setItem('pbl.state', raw)
+    }
+  }, saved)
+
+  // Initial load with a crafted share link.
+  await page.goto(`/${crafted}`)
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  await expect(page.getByTestId('portfolio-name').first()).toHaveValue('공유 구성', { timeout: 20_000 })
+  await expect.poll(readStored, { timeout: 5_000 }).toEqual({ firstName: '공유 구성', presets: ['보존 프리셋'] })
+
+  // Live link arrival while the lab is open.
+  const liveLink = encodeShareHash({ ...config, portfolios: config.portfolios.map((p, i) => (i === 0 ? { ...p, name: '열린 화면 공유' } : p)) })
+  await page.evaluate((hash) => void (window.location.hash = hash), liveLink)
+  await expect(page.getByTestId('portfolio-name').first()).toHaveValue('열린 화면 공유', { timeout: 20_000 })
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('')
+  await expect.poll(readStored, { timeout: 5_000 }).toEqual({ firstName: '열린 화면 공유', presets: ['보존 프리셋'] })
+
+  // Reopen the hashless lab path to verify restoration from persistence without reapplying any share link.
+  await page.goto('about:blank')
+  await page.goto('/')
+  expect(new URL(page.url()).hash).toBe('')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  await expect(page.getByTestId('portfolio-name').first()).toHaveValue('열린 화면 공유', { timeout: 20_000 })
+  expect(await readStored()).toEqual({ firstName: '열린 화면 공유', presets: ['보존 프리셋'] })
 })
 
 test('the lab failure screen scrolls inside the lab pane on a phone', async ({ page }) => {

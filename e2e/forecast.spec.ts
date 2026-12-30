@@ -1,45 +1,20 @@
 // The 전망 tab (issue #129) on the synthetic dataset: it sits right after 백테스트, computes a plan from the typed fields and a
 // copy of a lab portfolio, keeps both forecasts on screen, and stores nothing of what was typed.
 
-import { expect, test, goTab } from './fixtures'
+import { expect, test, goTab, holdLaterWasm } from './fixtures'
 import type { Page } from '@playwright/test'
 import { overflowOffenders } from './overflow'
+import { recordCanvasText } from './canvas-text'
+import { ASSET, INCOME, LIVING, fillPlan, openForecast, stubSearchFailure, typeForecastField } from './fixtures/forecast'
 
 // Below 768 the forecast is the phone's (#162), which phone-lab-future.spec.ts checks; these are the wide screen's.
+const TABLET = { width: 768, height: 1024 } as const
 const VIEWPORTS = [
-  { width: 768, height: 1024 },
+  TABLET,
   { width: 820, height: 1180 },
   { width: 1180, height: 820 },
   { width: 1440, height: 900 },
 ] as const
-
-/** Distinctive amounts, so that a leak anywhere can be searched for. */
-const ASSET = '123456789'
-const INCOME = '7654321'
-const LIVING = '3333333'
-
-async function openForecast(page: Page): Promise<void> {
-  await page.goto('/#/lab')
-  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-  await goTab(page, 'forecast')
-  await expect(page.getByTestId('forecast')).toBeVisible()
-}
-
-async function type(page: Page, testId: string, value: string): Promise<void> {
-  const field = page.getByTestId(testId)
-  await field.fill(value)
-  await field.press('Tab')
-}
-
-/** Fills every required field and copies the lab's first portfolio. The input panel must be the one on screen. */
-async function fillPlan(page: Page): Promise<void> {
-  await type(page, 'fc-current-age', '35')
-  await type(page, 'fc-retirement-age', '55')
-  await type(page, 'fc-asset-a1-amount', ASSET)
-  await type(page, 'fc-income-i1-amount', INCOME)
-  await type(page, 'fc-expense-e1-amount', LIVING)
-  await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
-}
 
 test('is the tab right after 백테스트 and shows probability, interval, the lowered run and the chart', async ({ page }) => {
   await openForecast(page)
@@ -137,15 +112,15 @@ test('keeps the last result, dimmed, under its own end age while the inputs are 
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   const success = await page.getByTestId('forecast-success').textContent()
 
-  await type(page, 'fc-asset-a1-amount', '')
+  await typeForecastField(page, 'fc-asset-a1-amount', '')
   await expect(page.getByTestId('forecast-missing')).toContainText('투자자산')
   await expect(page.getByTestId('fc-asset-a1')).toContainText('값을 적어야 계산합니다.')
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
   await expect(page.getByTestId('forecast-success')).toHaveText(success!)
-  await type(page, 'fc-asset-a1-amount', ASSET)
+  await typeForecastField(page, 'fc-asset-a1-amount', ASSET)
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
 
-  await type(page, 'fc-end-age', '50') // below the retirement age of 55
+  await typeForecastField(page, 'fc-end-age', '50') // below the retirement age of 55
   await expect(page.getByTestId('forecast-invalid')).toBeVisible()
   await expect(page.getByTestId('forecast-readout')).toContainText('95세까지')
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
@@ -192,9 +167,9 @@ test('shows an end no later than its start at that field and keeps the last resu
   const success = await page.getByTestId('forecast-success').textContent()
 
   await page.getByTestId('fc-expense-e1-from-mode').selectOption('age')
-  await type(page, 'fc-expense-e1-from', '60')
+  await typeForecastField(page, 'fc-expense-e1-from', '60')
   await page.getByTestId('fc-expense-e1-to-mode').selectOption('age')
-  await type(page, 'fc-expense-e1-to', '50')
+  await typeForecastField(page, 'fc-expense-e1-to', '50')
   await expect(page.getByTestId('fc-expense-e1')).toContainText('끝은 시작보다 뒤여야 합니다.')
   await expect(page.getByTestId('forecast-invalid')).toBeVisible()
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
@@ -204,7 +179,7 @@ test('shows an end no later than its start at that field and keeps the last resu
 test('invests a set amount a month and shows what was put in beside what it is worth', async ({ page }) => {
   await openForecast(page)
   await fillPlan(page)
-  await type(page, 'fc-monthly-investment', '1000000')
+  await typeForecastField(page, 'fc-monthly-investment', '1000000')
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   await expect(page.getByTestId('forecast-table').locator('thead')).toContainText('투자 원금')
   await page.getByTestId('forecast-view').selectOption('investment')
@@ -215,8 +190,8 @@ test('invests a set amount a month and shows what was put in beside what it is w
 test('says what a log axis leaves out once some paths have run out, and offers a linear one', async ({ page }) => {
   await openForecast(page)
   await fillPlan(page)
-  await type(page, 'fc-expense-e1-amount', '20000000') // spends far more than the plan has
-  await expect(page.getByTestId('forecast-success')).toContainText('0.0%', { timeout: 30_000 })
+  await typeForecastField(page, 'fc-expense-e1-amount', '20000000') // spends far more than the plan has
+  await expect(page.getByTestId('forecast-success')).toHaveText(/(?:^|[^\d])0\.0%(?!\d)/, { timeout: 30_000 })
   await page.getByTestId('forecast-scale').getByRole('radio', { name: '로그' }).check({ force: true })
   await expect(page.getByTestId('forecast-clipped')).toContainText('그리지 않습니다')
   await page.getByTestId('forecast-scale').getByRole('radio', { name: '선형' }).check({ force: true })
@@ -226,62 +201,60 @@ test('says what a log axis leaves out once some paths have run out, and offers a
 /** A pension, a fixed-return deposit, a stand-in ETF and a second range of spending, added on the phone. */
 async function addEverything(page: Page): Promise<void> {
   await page.getByTestId('fc-add-pension').click()
-  await type(page, 'fc-asset-a2-amount', '30000000')
+  await typeForecastField(page, 'fc-asset-a2-amount', '30000000')
   await page.getByTestId('fc-asset-a2-portfolio').selectOption({ index: 1 })
-  await type(page, 'fc-asset-a2-access', '60')
-  await type(page, 'fc-asset-a2-contribution', '300000')
+  await typeForecastField(page, 'fc-asset-a2-access', '60')
+  await typeForecastField(page, 'fc-asset-a2-contribution', '300000')
   await page.getByTestId('fc-asset-a2-source').selectOption('employer')
   await page.getByTestId('fc-add-asset').click()
-  await type(page, 'fc-asset-a3-amount', '20000000')
+  await typeForecastField(page, 'fc-asset-a3-amount', '20000000')
   await page.getByTestId('fc-asset-a3-growth').selectOption('fixed')
-  await type(page, 'fc-asset-a3-rate', '3')
+  await typeForecastField(page, 'fc-asset-a3-rate', '3')
   await page.getByTestId('fc-add-asset').click()
-  await type(page, 'fc-asset-a4-amount', '10000000')
+  await typeForecastField(page, 'fc-asset-a4-amount', '10000000')
   await page.getByTestId('fc-asset-a4-growth').selectOption('proxy')
   await page.getByTestId('fc-asset-a4-proxy').selectOption({ index: 1 })
   await page.getByTestId('fc-add-income').click()
   await page.getByTestId('fc-income-i2-kind').selectOption('pension')
-  await type(page, 'fc-income-i2-amount', '800000')
+  await typeForecastField(page, 'fc-income-i2-amount', '800000')
   await page.getByTestId('fc-income-i2-from-mode').selectOption('age')
-  await type(page, 'fc-income-i2-from', '65')
+  await typeForecastField(page, 'fc-income-i2-from', '65')
   await page.getByTestId('fc-add-expense').click()
-  await type(page, 'fc-expense-e2-amount', '500000')
+  await typeForecastField(page, 'fc-expense-e2-amount', '500000')
   await page.getByTestId('fc-expense-e2-to-mode').selectOption('retirement')
 }
 
-for (const viewport of [{ width: 768, height: 1024 }]) {
-  test(`adds, edits and deletes items at ${viewport.width}px without overflow`, async ({ page }) => {
-    await page.setViewportSize(viewport)
-    await openForecast(page)
-    await fillPlan(page)
-    await addEverything(page)
-    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
-    await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
-    await expect(page.getByTestId('fc-asset-a3-warning')).toContainText('「재료와 한계」')
-    await expect(page.getByTestId('fc-asset-a4-warning')).toContainText('대체 가정')
-    // The pinned display leaves the input pane room for at least a field.
-    const room = await page.evaluate(() => document.querySelector('[data-testid="forecast"] .panels')!.clientHeight)
-    expect(room, 'room for the inputs').toBeGreaterThan(90)
-    expect(await overflowOffenders(page), 'input panel').toEqual([])
+test(`adds, edits and deletes items at ${TABLET.width}px without overflow`, async ({ page }) => {
+  await page.setViewportSize(TABLET)
+  await openForecast(page)
+  await fillPlan(page)
+  await addEverything(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await expect(page.getByTestId('fc-asset-a3-warning')).toContainText('「재료와 한계」')
+  await expect(page.getByTestId('fc-asset-a4-warning')).toContainText('대체 가정')
+  // The pinned display leaves the input pane room for at least a field.
+  const room = await page.evaluate(() => document.querySelector('[data-testid="forecast"] .panels')!.clientHeight)
+  expect(room, 'room for the inputs').toBeGreaterThan(90)
+  expect(await overflowOffenders(page), 'input panel').toEqual([])
 
-    await page.locator('#fc-key-result').click()
-    await expect(page.getByTestId('forecast-limits')).toContainText('위험이 작게')
-    await expect(page.getByTestId('forecast-limits')).toContainText('대체 가정')
-    await expect(page.getByTestId('forecast-limits')).toContainText('건강보험료')
-    expect(await overflowOffenders(page), 'result panel').toEqual([])
-    await page.locator('#fc-key-input').click()
+  await page.locator('#fc-key-result').click()
+  await expect(page.getByTestId('forecast-limits')).toContainText('위험이 작게')
+  await expect(page.getByTestId('forecast-limits')).toContainText('대체 가정')
+  await expect(page.getByTestId('forecast-limits')).toContainText('건강보험료')
+  expect(await overflowOffenders(page), 'result panel').toEqual([])
+  await page.locator('#fc-key-input').click()
 
-    const before = await page.getByTestId('forecast-success').textContent()
-    for (const id of ['fc-asset-a4', 'fc-asset-a3', 'fc-income-i2', 'fc-expense-e2', 'fc-asset-a2']) {
-      await page.getByTestId(`${id}-remove`).click()
-      await expect(page.getByTestId(id)).toHaveCount(0)
-    }
-    await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
-    await expect(page.getByTestId('forecast-success')).toContainText('%')
-    expect(before).toContain('%')
-    expect(await overflowOffenders(page), 'after deleting').toEqual([])
-  })
-}
+  const before = await page.getByTestId('forecast-success').textContent()
+  for (const id of ['fc-asset-a4', 'fc-asset-a3', 'fc-income-i2', 'fc-expense-e2', 'fc-asset-a2']) {
+    await page.getByTestId(`${id}-remove`).click()
+    await expect(page.getByTestId(id)).toHaveCount(0)
+  }
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-success')).toContainText('%')
+  expect(before).toContain('%')
+  expect(await overflowOffenders(page), 'after deleting').toEqual([])
+})
 
 test('says why when the data is missing', async ({ page }) => {
   await page.route('**/data/dataset.json', (route) => route.fulfill({ status: 404, body: '' }))
@@ -345,110 +318,106 @@ for (const viewport of VIEWPORTS) {
 
 const earliest = (page: Page) => page.getByTestId('forecast-earliest')
 
-for (const viewport of [{ width: 768, height: 1024 }]) {
-  test(`adds, compares and deletes scenarios at ${viewport.width}px`, async ({ page }) => {
-    test.setTimeout(180_000)
-    await page.setViewportSize(viewport)
-    await openForecast(page)
-    await fillPlan(page)
-    await page.getByTestId('fc-add-scenario').click()
-    await page.getByTestId('fc-add-scenario').click()
-    await expect(page.getByTestId('fc-add-scenario')).toHaveCount(0)
-    await page.getByTestId('fc-scenario-s2-kind').selectOption('custom')
-    await page.getByTestId('fc-scenario-s2-when').selectOption('age')
-    // Incomplete, so left out: the base plan and the finished scenario are still compared.
-    await page.locator('#fc-key-result').click()
-    await expect(page.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByTestId('forecast-compare').locator('thead th')).toHaveCount(3)
-    await page.locator('#fc-key-input').click()
+test(`adds, compares and deletes scenarios at ${TABLET.width}px`, async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize(TABLET)
+  await openForecast(page)
+  await fillPlan(page)
+  await page.getByTestId('fc-add-scenario').click()
+  await page.getByTestId('fc-add-scenario').click()
+  await expect(page.getByTestId('fc-add-scenario')).toHaveCount(0)
+  await page.getByTestId('fc-scenario-s2-kind').selectOption('custom')
+  await page.getByTestId('fc-scenario-s2-when').selectOption('age')
+  // Incomplete, so left out: the base plan and the finished scenario are still compared.
+  await page.locator('#fc-key-result').click()
+  await expect(page.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByTestId('forecast-compare').locator('thead th')).toHaveCount(3)
+  await page.locator('#fc-key-input').click()
 
-    await type(page, 'fc-scenario-s2-age', '50')
-    await type(page, 'fc-scenario-s2-drop', '40')
-    await type(page, 'fc-scenario-s2-months', '12')
-    await expect(page.getByTestId('fc-scenario-s2')).toContainText('초단기 국채')
-    expect(await overflowOffenders(page), 'input panel').toEqual([])
+  await typeForecastField(page, 'fc-scenario-s2-age', '50')
+  await typeForecastField(page, 'fc-scenario-s2-drop', '40')
+  await typeForecastField(page, 'fc-scenario-s2-months', '12')
+  await expect(page.getByTestId('fc-scenario-s2')).toContainText('초단기 국채')
+  expect(await overflowOffenders(page), 'input panel').toEqual([])
 
-    await page.locator('#fc-key-result').click()
-    const panel = page.getByTestId('forecast-scenarios')
-    await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(4, { timeout: 60_000 })
-    await expect(panel).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
-    await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
-    await expect(panel.getByTestId('forecast-scenario-condition')).toContainText('반드시 온다면')
-    await expect(panel.getByTestId('forecast-scenario-condition')).toContainText('이미 들어')
-    await expect(panel.getByTestId('forecast-compare-success-main')).toContainText('%p')
-    await expect(panel.getByTestId('forecast-compare-age-main')).toContainText('세')
-    await expect(panel.getByTestId('forecast-compare-end-p50')).toContainText('원')
-    await expect(panel.getByTestId('forecast-crash-s1')).toContainText('환율 효과')
-    await expect(panel.getByTestId('forecast-compare-chart').locator('canvas').first()).toBeVisible()
-    expect(await overflowOffenders(page), 'comparison').toEqual([])
+  await page.locator('#fc-key-result').click()
+  const panel = page.getByTestId('forecast-scenarios')
+  await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(4, { timeout: 60_000 })
+  await expect(panel).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
+  await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
+  await expect(panel.getByTestId('forecast-scenario-condition')).toContainText('반드시 온다면')
+  await expect(panel.getByTestId('forecast-scenario-condition')).toContainText('이미 들어')
+  await expect(panel.getByTestId('forecast-compare-success-main')).toContainText('%p')
+  await expect(panel.getByTestId('forecast-compare-age-main')).toContainText('세')
+  await expect(panel.getByTestId('forecast-compare-end-p50')).toContainText('원')
+  await expect(panel.getByTestId('forecast-crash-s1')).toContainText('환율 효과')
+  await expect(panel.getByTestId('forecast-compare-chart').locator('canvas').first()).toBeVisible()
+  expect(await overflowOffenders(page), 'comparison').toEqual([])
 
-    await page.locator('#fc-key-input').click()
-    await page.getByTestId('fc-scenario-s2-remove').click()
-    await page.locator('#fc-key-result').click()
-    await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(3, { timeout: 60_000 })
-    await page.locator('#fc-key-input').click()
-    await page.getByTestId('fc-scenario-s1-remove').click()
-    await expect(page.getByTestId('forecast-scenarios')).toHaveCount(0)
-    // A scenario with a value still to be typed is not "being computed".
-    await page.getByTestId('fc-add-scenario').click()
-    await page.getByTestId('fc-scenario-s1-kind').selectOption('custom')
-    await page.locator('#fc-key-result').click()
-    await expect(page.getByTestId('forecast-scenarios-incomplete')).toBeVisible()
-    await expect(page.getByTestId('forecast-compare')).toHaveCount(0)
-  })
-}
+  await page.locator('#fc-key-input').click()
+  await page.getByTestId('fc-scenario-s2-remove').click()
+  await page.locator('#fc-key-result').click()
+  await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(3, { timeout: 60_000 })
+  await page.locator('#fc-key-input').click()
+  await page.getByTestId('fc-scenario-s1-remove').click()
+  await expect(page.getByTestId('forecast-scenarios')).toHaveCount(0)
+  // A scenario with a value still to be typed is not "being computed".
+  await page.getByTestId('fc-add-scenario').click()
+  await page.getByTestId('fc-scenario-s1-kind').selectOption('custom')
+  await page.locator('#fc-key-result').click()
+  await expect(page.getByTestId('forecast-scenarios-incomplete')).toBeVisible()
+  await expect(page.getByTestId('forecast-compare')).toHaveCount(0)
+})
 
-for (const viewport of [{ width: 768, height: 1024 }]) {
-  test(`enters homes, says when a purchase cannot be paid for and compares other homes at ${viewport.width}px`, async ({ page }) => {
-    test.setTimeout(180_000)
-    await page.setViewportSize(viewport)
-    await openForecast(page)
-    await expect(page.getByTestId('forecast')).not.toContainText('아직 계산하지 않습니다')
-    await expect(page.getByTestId('fc-housing-note')).toContainText('지출 항목에는 넣지 않습니다')
-    await fillPlan(page)
+test(`enters homes, says when a purchase cannot be paid for and compares other homes at ${TABLET.width}px`, async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize(TABLET)
+  await openForecast(page)
+  await expect(page.getByTestId('forecast')).not.toContainText('아직 계산하지 않습니다')
+  await expect(page.getByTestId('fc-housing-note')).toContainText('지출 항목에는 넣지 않습니다')
+  await fillPlan(page)
 
-    // today's home, then a purchase far beyond the money there is
-    await page.getByTestId('fc-stay-add').click()
-    await expect(page.getByTestId('fc-stay-h1')).toContainText('지금 사는 곳')
-    await expect(page.getByTestId('fc-stay-h1-from')).toHaveCount(0)
-    await page.getByTestId('fc-stay-h1-kind').selectOption('monthlyRent')
-    await type(page, 'fc-stay-h1-deposit', '10000000')
-    await type(page, 'fc-stay-h1-rent', '700000')
-    await page.getByTestId('fc-stay-add').click()
-    await type(page, 'fc-stay-h2-from', '36')
-    await page.getByTestId('fc-stay-h2-kind').selectOption('own')
-    await type(page, 'fc-stay-h2-price', '9000000000')
-    await type(page, 'fc-stay-h2-acquisition', '1.5')
-    await type(page, 'fc-stay-h2-holding', '0.3')
-    await page.getByTestId('fc-stay-h2').getByText('대출', { exact: true }).click()
-    await expect(page.getByTestId('fc-stay-h2-loan')).toBeChecked()
-    await type(page, 'fc-stay-h2-loan-amount', '100000000')
-    await type(page, 'fc-stay-h2-loan-rate', '4')
-    await type(page, 'fc-stay-h2-loan-months', '360')
+  // today's home, then a purchase far beyond the money there is
+  await page.getByTestId('fc-stay-add').click()
+  await expect(page.getByTestId('fc-stay-h1')).toContainText('지금 사는 곳')
+  await expect(page.getByTestId('fc-stay-h1-from')).toHaveCount(0)
+  await page.getByTestId('fc-stay-h1-kind').selectOption('monthlyRent')
+  await typeForecastField(page, 'fc-stay-h1-deposit', '10000000')
+  await typeForecastField(page, 'fc-stay-h1-rent', '700000')
+  await page.getByTestId('fc-stay-add').click()
+  await typeForecastField(page, 'fc-stay-h2-from', '36')
+  await page.getByTestId('fc-stay-h2-kind').selectOption('own')
+  await typeForecastField(page, 'fc-stay-h2-price', '9000000000')
+  await typeForecastField(page, 'fc-stay-h2-acquisition', '1.5')
+  await typeForecastField(page, 'fc-stay-h2-holding', '0.3')
+  await page.getByTestId('fc-stay-h2').getByText('대출', { exact: true }).click()
+  await expect(page.getByTestId('fc-stay-h2-loan')).toBeChecked()
+  await typeForecastField(page, 'fc-stay-h2-loan-amount', '100000000')
+  await typeForecastField(page, 'fc-stay-h2-loan-rate', '4')
+  await typeForecastField(page, 'fc-stay-h2-loan-months', '360')
 
-    // a scenario that keeps renting instead, with no crash
-    await page.getByTestId('fc-add-scenario').click()
-    await page.getByTestId('fc-scenario-s1').getByText('폭락 넣기').click()
-    await expect(page.getByTestId('fc-scenario-s1-nothing')).toBeVisible()
-    await page.getByTestId('fc-scenario-s1').getByText('거주 방식 바꾸기').click()
-    await page.getByTestId('fc-scenario-s1-stay-h2-remove').click()
-    expect(await overflowOffenders(page), 'input panel').toEqual([])
+  // a scenario that keeps renting instead, with no crash
+  await page.getByTestId('fc-add-scenario').click()
+  await page.getByTestId('fc-scenario-s1').getByText('폭락 넣기').click()
+  await expect(page.getByTestId('fc-scenario-s1-nothing')).toBeVisible()
+  await page.getByTestId('fc-scenario-s1').getByText('거주 방식 바꾸기').click()
+  await page.getByTestId('fc-scenario-s1-stay-h2-remove').click()
+  expect(await overflowOffenders(page), 'input panel').toEqual([])
 
-    await page.locator('#fc-key-result').click()
-    await expect(page.getByTestId('forecast-shortfall')).toContainText('100.0%', { timeout: 60_000 })
-    await expect(page.getByTestId('forecast-housing')).toContainText('순자산')
-    await expect(page.getByTestId('forecast-limits')).toContainText('집값의 오르내림')
-    const panel = page.getByTestId('forecast-scenarios')
-    await expect(panel.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
-    await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
-    await expect(panel.getByTestId('forecast-compare-networth')).toContainText('원')
-    await expect(panel.getByTestId('forecast-compare-shortfall')).toContainText('100.0%')
-    await expect(panel.getByTestId('forecast-scenario-what-s1')).toContainText('월세')
-    await expect(panel.getByTestId('forecast-scenario-condition')).toHaveCount(0)
-    await expect(page.getByTestId('forecast-years')).toContainText('집')
-    expect(await overflowOffenders(page), 'result panel').toEqual([])
-  })
-}
+  await page.locator('#fc-key-result').click()
+  await expect(page.getByTestId('forecast-shortfall')).toContainText('100.0%', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-housing')).toContainText('순자산')
+  await expect(page.getByTestId('forecast-limits')).toContainText('집값의 오르내림')
+  const panel = page.getByTestId('forecast-scenarios')
+  await expect(panel.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
+  await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
+  await expect(panel.getByTestId('forecast-compare-networth')).toContainText('원')
+  await expect(panel.getByTestId('forecast-compare-shortfall')).toContainText('100.0%')
+  await expect(panel.getByTestId('forecast-scenario-what-s1')).toContainText('월세')
+  await expect(panel.getByTestId('forecast-scenario-condition')).toHaveCount(0)
+  await expect(page.getByTestId('forecast-years')).toContainText('집')
+  expect(await overflowOffenders(page), 'result panel').toEqual([])
+})
 
 test('says when retirement becomes possible, with the run 2 %p lower, and shows the success rate of every age', async ({ page }) => {
   await openForecast(page)
@@ -464,18 +433,20 @@ test('says when retirement becomes possible, with the run 2 %p lower, and shows 
   await expect(rows).toHaveCount(95 - 35)
   // Every rate comes with the error from the number of paths.
   await expect(rows.first().locator('td, th').nth(2)).toContainText('~')
-  // The answer is the first age of the table at or above the threshold.
+  // The answer is the first age of the table at or above the threshold, with ages listed in ascending order.
   const rates = await rows.evaluateAll((trs) => trs.map((tr) => [tr.children[0]!.textContent!, parseFloat(tr.children[1]!.textContent!)] as const))
+  const ages = rates.map(([label]) => Number.parseInt(label, 10))
+  expect(ages).toEqual([...ages].sort((a, b) => a - b))
   expect(rates.find(([, rate]) => rate >= 90)![0]).toBe(`${found}세`)
 
   // Nothing reaches a higher bar than these paths can give, and a lower one comes no later.
-  await type(page, 'fc-threshold', '0.1')
+  await typeForecastField(page, 'fc-threshold', '0.1')
   await expect(page.getByTestId('forecast-earliest-lowered')).toContainText('기준 0.1%', { timeout: 60_000 })
   await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false')
 
   await expect(page.getByTestId('forecast-fi')).toContainText('절반')
   await expect(page.getByTestId('forecast-limits')).toContainText('이른 은퇴에는 낙관적')
-  await type(page, 'fc-fi-multiple', '1000')
+  await typeForecastField(page, 'fc-fi-multiple', '1000')
   await expect(page.getByTestId('forecast-fi')).toContainText('1000배', { timeout: 30_000 })
   await expect(page.getByTestId('forecast-fi')).toContainText('끝 나이까지 닿지 않음')
   // No sentence picks an age or a mix for the owner.
@@ -485,10 +456,10 @@ test('says when retirement becomes possible, with the run 2 %p lower, and shows 
 test('says that now already works, and that no age reaches the threshold', async ({ page }) => {
   await openForecast(page)
   await fillPlan(page)
-  await type(page, 'fc-asset-a1-amount', '100000000000')
+  await typeForecastField(page, 'fc-asset-a1-amount', '100000000000')
   await expect(earliest(page)).toHaveText('지금 바로 가능', { timeout: 60_000 })
-  await type(page, 'fc-asset-a1-amount', '1000000')
-  await type(page, 'fc-expense-e1-amount', '100000000')
+  await typeForecastField(page, 'fc-asset-a1-amount', '1000000')
+  await typeForecastField(page, 'fc-expense-e1-amount', '100000000')
   await expect(earliest(page)).toHaveText('90% 이상인 나이 없음', { timeout: 60_000 })
 })
 
@@ -497,12 +468,12 @@ test('says that a monthly investment has nowhere to go, and that a pension past 
   await fillPlan(page)
   await expect(page.getByTestId('fc-no-investment')).toHaveCount(0)
   await page.getByTestId('fc-asset-a1-remove').click()
-  await type(page, 'fc-monthly-investment', '500000')
+  await typeForecastField(page, 'fc-monthly-investment', '500000')
   await expect(page.getByTestId('fc-no-investment')).toContainText('월 투자액은 쓰이지 않습니다')
   await page.getByTestId('fc-add-pension').click()
-  await type(page, 'fc-asset-a1-access', '94')
+  await typeForecastField(page, 'fc-asset-a1-access', '94')
   await expect(page.getByTestId('fc-asset-a1-never-opens')).toHaveCount(0)
-  await type(page, 'fc-asset-a1-access', '95')
+  await typeForecastField(page, 'fc-asset-a1-access', '95')
   await expect(page.getByTestId('fc-asset-a1-never-opens')).toContainText('지출에 쓰이지 않습니다')
 })
 
@@ -510,14 +481,7 @@ test('shows the first result while the retirement search is still running, and d
   await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   // The forecast's worker asks for the engine first; the search's worker is held back, so its answer stays pending.
-  let release = () => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  let asked = 0
-  await page.route('**/*.wasm', async (route) => {
-    asked += 1
-    if (asked > 1) await held
-    await route.fallback()
-  })
+  const release = await holdLaterWasm(page)
   await goTab(page, 'forecast')
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
@@ -530,32 +494,25 @@ test('shows the first result while the retirement search is still running, and d
   const found = await earliest(page).textContent()
 
   // An incomplete plan cannot be searched: the answer stays, dimmed.
-  await type(page, 'fc-asset-a1-amount', '')
+  await typeForecastField(page, 'fc-asset-a1-amount', '')
   await expect(answer).toHaveAttribute('data-stale', 'true')
   await expect(earliest(page)).toHaveText(found!)
-  await type(page, 'fc-asset-a1-amount', ASSET)
+  await typeForecastField(page, 'fc-asset-a1-amount', ASSET)
   await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
 })
 
 test('says on the first line that the search failed, and drops that once the plan on screen has an answer again', async ({ page }) => {
-  // Lets the test kill the search's worker when it is next asked.
-  await page.addInitScript(() => {
-    const post = Worker.prototype.postMessage
-    Worker.prototype.postMessage = function (this: Worker, message: { options?: { retirementSearch?: boolean } }, ...rest: unknown[]) {
-      if (message?.options?.retirementSearch && (window as { failSearch?: boolean }).failSearch) setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'killed by the test' })))
-      else (post as (...args: unknown[]) => void).call(this, message, ...rest)
-    } as typeof post
-  })
+  const failNextSearch = await stubSearchFailure(page)
   await openForecast(page)
   await fillPlan(page)
   await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
   await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false')
   const found = await earliest(page).textContent()
 
-  await page.evaluate(() => ((window as { failSearch?: boolean }).failSearch = true))
-  await type(page, 'fc-asset-a1-amount', '1000000')
+  await failNextSearch()
+  await typeForecastField(page, 'fc-asset-a1-amount', '1000000')
   await expect(earliest(page)).toHaveText('계산하지 못했습니다', { timeout: 30_000 })
-  await type(page, 'fc-asset-a1-amount', ASSET)
+  await typeForecastField(page, 'fc-asset-a1-amount', ASSET)
   await expect(earliest(page)).toHaveText(found!, { timeout: 30_000 })
   await expect(page.getByTestId('forecast-search').getByRole('alert')).toHaveCount(0)
 })
@@ -565,14 +522,7 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
     await page.setViewportSize(viewport)
     await page.goto('/#/lab')
     await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    let asked = 0
-    await page.route('**/*.wasm', async (route) => {
-      asked += 1
-      if (asked > 1) await held
-      await route.fallback()
-    })
+    const release = await holdLaterWasm(page)
     await goTab(page, 'forecast')
     await fillPlan(page)
     await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
@@ -603,7 +553,7 @@ test('shows the tax paid as an estimate, says what it assumed, and drops it all 
   await page.keyboard.press('Escape')
 
   // A cost basis below the amount means gains to tax, and the warning about assuming it goes.
-  await type(page, 'fc-asset-a1-basis', '1000000')
+  await typeForecastField(page, 'fc-asset-a1-basis', '1000000')
   await expect(page.getByTestId('forecast-tax-basis')).toHaveCount(0, { timeout: 30_000 })
 
   await page.locator('label.switch', { hasText: '세금 계산' }).click()
@@ -618,7 +568,7 @@ test('says there is nothing to be a multiple of when the plan spends nothing', a
   await openForecast(page)
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
-  await type(page, 'fc-expense-e1-amount', '0')
+  await typeForecastField(page, 'fc-expense-e1-amount', '0')
   await expect(page.getByTestId('forecast-fi-nobasis')).toContainText('기준이 없습니다', { timeout: 30_000 })
   await expect(page.getByTestId('forecast-fi')).not.toContainText('끝 나이까지 닿지 않음')
 })
@@ -646,33 +596,11 @@ test('shows every column of the table of ages on a 1440px screen', async ({ page
   expect(hidden).toBeLessThanOrEqual(1)
 })
 
-/** Where every text of the last drawing of each canvas was put, in CSS pixels. */
-async function recordCanvasText(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const drawn = new WeakMap<HTMLCanvasElement, Map<string, { x: number; y: number }>>()
-    const of = (canvas: HTMLCanvasElement) => drawn.get(canvas) ?? drawn.set(canvas, new Map()).get(canvas)!
-    const proto = CanvasRenderingContext2D.prototype
-    const { fillText, clearRect } = proto
-    proto.fillText = function (text, x, y, maxWidth) {
-      const t = this.getTransform()
-      of(this.canvas).set(String(text), { x: (t.a * x + t.e) / devicePixelRatio, y: (t.d * y + t.f) / devicePixelRatio })
-      return maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth)
-    }
-    proto.clearRect = function (x, y, w, h) {
-      if (w >= this.canvas.width / devicePixelRatio && h >= this.canvas.height / devicePixelRatio) drawn.get(this.canvas)?.clear()
-      return clearRect.call(this, x, y, w, h)
-    }
-    Object.assign(window, {
-      canvasText: (canvas: HTMLCanvasElement) => [...(drawn.get(canvas) ?? [])].map(([text, at]) => ({ text, ...at })),
-    })
-  })
-}
-
 /** The smallest vertical distance between two amounts of the chart's value axis, and how many it draws. */
 const amountAxis = (page: Page) =>
   page.getByTestId('forecast-chart').locator('canvas').first().evaluate((canvas) => {
-    const read = (window as unknown as { canvasText(c: HTMLCanvasElement): { text: string; y: number }[] }).canvasText
-    const ys = read(canvas as HTMLCanvasElement).filter((t) => t.text.endsWith('원')).map((t) => t.y).sort((a, b) => a - b)
+    const read = (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText
+    const ys = read(canvas as HTMLCanvasElement).filter(([label]) => label.endsWith('원')).map(([, y]) => y).sort((a, b) => a - b)
     return { count: ys.length, gap: Math.min(Infinity, ...ys.slice(1).map((y, i) => y - ys[i]!)) }
   })
 
@@ -682,13 +610,15 @@ test('keeps the amounts of the value axis apart on a short 768px screen, and lea
   await openForecast(page)
   await fillPlan(page)
   // Amounts that spread the log axis over several decades.
-  await type(page, 'fc-asset-a1-amount', '10000000000')
+  await typeForecastField(page, 'fc-asset-a1-amount', '10000000000')
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
   for (const scale of ['로그', '선형']) {
     await page.getByTestId('forecast-scale').getByRole('radio', { name: scale }).check({ force: true })
-    await expect.poll(async () => (await amountAxis(page)).count).toBeGreaterThanOrEqual(2)
-    await expect.poll(async () => (await amountAxis(page)).gap).toBeGreaterThanOrEqual(12)
+    await expect.poll(async () => {
+      const axis = await amountAxis(page)
+      return axis.count >= 2 && Number.isFinite(axis.gap) && axis.gap >= 12
+    }).toBe(true)
   }
   const pane = (await page.locator('.forecast .panels').boundingBox())!
   expect(pane.height).toBeGreaterThanOrEqual(44)
@@ -706,7 +636,7 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[3]]) {
     await openForecast(page)
     await fillPlan(page)
     // Large amounts make the widest cells.
-    await type(page, 'fc-asset-a1-amount', '99999999999')
+    await typeForecastField(page, 'fc-asset-a1-amount', '99999999999')
     await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
     const result = page.locator('#fc-key-result')
     if (await result.isVisible()) await result.click()
@@ -740,12 +670,12 @@ test('says which dividends are unknown, and that a cost is not used for nothing 
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   await page.getByTestId('fc-asset-a1-growth').selectOption('fixed')
-  await type(page, 'fc-asset-a1-rate', '3')
+  await typeForecastField(page, 'fc-asset-a1-rate', '3')
   await expect(page.getByTestId('forecast-next12-unknown')).toContainText('투자자산')
   await expect(page.getByTestId('forecast-next12').locator('tbody tr').first()).toContainText('모름')
   await expect(page.getByTestId('forecast-years')).toContainText('배당 모름')
   await page.getByTestId('fc-asset-a1-growth').selectOption('portfolio')
   await expect(page.getByTestId('fc-asset-a1-basis-unused')).toHaveCount(0)
-  await type(page, 'fc-asset-a1-amount', '0')
+  await typeForecastField(page, 'fc-asset-a1-amount', '0')
   await expect(page.getByTestId('fc-asset-a1-basis-unused')).toContainText('쓰이지 않습니다')
 })

@@ -13,6 +13,7 @@
 
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { servePerfData } from './fixtures/perf-data'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -96,12 +97,7 @@ function summarise(label: string, samples: Sample[]): Record<string, number | st
 
 test('@perf input latency: weights and options', async ({ page }, testInfo) => {
   test.setTimeout(240_000)
-  if (REAL_DIR) {
-    // Registered after the fixture's routes, so these win: the real files, served read only.
-    for (const file of ['dataset.json', 'manifest.json']) {
-      await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${REAL_DIR}/${file}`, contentType: 'application/json' }))
-    }
-  }
+  await servePerfData(page, REAL_DIR)
 
   await page.goto('/')
   await expect(page.getByTestId('kpi-headline')).toBeVisible()
@@ -141,14 +137,11 @@ test('@perf input latency: weights and options', async ({ page }, testInfo) => {
   // QQQM + SGOV hold 65 together (50 + 15). Each pair moves the first slider, which leaves the sum off 100 and the screen on
   // its last good result, then the second, which makes the sum 100 again and is the edit a user waits for.
   const splits = Array.from({ length: 32 }, (_, i) => 30 + ((i * 7) % 31))
-  let current = 50
   for (const qqqm of splits) {
-    if (qqqm === current) continue
     weightAll.push(await measure(page, () => slider('QQQM').fill(String(qqqm))))
     const completing = await measure(page, () => slider('SGOV').fill(String(65 - qqqm)))
     weightAll.push(completing)
     weightValid.push(completing)
-    current = qqqm
   }
   await expect(card.getByTestId('weight-total')).toContainText('100')
 
