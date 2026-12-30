@@ -355,3 +355,110 @@ def test_post_promote_log_failure_does_not_overwrite_ok_record(project):
     record = read_json(project.reports_dir / "last_run.json")
     assert record["status"] == "ok"
     assert record["error"] is None
+
+
+@pytest.mark.parametrize("raw_pid", ["0", "-1", "-12345", "not-a-pid"])
+def test_update_lock_treats_non_positive_and_invalid_pid_as_dead(tmp_path, raw_pid):
+    """PID 0 and negative PIDs must not be passed to os.kill as process-group probes."""
+    layout = Layout(tmp_path)
+    layout.lock_path.parent.mkdir(parents=True, exist_ok=True)
+    layout.lock_path.write_text(raw_pid, encoding="utf-8")
+    with update_lock(layout):
+        assert int(layout.lock_path.read_text(encoding="utf-8")) == os.getpid()
+    assert not layout.lock_path.exists()
+
+
+def test_update_lock_waits_briefly_for_empty_lock_from_legacy_writer(tmp_path):
+    """If an empty lock file receives a live PID within the grace window, do not steal it."""
+    layout = Layout(tmp_path)
+    layout.lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = layout.lock_path.open("w", encoding="utf-8")
+
+    def delayed_write():
+        time.sleep(0.02)
+        handle.write(str(os.getpid()))
+        handle.flush()
+        handle.close()
+
+    writer = threading.Thread(target=delayed_write)
+    writer.start()
+    try:
+        with pytest.raises(UpdateLocked):
+            with update_lock(layout):
+                pytest.fail("must not steal a lock while a live PID is being written")
+    finally:
+        writer.join(timeout=2)
+    assert layout.lock_path.read_text(encoding="utf-8") == str(os.getpid())
+
+
+def test_update_lock_takes_over_permanently_empty_lock(tmp_path):
+    """A lock file that stays empty past the grace window is taken over so updates do not wedge."""
+    layout = Layout(tmp_path)
+    layout.lock_path.parent.mkdir(parents=True, exist_ok=True)
+    layout.lock_path.write_text("", encoding="utf-8")
+    with update_lock(layout):
+        assert int(layout.lock_path.read_text(encoding="utf-8")) == os.getpid()
+    assert not layout.lock_path.exists()
+
+
+def test_run_update_reports_incomplete_recovery_when_journal_remains(project, monkeypatch):
+    """When rollback fails and leaves promote_journal.json behind, logs and last_run.json must say recovery is incomplete."""
+    target_rel = "public/data/dataset.json"
+    leftover = project.raw_dir / "old_leftover.parquet"
+    leftover.write_text("leftover-bytes", encoding="utf-8")
+    original_dataset = (project.root / target_rel).read_text(encoding="utf-8")
+    real_replace = os.replace
+    interrupted = False
+
+    def fail_during_leftover_rollback(src, dst):
+        nonlocal interrupted
+        if interrupted and Path(dst) == leftover:
+            raise OSError("rollback io error on leftover")
+        real_replace(src, dst)
+        if not interrupted and Path(src) == leftover:
+            interrupted = True
+            raise KeyboardInterrupt
+
+    lines: list[str] = []
+    monkeypatch.setattr(run_module.os, "replace", fail_during_leftover_rollback)
+    stage, _ = _make_stage(project.root, files={target_rel: '{"v": "new"}'})
+    with pytest.raises(OSError, match="rollback io error on leftover"):
+        promote(stage, project)
+
+    # Also verify run_update's user-facing guidance when rollback fails and leaves the journal behind.
+    assert project.promote_journal_path.exists()
+    monkeypatch.setattr(run_module.os, "replace", real_replace)
+    assert recover_interrupted_promote(project, quiet) is True
+    assert not project.promote_journal_path.exists()
+    assert leftover.read_text(encoding="utf-8") == "leftover-bytes"
+    assert (project.root / target_rel).read_text(encoding="utf-8") == original_dataset
+
+    # Now trigger the same failure through run_update() and verify the message and last_run.json.
+    real_restore = run_module._restore_targets
+
+    def fail_restore(layout, backup_root, targets, original_ids=None):
+        raise OSError("rollback failed")
+
+    monkeypatch.setattr(run_module, "_restore_targets", fail_restore)
+    def interrupt_manifest(src, dst):
+        real_replace(src, dst)
+        if str(dst).endswith("manifest.json") and ".staging" not in str(dst):
+            raise RuntimeError("promote boom")
+    monkeypatch.setattr(run_module.os, "replace", interrupt_manifest)
+    code = run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=LATER, log=lines.append)
+
+    assert code == 1
+    assert project.promote_journal_path.exists()
+    assert any("복구 미완료" in line and "다음 실행이 저널로 복구" in line for line in lines), lines
+    assert not any("그대로 둠" in line for line in lines), lines
+    record = read_json(project.reports_dir / "last_run.json")
+    assert record["status"] == "failed"
+    assert "복구 미완료" in record["error"] and ".promote_journal.json" in record["error"]
+
+    # Next run recovers from the leftover journal before deleting the stage and succeeds.
+    monkeypatch.setattr(run_module, "_restore_targets", real_restore)
+    monkeypatch.setattr(run_module.os, "replace", real_replace)
+    assert recover_interrupted_promote(project, quiet) is True
+    assert not project.promote_journal_path.exists()
+    assert (project.root / target_rel).read_text(encoding="utf-8") == original_dataset
+

@@ -10,6 +10,7 @@ import shutil
 import signal
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,9 @@ def _pid_is_alive(raw: str) -> bool:
         pid = int(raw.strip())
     except ValueError:
         return False
+    # os.kill(0, 0) and negative PIDs signal process groups, not a single lock owner.
+    if pid <= 0:
+        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -56,6 +60,11 @@ def _pid_is_alive(raw: str) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _read_lock_content(fd: int) -> str:
+    os.lseek(fd, 0, os.SEEK_SET)
+    return os.read(fd, 64).decode("utf-8", errors="replace")
 
 
 def _write_temp_lock(directory: Path) -> Path:
@@ -104,7 +113,20 @@ def update_lock(layout: Layout):
                         continue
                     if _file_id(current) != _file_id(os.fstat(fd)):
                         continue
-                    content = os.read(fd, 64).decode("utf-8", errors="replace")
+                    content = _read_lock_content(fd)
+                    if not content.strip():
+                        # Brief grace window for legacy/shell writers that create the file before writing their PID.
+                        for _ in range(5):
+                            time.sleep(0.01)
+                            content = _read_lock_content(fd)
+                            if content.strip():
+                                break
+                        try:
+                            current = os.lstat(path)
+                        except FileNotFoundError:
+                            continue
+                        if _file_id(current) != _file_id(os.fstat(fd)):
+                            continue
                     if _pid_is_alive(content):
                         raise UpdateLocked(f"다른 업데이트가 실행 중: {path}") from None
                     # Replace under flock on the dead inode so racing takers cannot unlink a winner's new lock.
@@ -499,7 +521,12 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
             with contextlib.suppress(Exception):
                 log(f"데이터 승격은 완료됐으나 후처리 중 오류 발생(data/normalized와 public/data는 이미 갱신됨). 원인: {detail}")
             return 1
-        record["error"] = f"{type(exc).__name__}: {exc}"
+        detail = f"{type(exc).__name__}: {exc}"
+        journal_left = layout.promote_journal_path.exists()
+        if journal_left:
+            record["error"] = f"복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 복구): {detail}"
+        else:
+            record["error"] = detail
         if ctx is not None:
             record["attempts"] = ctx.attempts
         if report is not None:
@@ -508,11 +535,19 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
                 log(f"  실패 {failure['name']}: {failure['detail']}")
         record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         _record_run(layout, record)
-        log(f"업데이트 실패, data/normalized와 public/data는 그대로 둠. 원인: {record['error']}")
+        if journal_left:
+            log(f"업데이트 실패, 복구 미완료({layout.promote_journal_path} 남음). 다음 실행이 저널로 복구함. 원인: {record['error']}")
+        else:
+            log(f"업데이트 실패, data/normalized와 public/data는 그대로 둠. 원인: {record['error']}")
         return 1
     except BaseException as exc:  # Ctrl-C or SIGTERM: promote has already rolled back, so say what happened and keep exiting
         if not recorded:
-            prefix = "승격 후 중단됨" if promoted else "중단됨"
+            if promoted:
+                prefix = "승격 후 중단됨"
+            elif layout.promote_journal_path.exists():
+                prefix = f"중단됨, 복구 미완료(다음 실행이 {layout.promote_journal_path.name}로 복구)"
+            else:
+                prefix = "중단됨"
             record["error"] = f"{prefix}: {type(exc).__name__}"
             record["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
             with contextlib.suppress(Exception):
