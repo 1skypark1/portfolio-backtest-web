@@ -340,7 +340,7 @@ impl Gateway {
         let mut lists = lists;
         lists.read_at = self.clock.now();
         // the order lists were read after the holdings, so the holdings are read once more, after the lists (P2)
-        let holdings_again = match broker.holding_quantities() {
+        let holdings_again = match broker.holding_quantities(&*self.clock) {
             Ok(h) => h,
             Err(f) => {
                 sched_note(day, open, close, true, false);
@@ -355,7 +355,22 @@ impl Gateway {
             let core = self.core.lock().unwrap();
             closes_to_ask(&core.view, &obs.snapshot, &lists, now)
         };
-        lists.closes = ask.read(|symbols| broker.closes(symbols, &*self.clock).unwrap_or_default());
+        // A transient close error leaves the field empty for the next check (R8), but a halt must stop this check.
+        let mut close_halt = None;
+        lists.closes = ask.read(|symbols| match broker.closes(symbols, &*self.clock) {
+            Ok(c) => c,
+            Err(f @ ReadFail::Halt(_)) => {
+                close_halt = Some(f);
+                BTreeMap::new()
+            }
+            Err(ReadFail::Defer(_)) => BTreeMap::new(),
+        });
+        if let Some(f) = close_halt {
+            sched_note(day, open, close, true, false);
+            let report = self.fail_check(f, &mut notify);
+            self.send_notifications(notify);
+            return report;
+        }
 
         let report = {
             let mut core = self.core.lock().unwrap();

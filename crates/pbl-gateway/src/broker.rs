@@ -590,9 +590,11 @@ impl Broker {
     }
 
     /// Held quantities (symbol, whole shares), ascending: the cheap re-read that brackets the order lists.
-    pub fn holding_quantities(&self) -> Result<Vec<(String, u64)>, ReadFail> {
-        let clock = crate::clock::SystemGwClock;
-        let mut skew = SkewCheck::new(&clock);
+    pub fn holding_quantities(
+        &self,
+        clock: &dyn crate::clock::GwClock,
+    ) -> Result<Vec<(String, u64)>, ReadFail> {
+        let mut skew = SkewCheck::new(clock);
         let acct = self.account(&mut skew)?;
         let h = skew.track(self.api.holdings(acct, None))?.value;
         let mut out = Vec::new();
@@ -603,6 +605,7 @@ impl Broker {
             }
         }
         out.sort();
+        skew.finish()?;
         Ok(out)
     }
 
