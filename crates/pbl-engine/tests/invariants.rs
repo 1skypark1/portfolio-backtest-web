@@ -3796,11 +3796,8 @@ fn check_invariant(id: &str) {
         .filter(|v| !covered(v))
         .map(|v| format!("{} [{}] {}", v.invariant, v.case_id, v.message))
         .collect();
-    let unexpected_preview: Vec<&str> = unexpected_all
-        .iter()
-        .take(30)
-        .map(String::as_str)
-        .collect();
+    let unexpected_preview: Vec<&str> =
+        unexpected_all.iter().take(30).map(String::as_str).collect();
     let missing: Vec<String> = entries
         .iter()
         .filter(|x| {

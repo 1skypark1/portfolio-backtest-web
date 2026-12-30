@@ -41,17 +41,6 @@ async fn mismatch_after(days_without_a_check: i64) -> (Harness, String) {
     (h, id)
 }
 
-/// The owner accepts the order as the broker shows it and resumes.
-async fn clear(h: &Harness, id: &str) {
-    let (gw, id) = (h.gw.clone(), id.to_string());
-    tokio::task::spawn_blocking(move || {
-        gw.ack_order(&id).unwrap();
-        gw.resume(&[Code::ReconcileMismatch], false).unwrap();
-    })
-    .await
-    .unwrap();
-}
-
 /// What the ledger says of the order.
 fn recorded(h: &Harness, id: &str) -> (OrderState, u64) {
     let core = h.gw.core.lock().unwrap();

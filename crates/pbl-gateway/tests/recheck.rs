@@ -13,10 +13,6 @@ use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::scenarios as sc;
 use pbl_toss_fake::{Clock, Scenario};
 
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
-
 async fn reconciled(s: Scenario) -> Harness {
     let h = start(s).await;
     h.gw.propose_target(target_3()).unwrap();

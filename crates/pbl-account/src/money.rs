@@ -348,6 +348,9 @@ mod tests {
 
     #[test]
     fn from_micros_rejects_i128_min_without_panicking() {
-        assert_eq!(Decimal::from_micros(i128::MIN), Err(DecimalError::OutOfRange));
+        assert_eq!(
+            Decimal::from_micros(i128::MIN),
+            Err(DecimalError::OutOfRange)
+        );
     }
 }

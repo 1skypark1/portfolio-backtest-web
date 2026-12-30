@@ -11,17 +11,12 @@ use pbl_account::time::Millis;
 use pbl_gateway::admin::{Admin, KeyHandler};
 use pbl_gateway::clock::GwClock;
 use pbl_gateway::schedule::CheckKind;
-use pbl_toss_fake::Scenario;
 use std::sync::Arc;
 
 /// Over the 5 s by which the ledger lets a time run back.
 const WAIT: i64 = 10_000;
 const HALF_AN_HOUR: i64 = 30 * 60_000;
 const TARGET_WAIT: i64 = 72 * 3_600_000;
-
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
 
 /// The last event is of this kind and has the time after the wait, and nothing halted.
 fn recorded_after_the_wait(h: &Harness, kind: &str) {

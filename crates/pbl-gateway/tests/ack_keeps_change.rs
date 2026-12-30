@@ -64,10 +64,6 @@ async fn refused(h: &Harness) {
     );
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 /// The SPY row of the last `RECONCILE` that reported an unexplained SPY change: how far the holdings moved and how much of it the
 /// fills explained.
 fn last_report(h: &Harness) -> Option<(i64, i64)> {
@@ -201,15 +197,6 @@ async fn a_restart_after_the_ack_does_not_lose_the_change() {
         refused(&h).await;
         assert!(position_unexplained(&h), "{side}");
     }
-}
-
-/// The first day that the last CLOSED query asked for.
-fn closed_read_from(h: &Harness) -> String {
-    let queries = h.ctl.requests().into_iter().rev().map(|r| r.query);
-    let closed = queries.into_iter().find(|q| q.contains("status=CLOSED"));
-    let closed = closed.expect("a CLOSED query");
-    let from = closed.split('&').find_map(|p| p.strip_prefix("from="));
-    from.expect("never open-ended").to_string()
 }
 
 /// R4: an order of ten days ago has ended by the time of the ack, so only its fill keeps it in the window of a check: until the

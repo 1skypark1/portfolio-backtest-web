@@ -15,7 +15,7 @@ use pbl_gateway::keys::MemoryKeyStore;
 use pbl_gateway::run::{self, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
-use pbl_toss_fake::{Fault, Scenario};
+use pbl_toss_fake::Fault;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -30,10 +30,6 @@ const READS: [(&str, u32); 4] = [
     ("/api/v1/orders", 3),
     ("/api/v1/holdings", 3),
 ];
-
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
 
 /// The events since `before`, each with its time.
 fn written_since(h: &Harness, before: usize) -> Vec<(String, i64)> {

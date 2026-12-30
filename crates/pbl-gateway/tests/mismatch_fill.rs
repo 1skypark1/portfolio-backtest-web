@@ -12,17 +12,6 @@ use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::Scenario;
 use std::collections::BTreeMap;
 
-/// The unexplained changes that some RECONCILE reported, per symbol.
-fn reported(h: &Harness, symbol: &str) -> bool {
-    h.events().iter().any(|(_, _, e)| match e {
-        Event::Reconcile(r) => r
-            .positions
-            .iter()
-            .any(|p| p.symbol == symbol && p.delta_qty != p.explained_qty),
-        _ => false,
-    })
-}
-
 /// The fills that the last RECONCILE names because no order event says them.
 fn unrecorded(h: &Harness) -> BTreeMap<String, u64> {
     let last = h.events().into_iter().rev().find_map(|(_, _, e)| match e {
@@ -59,22 +48,11 @@ async fn mismatch(h: &Harness, id: &str, filled: i64) {
     h.ctl.fill_order(id, filled, "500.00");
     half_an_hour_later(h).await;
     assert_eq!(h.halt_codes(), vec![Code::ReconcileMismatch]);
-    assert!(!reported(h, "SPY"));
+    assert!(!reported_symbol(h, "SPY"));
     assert_eq!(
         unrecorded(h),
         BTreeMap::from([(id.to_string(), filled as u64)])
     );
-}
-
-/// The owner accepts the order as the broker shows it and resumes.
-async fn clear(h: &Harness, id: &str) {
-    let (gw, id) = (h.gw.clone(), id.to_string());
-    tokio::task::spawn_blocking(move || {
-        gw.ack_order(&id).unwrap();
-        gw.resume(&[Code::ReconcileMismatch], false).unwrap();
-    })
-    .await
-    .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -89,7 +67,7 @@ async fn a_fill_found_in_a_mismatch_does_not_explain_a_later_change() {
 
     let r = half_an_hour_later(&h).await;
     assert!(
-        r.proposed.is_empty() || reported(&h, "SPY"),
+        r.proposed.is_empty() || reported_symbol(&h, "SPY"),
         "a plan was proposed from a SPY transfer that an old fill explained a second time: {:?}",
         r.proposed
     );
@@ -106,7 +84,7 @@ async fn after_a_restart_the_fill_still_explains_only_its_own_share() {
 
     h.ctl.transfer_in("SPY", 1, "500.00");
     half_an_hour_later(&h).await;
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
 }
 
 /// The other direction: the lists take one of two fills back, and a second share leaves with no order.
@@ -117,7 +95,7 @@ async fn a_fill_taken_back_in_a_mismatch_does_not_explain_a_later_loss() {
 
     h.ctl.transfer_in("SPY", -1, "500.00");
     half_an_hour_later(&h).await;
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
 }
 
 /// The lists and the holdings go back together to what the order events say. An order event of the check that sees it says so, so the
@@ -131,7 +109,7 @@ async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
     // the holdings get their time to follow a fill that the lists took back, also when they seem to have followed (R7)
     assert!(half_an_hour_later(&h).await.reconcile_deferred);
     half_an_hour_later(&h).await;
-    assert!(!reported(&h, "SPY"));
+    assert!(!reported_symbol(&h, "SPY"));
     assert!(unrecorded(&h).is_empty());
     let orders = h.events().into_iter().filter_map(|(_, _, e)| match e {
         Event::OrderObserved(o) if o.order_id == id => Some(o.filled_qty),
@@ -143,7 +121,7 @@ async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
     // no mismatch stands now, so the change waits for the lists once (R7)
     assert!(half_an_hour_later(&h).await.reconcile_deferred);
     half_an_hour_later(&h).await;
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
 }
 
 /// A closed order may drop off the lists (R3). What they last showed of it stays its fill until they show it again.
@@ -155,12 +133,12 @@ async fn an_order_that_leaves_the_lists_and_comes_back_explains_nothing_again() 
     let order = h.ctl.order(&id).unwrap();
     assert!(h.ctl.remove_order(&id));
     half_an_hour_later(&h).await;
-    assert!(!reported(&h, "SPY"));
+    assert!(!reported_symbol(&h, "SPY"));
 
     h.ctl.inject_order(order);
     h.ctl.transfer_in("SPY", 1, "500.00");
     half_an_hour_later(&h).await;
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
 }
 
 /// With nothing else changed the cleared mismatch leads back to a plan, without a position report, and the shadow replay of the
@@ -175,7 +153,7 @@ async fn a_cleared_mismatch_is_planned_with_and_replays_without_a_difference() {
     let r = half_an_hour_later(&h).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r.codes);
     assert!(!r.proposed.is_empty(), "{:?}", r.codes);
-    assert!(!reported(&h, "SPY"));
+    assert!(!reported_symbol(&h, "SPY"));
     assert!(
         unrecorded(&h).is_empty(),
         "the ack's ORDER_OBSERVED says it"

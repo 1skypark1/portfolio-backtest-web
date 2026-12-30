@@ -33,10 +33,6 @@ fn only_the_lists_show(h: &Harness, id: &str, filled: i64) {
     h.ctl.set_holding("SPY", before, "480.00");
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 /// The holdings move by `shares`, which no list shows.
 fn the_holdings_move(h: &Harness, shares: i64) {
     let held = h.ctl.holding_qty("SPY");

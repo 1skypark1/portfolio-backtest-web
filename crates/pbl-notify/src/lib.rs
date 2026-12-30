@@ -325,9 +325,8 @@ pub fn encrypt_with(
     record.push(0x02);
 
     let cipher = Aes128Gcm::new_from_slice(&cek).map_err(|_| NotifyError::Crypto)?;
-    let nonce =
-        Nonce::<aes_gcm::aead::consts::U12>::try_from(&nonce[..]).map_err(|_| NotifyError::Crypto);
-    let nonce = nonce.map_err(|_| NotifyError::Crypto)?;
+    let nonce = Nonce::<aes_gcm::aead::consts::U12>::try_from(&nonce[..])
+        .map_err(|_| NotifyError::Crypto)?;
     let ct = cipher
         .encrypt(&nonce, record.as_slice())
         .map_err(|_| NotifyError::Crypto)?;

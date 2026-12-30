@@ -12,10 +12,6 @@ use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::{Scenario, TimestampMode};
 use std::sync::{Arc, Mutex};
 
-fn fixed() -> Scenario {
-    Scenario::baseline_fixed(T0)
-}
-
 #[derive(Default)]
 struct Keys(Mutex<Vec<(String, String)>>);
 

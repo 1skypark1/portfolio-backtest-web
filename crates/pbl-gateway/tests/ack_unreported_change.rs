@@ -11,17 +11,6 @@ use pbl_account::time::Millis;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::Scenario;
 
-/// The unexplained changes that some RECONCILE reported, per symbol.
-fn reported(h: &Harness, symbol: &str) -> bool {
-    h.events().iter().any(|(_, _, e)| match e {
-        Event::Reconcile(r) => r
-            .positions
-            .iter()
-            .any(|p| p.symbol == symbol && p.delta_qty != p.explained_qty),
-        _ => false,
-    })
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ack_does_not_accept_a_change_that_no_reconcile_reported() {
     let h = start(Scenario::baseline_fixed(T0)).await;
@@ -35,13 +24,13 @@ async fn an_ack_does_not_accept_a_change_that_no_reconcile_reported() {
     assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
     h.advance(30 * 60_000);
     h.check(CheckKind::Regular).await;
-    assert!(reported(&h, "QQQ"));
+    assert!(reported_symbol(&h, "QQQ"));
 
     // SPY splits; the next check sees it for the first time and waits (R7): SNAPSHOT is written, RECONCILE is not
     h.ctl.apply_split("SPY", 2);
     h.advance(30 * 60_000);
     assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
-    assert!(!reported(&h, "SPY"));
+    assert!(!reported_symbol(&h, "SPY"));
 
     // the owner accepts the QQQ change
     h.gw.ack_position().unwrap();
@@ -55,7 +44,7 @@ async fn an_ack_does_not_accept_a_change_that_no_reconcile_reported() {
         r.proposed
     );
     assert_eq!(r.reconcile_ok, Some(false), "{:?}", r.codes);
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
 
     // accepted after its report, it is planned with
     h.gw.ack_position().unwrap();
@@ -107,7 +96,7 @@ async fn an_ack_with_nothing_reported_is_refused_and_says_why() {
     let r = h.check(CheckKind::Regular).await;
     assert!(r.proposed.is_empty(), "{:?}", r.proposed);
     assert_eq!(r.reconcile_ok, Some(false), "{:?}", r.codes);
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
     h.gw.ack_position().unwrap();
     assert_eq!(refusal(&h), (None, "nothing-reported"));
 }
@@ -145,7 +134,7 @@ async fn an_ack_of_an_older_ledger_does_not_accept_an_unreported_change_after_a_
     assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
     h.advance(30 * 60_000);
     h.check(CheckKind::Regular).await;
-    assert!(reported(&h, "QQQ"));
+    assert!(reported_symbol(&h, "QQQ"));
     h.ctl.apply_split("SPY", 2);
     h.advance(30 * 60_000);
     assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
@@ -170,7 +159,7 @@ async fn an_ack_of_an_older_ledger_does_not_accept_an_unreported_change_after_a_
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
     assert!(r.proposed.is_empty(), "{:?}", r.proposed);
-    assert!(reported(&h, "SPY"));
+    assert!(reported_symbol(&h, "SPY"));
 
     let replay = pbl_gateway::shadow::replay(&h.gw.core.lock().unwrap()).unwrap();
     assert!(replay.plans_checked > 0);

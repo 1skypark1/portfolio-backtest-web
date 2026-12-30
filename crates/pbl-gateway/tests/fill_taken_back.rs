@@ -82,10 +82,6 @@ async fn accept_everything(h: &Harness, id: &str) {
     }
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 async fn started() -> Harness {
     let h = start(Scenario::baseline_fixed(T0)).await;
     h.gw.propose_target(target_3()).unwrap();

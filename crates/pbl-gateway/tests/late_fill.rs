@@ -63,10 +63,6 @@ fn assert_waits(h: &Harness, r: &CheckReport, reconciles: usize) {
     assert_eq!(status["halted"], false, "{status}");
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn f3_a_fill_that_the_holdings_do_not_show_yet_is_not_planned_over() {
     // the order is placed before the first reconcile and reaches the lists after it

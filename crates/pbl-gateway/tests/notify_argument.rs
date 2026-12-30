@@ -51,6 +51,9 @@ fn trailing_dir_without_a_value_is_an_invalid_argument() {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        assert!(combined.contains("START INVALID_ARGUMENT"), "{args:?}: {combined}");
+        assert!(
+            combined.contains("START INVALID_ARGUMENT"),
+            "{args:?}: {combined}"
+        );
     }
 }

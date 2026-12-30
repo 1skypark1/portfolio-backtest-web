@@ -798,3 +798,49 @@ pub fn handed_socket() -> Result<Vec<std::os::fd::OwnedFd>, pbl_gateway::launchd
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     Ok(vec![l.into()])
 }
+
+/// The baseline fake scenario pinned to `T0`.
+pub fn fixed() -> Scenario {
+    Scenario::baseline_fixed(T0)
+}
+
+/// Whether the ledger currently has an unexplained holding change waiting for owner ack.
+pub fn position_unexplained(h: &Harness) -> bool {
+    h.gw.core.lock().unwrap().view.halt.position_unexplained
+}
+
+/// The first day that the last CLOSED order query asked for.
+pub fn closed_read_from(h: &Harness) -> String {
+    let queries = h.ctl.requests().into_iter().rev().map(|r| r.query);
+    let closed = queries.into_iter().find(|q| q.contains("status=CLOSED"));
+    let closed = closed.expect("a CLOSED query");
+    let from = closed.split('&').find_map(|p| p.strip_prefix("from="));
+    from.expect("never open-ended").to_string()
+}
+
+/// Makes writing `ledger.anchor.tmp` fail by occupying that path with a directory.
+pub fn block_anchor(h: &Harness) {
+    std::fs::create_dir(h.dir.join("ledger.anchor.tmp")).unwrap();
+}
+
+/// The owner accepts the order as the broker shows it and resumes `RECONCILE_MISMATCH`.
+pub async fn clear(h: &Harness, id: &str) {
+    let (gw, id) = (h.gw.clone(), id.to_string());
+    tokio::task::spawn_blocking(move || {
+        gw.ack_order(&id).unwrap();
+        gw.resume(&[Code::ReconcileMismatch], false).unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Whether any `RECONCILE` event reported an unexplained change for `symbol`.
+pub fn reported_symbol(h: &Harness, symbol: &str) -> bool {
+    h.events().iter().any(|(_, _, e)| match e {
+        Event::Reconcile(r) => r
+            .positions
+            .iter()
+            .any(|p| p.symbol == symbol && p.delta_qty != p.explained_qty),
+        _ => false,
+    })
+}

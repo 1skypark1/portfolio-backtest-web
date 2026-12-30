@@ -11,10 +11,6 @@ const SIDES: [&str; 2] = ["BUY", "SELL"];
 /// Past `listGraceSec` (120 s).
 const PAST_THE_GRACE: i64 = 130_000;
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 /// What the order lists show of `id`, with the holdings of `symbol` left where they were.
 fn only_the_lists_show(h: &Harness, id: &str, symbol: &str, filled: i64, price: &str) {
     let held = h.ctl.holding_qty(symbol);

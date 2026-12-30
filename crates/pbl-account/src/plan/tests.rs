@@ -758,7 +758,7 @@ fn invariant_clauses_are_detected() {
     assert_eq!(check(&p), v(Violation::C));
     let p = with_legs(&good, vec![leg("BBB", Side::Buy, 60, "10.1")], false);
     assert!(check(&p).is_ok(), "an unfunded plan is not held to (c)");
-    // (c) counts the fee: 49 x 10.10 = 494.90 passes alone, with the fee 495.0742.. still passes; 49.5 does not
+    // (c) counts the fee: 49 x 10.10 = 494.90 passes alone, with the fee (494.974235) it still passes; 494.95 does not
     let edge = with_legs(&good, vec![leg("BBB", Side::Buy, 49, "10.1")], true);
     assert!(check(&edge).is_ok());
     let tight = InvariantContext {

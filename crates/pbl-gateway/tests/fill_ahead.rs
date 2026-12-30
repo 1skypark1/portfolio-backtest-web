@@ -54,10 +54,6 @@ fn reason(r: Result<(), Refusal>) -> &'static str {
     r.expect_err("refused").reason
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 /// A TLT order vanishes, and the same check first sees the fill of a SPY order that was placed after the baseline. Only the lists
 /// show that fill when `ahead`. Forty seconds later the owner has accepted everything that was reported.
 async fn a_fill_behind_a_mismatch(ahead: bool) -> (Harness, String) {

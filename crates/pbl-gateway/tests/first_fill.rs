@@ -52,10 +52,6 @@ async fn refused(h: &Harness) {
     assert_eq!(refusal.reason, "reconcile-not-ok");
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 /// The first reconcile stops at an order of today with one share filled, which only the lists show.
 async fn stopped_at_a_fill(side: &str) -> (Harness, String) {
     let h = started().await;

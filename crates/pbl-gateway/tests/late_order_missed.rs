@@ -24,10 +24,6 @@ enum Missed {
     GatewayOff,
 }
 
-fn position_unexplained(h: &Harness) -> bool {
-    h.gw.core.lock().unwrap().view.halt.position_unexplained
-}
-
 fn first_recorded_fill(h: &Harness, id: &str) -> Option<u64> {
     h.events().iter().find_map(|(_, _, e)| match e {
         Event::ExternalOrder(x) if x.order_id == id => Some(x.filled_qty),

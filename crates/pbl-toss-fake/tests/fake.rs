@@ -972,7 +972,10 @@ async fn unencoded_plus_in_before_works() {
 
 #[tokio::test]
 async fn f26_today_order_fills_after_it_was_placed() {
-    let sc = f26_scenario(F26Variant::TodayOrder, pbl_toss_fake::Clock::Fixed(1_800_000_000_000));
+    let sc = f26_scenario(
+        F26Variant::TodayOrder,
+        pbl_toss_fake::Clock::Fixed(1_800_000_000_000),
+    );
     let today = sc
         .orders
         .iter()
