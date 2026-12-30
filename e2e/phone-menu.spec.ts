@@ -1,7 +1,7 @@
 // 내 메뉴 on a phone (#159): the log, the target, the extra funds, the notification, the settings, the ledger, halting and
 // signing out. Fake gateway (synthetic examples) only.
 
-import type { Locator, Page, Route } from '@playwright/test'
+import type { Locator, Page, Route, Request } from '@playwright/test'
 import { callsTo, freshGateway, openGateway as open, useGateway, withSell } from './fixtures/account/gateway'
 import { cancelBeforeStatusError } from './fixtures/account/cancel'
 import { PUSH_KEY, stubPush } from './fixtures/account/push'
@@ -685,10 +685,16 @@ test('while a halt is being sent the question takes no second press, and the she
   await expect(page.getByTestId('menu-halted')).toBeVisible()
 })
 
+/** The request is over: answered, or given up by the app, which gets no response. */
+async function settled(request: Request): Promise<void> {
+  await (await request.response())?.finished()
+}
+
 test('a status that answers after the settings were opened changes neither the screen nor the focus', async ({ page }) => {
   const gw = freshGateway()
   await useGateway(page, gw)
   const reads = await hold(page, '**/api/v1/status', 'GET')
+  const asked = page.waitForRequest('**/api/v1/status')
   await page.goto('/#/market')
   await openMenu(page)
   await expect(menu(page)).toContainText('상태를 읽는 중')
@@ -697,9 +703,8 @@ test('a status that answers after the settings were opened changes neither the s
   await theme.check()
   await theme.focus()
   await expect.poll(reads.count).toBeGreaterThan(0)
-  const answered = page.waitForResponse((res) => res.url().endsWith('/api/v1/status'))
   reads.all()
-  await (await answered).finished()
+  await settled(await asked)
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(title(page)).toHaveText('설정')
   await expect(theme).toBeFocused()
@@ -760,14 +765,14 @@ test('a status read sent before an accepted halt never replaces it', async ({ pa
     await old
     await route.fulfill({ json: before })
   })
+  const asked = page.waitForRequest('**/api/v1/status')
   await page.evaluate(() => void (window.location.hash = '#/rebalance'))
   await page.evaluate(() => void (window.location.hash = '#/'))
   await expect.poll(() => reads).toBeGreaterThan(0)
   halts.all()
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
-  const oldAnswered = page.waitForResponse((res) => res.url().endsWith('/api/v1/status'))
   releaseOld()
-  await (await oldAnswered).finished()
+  await settled(await asked)
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
 })
