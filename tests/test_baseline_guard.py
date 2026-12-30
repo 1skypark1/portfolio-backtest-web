@@ -245,33 +245,27 @@ def test_a_failed_baseline_check_never_promotes_a_partial_stage(project):
 
 # --- Command line --------------------------------------------------------------------------------------------
 
-@pytest.fixture
-def calls(monkeypatch):
-    seen = []
-    monkeypatch.setattr(script, "run_update", lambda mode, accept_restatement, init_baseline: seen.append((mode, accept_restatement, init_baseline)) or 0)
-    return seen
 
-
-def test_init_baseline_flag_reaches_run_update(calls, monkeypatch):
+def test_init_baseline_flag_reaches_run_update(update_cli_calls, monkeypatch):
     monkeypatch.setattr("sys.argv", ["update_data.py", "--full", "--init-baseline"])
     assert script.main() == 0
-    assert calls == [("full", False, True)]
+    assert update_cli_calls == [("full", False, True)]
 
 
-def test_init_baseline_defaults_to_false_on_the_command_line(calls, monkeypatch):
+def test_init_baseline_defaults_to_false_on_the_command_line(update_cli_calls, monkeypatch):
     monkeypatch.setattr("sys.argv", ["update_data.py"])
     assert script.main() == 0
-    assert calls == [("incremental", False, False)]
+    assert update_cli_calls == [("incremental", False, False)]
 
 
 @pytest.mark.parametrize("flag", ["--init", "--init-b", "--init-baselin"])
-def test_abbreviated_init_baseline_is_rejected(flag, calls, monkeypatch, capsys):
+def test_abbreviated_init_baseline_is_rejected(flag, update_cli_calls, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["update_data.py", flag])
     with pytest.raises(SystemExit) as raised:
         script.main()
     assert raised.value.code == 2
     assert "unrecognized arguments" in capsys.readouterr().err
-    assert calls == []
+    assert update_cli_calls == []
 
 
 # --- Standalone validation -----------------------------------------------------------------------------------

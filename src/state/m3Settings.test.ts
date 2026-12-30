@@ -8,11 +8,9 @@ import { buildConversion, buildOptions, toEnginePortfolio } from './currency'
 import { BUILTIN_PRESETS, DEFAULT_SETTINGS, defaultState, KOREA_TAX_RATE_PCT } from './defaults'
 import { parseStored, serializeState } from './persist'
 import { reducer } from './reducer'
+import { configFrom } from './store'
 
-const config = () => {
-  const { portfolios, settings, customPresets } = defaultState()
-  return { portfolios, settings, customPresets }
-}
+const config = () => configFrom(defaultState())
 
 describe('M3 defaults stay as the engine default (Q8)', () => {
   it('starts on target contributions and the simple tax model', () => {

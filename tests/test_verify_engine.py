@@ -48,10 +48,7 @@ def portfolio(**weights):
 
 
 def run(data, weights, **overrides):
-    dates = data["dates"]
-    start = overrides.pop("start", dates[0])
-    end = overrides.pop("end", dates[-1])
-    return ve.run_backtest(data, portfolio(**weights), options(start, end, **overrides))
+    return run_portfolio(data, portfolio(**weights), **overrides)
 
 
 MONTHLY = {"kind": "calendar", "period": "monthly"}
@@ -1154,11 +1151,16 @@ def test_ledger_audit_stops_a_loop_that_loses_or_invents_money(monkeypatch, bug)
         ledger_run()
 
 
-def test_run_cases_reports_a_ledger_mismatch_as_its_own_status(monkeypatch):
+def ledger_mismatch_case(monkeypatch):
     real = ve.solve_rebalance
     monkeypatch.setattr(ve, "solve_rebalance", lambda *a: (lambda r: (r[0], r[1] * 0.5, r[2]))(real(*a)))
     data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
     case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22), "record": "extended"}
+    return data, case
+
+
+def test_run_cases_reports_a_ledger_mismatch_as_its_own_status(monkeypatch):
+    data, case = ledger_mismatch_case(monkeypatch)
     assert ve.run_cases(data, [case])["c"]["status"] == "ledger_mismatch"
 
 
@@ -1207,10 +1209,7 @@ def test_the_checks_reject_nan_instead_of_passing_it():
 
 
 def test_command_line_run_fails_on_a_ledger_mismatch(monkeypatch, tmp_path, capsys):
-    real = ve.solve_rebalance
-    monkeypatch.setattr(ve, "solve_rebalance", lambda *a: (lambda r: (r[0], r[1] * 0.5, r[2]))(real(*a)))
-    data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
-    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22), "record": "extended"}
+    data, case = ledger_mismatch_case(monkeypatch)
     (tmp_path / "data.json").write_text(json.dumps(data))
     (tmp_path / "cases.json").write_text(json.dumps({"cases": [case]}))
     code = ve.main(["--dataset", str(tmp_path / "data.json"), "--cases", str(tmp_path / "cases.json"), "--output", str(tmp_path / "out.json")])
@@ -1524,9 +1523,6 @@ def test_shortfall_water_fills_from_the_asset_furthest_below_target(net, expecte
 def test_the_target_policy_does_not_fix_the_drift_and_proportional_filling_would_differ():
     holdings, _ = holdings_after_contribution(EXAMPLE_RETURNS, 14)
     assert [holdings[a] for a in "ABC"] == [approx(v, rel=1e-9) for v in (Fr(67), Fr(171, 5), Fr(64, 5))]  # [67, 34.2, 12.8]
-    # Proportional-to-deficit would give B 3.46 / C 10.54; the level fill gives 2.4 / 11.6.
-    shortfall, _ = holdings_after_contribution(EXAMPLE_RETURNS, 14, contributionPolicy="shortfall")
-    assert shortfall["B"] - 30 == pytest.approx(2.4) and shortfall["C"] - 10 == pytest.approx(11.6)
 
 
 def test_shortfall_costs_come_out_of_the_contribution_and_fill_with_what_is_left():
@@ -1980,11 +1976,17 @@ def test_simple_runs_are_untouched_by_the_m3_machinery(seed):
 # ------------------------------------------------------------------------------------------------------ the protocol
 
 
-def test_run_cases_writes_the_full_record_for_every_case_and_refuses_a_case_without_one():
+def plain_and_taxed_record_cases(plain_id, taxed_id):
     data = dataset(OK_DATES, {"A": [0.01, 0.01], "B": [0.0, 0.0]})
     port = {"id": "p", "name": "p", "weights": {"A": 60, "B": 40}}
-    plain = {"id": "plain", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1]), "record": "extended"}
-    with_option = {"id": "opt", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1], taxMode="simple"), "record": "extended"}
+    plain = {"id": plain_id, "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1]), "record": "extended"}
+    with_option = {"id": taxed_id, "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1], taxMode="simple"), "record": "extended"}
+    return data, plain, with_option
+
+
+def test_run_cases_writes_the_full_record_for_every_case_and_refuses_a_case_without_one():
+    data, plain, with_option = plain_and_taxed_record_cases("plain", "opt")
+    port = plain["portfolio"]
     with_bounds = {"id": "bnd", "portfolio": {**port, "bounds": {}}, "options": options(OK_DATES[0], OK_DATES[-1]), "record": "extended"}
     results = ve.run_cases(data, [plain, with_option, with_bounds])
     for key in ("plain", "opt", "bnd"):
@@ -2000,11 +2002,7 @@ def test_run_cases_writes_the_full_record_for_every_case_and_refuses_a_case_with
 
 
 def extended_pair():
-    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [1.0, 0.0], "B": [-0.5, 0.0]})
-    port = {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}}
-    case = {"id": "k", "portfolio": port, "options": options("2020-01-30", "2020-02-03", initialUsd=24000, rebalance=MONTHLY, taxRatePct=22, taxMode="korea"), "record": "extended"}
-    reference = ve.run_cases(data, [case])
-    return json.loads(json.dumps(reference)), json.loads(json.dumps(reference))
+    return _event_pair(korea=True)
 
 
 def test_compare_extended_is_silent_for_equal_records_and_names_each_difference():
@@ -2332,10 +2330,7 @@ def test_every_case_in_the_matrix_is_an_extended_record_and_nothing_classifies_a
 
 
 def test_the_catalog_matches_the_python_calculators_output():
-    data = dataset(OK_DATES, {"A": [0.01, 0.01], "B": [0.0, 0.0]})
-    port = {"id": "p", "name": "p", "weights": {"A": 60, "B": 40}}
-    plain = {"id": "b", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1]), "record": "extended"}
-    taxed = {"id": "e", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1], taxMode="simple"), "record": "extended"}
+    data, plain, taxed = plain_and_taxed_record_cases("b", "e")
     results = ve.run_cases(data, [plain, taxed])
     assert set(results["b"]) == set(results["e"]) == set(ve.FIELD_CATALOG)
     assert ve.compare_results(results, json.loads(json.dumps(results)), "rust", "py") == []

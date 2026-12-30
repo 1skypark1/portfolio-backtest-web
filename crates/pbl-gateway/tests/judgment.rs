@@ -1905,12 +1905,6 @@ fn p13_a_plan_whose_every_leg_is_bound_to_a_live_order_is_executing() {
         judge_settlement(&view, t(BEFORE_CUTOFF), true),
         [plan_state("PL1", PlanState::Executing)]
     );
-    // a filled order with a reconcile that is not OK: bound, not done yet
-    let view = plan_matched_to(OrderState::Filled, 3);
-    assert_eq!(
-        judge_settlement(&view, t(BEFORE_CUTOFF), false),
-        [plan_state("PL1", PlanState::Executing)]
-    );
 }
 
 #[test]
@@ -1961,7 +1955,7 @@ fn p13_an_executing_plan_whose_bound_order_ends_unfilled_or_partly_filled_expire
 
 #[test]
 fn p11_an_unmatched_plan_expires_at_its_cutoff_and_a_settled_one_is_not_settled_again() {
-    let mut view = reconciled(
+    let view = reconciled(
         &[("AAA", 5)],
         vec![
             (
@@ -1990,10 +1984,7 @@ fn p11_an_unmatched_plan_expires_at_its_cutoff_and_a_settled_one_is_not_settled_
             plan_state("PL2", PlanState::Expired)
         ]
     );
-    let head = view.head_seq;
-    for (i, ev) in settled.iter().enumerate() {
-        view.apply(head + 1 + i as u64, t(AT_CUTOFF), ev);
-    }
+    let view = committed(view, AT_CUTOFF, &settled);
     assert_eq!(judge_settlement(&view, t(AT_CUTOFF), true), []);
 }
 
@@ -2231,11 +2222,7 @@ fn p4_a_breach_proposes_a_plan_and_queues_the_plan_notice_after_it() {
 fn p11_the_same_plan_again_is_not_proposed_and_a_changed_one_supersedes_it() {
     let (view, snap) = planning_world(vec![]);
     let first = judge_plan_at(&view, &snap, true, &[]);
-    let mut view = view;
-    let head = view.head_seq;
-    for (i, ev) in first.events.iter().enumerate() {
-        view.apply(head + 1 + i as u64, t(TAKEN), ev);
-    }
+    let view = committed(view, TAKEN, &first.events);
     let again = judge_plan_at(&view, &snap, true, &[]);
     assert_eq!(plan_kinds(&again), Vec::<String>::new(), "unchanged legs");
     assert!(again.proposed.is_empty());

@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WASM_BINDGEN_VERSION, parseBindgenVersion } from './build-wasm.mjs'
+import { WASM_BINDGEN_VERSION, parseBindgenVersion, isUpToDate, parseTargetDirectory, resolveTargetDirectory } from './build-wasm.mjs'
 
 test('reads the version out of `wasm-bindgen --version`', () => {
   assert.equal(parseBindgenVersion('wasm-bindgen 0.2.130\n'), '0.2.130')
@@ -9,14 +12,12 @@ test('reads the version out of `wasm-bindgen --version`', () => {
   assert.equal(parseBindgenVersion('command not found'), null)
 })
 
-test('the pinned CLI version is the version the crate pins', async () => {
-  const { readFileSync } = await import('node:fs')
+test('the pinned CLI version is the version the crate pins', () => {
   const manifest = readFileSync(new URL('../crates/pbl-wasm/Cargo.toml', import.meta.url), 'utf8')
   assert.ok(manifest.includes(`wasm-bindgen = "=${WASM_BINDGEN_VERSION}"`))
 })
 
-test('reads target_directory out of `cargo metadata` output', async () => {
-  const { parseTargetDirectory } = await import('./build-wasm.mjs')
+test('reads target_directory out of `cargo metadata` output', () => {
   assert.equal(parseTargetDirectory(JSON.stringify({ packages: [], target_directory: '/shared/target', workspace_root: '/w' })), '/shared/target')
   assert.equal(parseTargetDirectory('{"packages":[]}'), null)
   assert.equal(parseTargetDirectory('{"target_directory":""}'), null)
@@ -24,8 +25,7 @@ test('reads target_directory out of `cargo metadata` output', async () => {
   assert.equal(parseTargetDirectory(''), null)
 })
 
-test('the target directory is cargo\'s answer, or CARGO_TARGET_DIR, never an assumed <root>/target', async () => {
-  const { resolveTargetDirectory } = await import('./build-wasm.mjs')
+test('the target directory is cargo\'s answer, or CARGO_TARGET_DIR, never an assumed <root>/target', () => {
   assert.equal(resolveTargetDirectory({}, () => '/elsewhere/target'), '/elsewhere/target')
   assert.equal(resolveTargetDirectory({ CARGO_TARGET_DIR: '/tmp/ct' }, () => assert.fail('metadata must not be needed')), '/tmp/ct')
   // A relative CARGO_TARGET_DIR is relative to the project root, where cargo runs.
@@ -34,11 +34,7 @@ test('the target directory is cargo\'s answer, or CARGO_TARGET_DIR, never an ass
   assert.equal(resolveTargetDirectory({}, () => null), null)
 })
 
-test('the stamp counts only when both generated files are still there', async () => {
-  const { isUpToDate } = await import('./build-wasm.mjs')
-  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
+test('the stamp counts only when both generated files are still there', () => {
   const dir = mkdtempSync(join(tmpdir(), 'build-wasm-test-'))
   try {
     assert.equal(isUpToDate('h', 'h', dir), false)

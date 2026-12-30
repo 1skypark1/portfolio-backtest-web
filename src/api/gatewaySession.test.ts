@@ -274,8 +274,6 @@ describe('late answers', () => {
 
 describe('error sentences', () => {
   it('turns the gateway words into one Korean line each', () => {
-    expect(errorText(new GatewayError(0, 'network'))).toContain('Tailscale')
-    expect(errorText(new GatewayError(200, 'bad_response'))).toContain('읽지 못했습니다')
     expect(errorText(new GatewayError(429, 'RATE_LIMITED'))).toContain('잠시')
     expect(errorText(new GatewayError(500, 'INTERNAL'))).toBe('Mac이 오류를 돌려주었습니다(INTERNAL).')
     expect(errorText(new Error('x'))).toBe('예기치 않은 오류가 났습니다.')

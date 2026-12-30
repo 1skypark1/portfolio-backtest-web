@@ -8,7 +8,7 @@ use common::*;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, Halt, HaltBy, NotifySent, SessionsRevoked};
 use pbl_account::time::Millis;
-use pbl_gateway::clock::{GwClock, ManualGwClock};
+use pbl_gateway::clock::ManualGwClock;
 use pbl_gateway::core::Core;
 use pbl_gateway::engine::Gateway;
 use pbl_gateway::keys::MemoryKeyStore;
@@ -128,8 +128,7 @@ fn halt_written_at(gw: &Gateway, ms: i64) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_beat_that_waited_writes_the_held_back_halt() {
     let h = start(fixed()).await;
-    let today = pbl_gateway::nytime::ny_date(h.clock.now());
-    h.gw.sched.lock().unwrap().learn(today, None, None); // a holiday
+    h.a_holiday();
     hold_back_a_halt(&mut h.gw.core.lock().unwrap());
 
     let ran = h.held_up(WAIT, || h.gw.tick());
@@ -256,8 +255,7 @@ async fn a_clock_that_goes_back_during_a_failed_read_still_halts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_back_halt_stays_in_force_until_the_clock_is_right() {
     let h = start(fixed()).await;
-    let today = pbl_gateway::nytime::ny_date(h.clock.now());
-    h.gw.sched.lock().unwrap().learn(today, None, None); // a holiday
+    h.a_holiday();
     hold_back_a_halt(&mut h.gw.core.lock().unwrap());
     let before = h.events().len();
 
@@ -286,18 +284,13 @@ async fn a_held_back_halt_stays_in_force_until_the_clock_is_right() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_halt_of_a_failed_read_that_the_ledger_refuses_is_held_back_too() {
     let h = start(fixed()).await;
-    let today = pbl_gateway::nytime::ny_date(h.clock.now());
-    h.gw.sched.lock().unwrap().learn(today, None, None); // a holiday
+    h.a_holiday();
     let before = h.events().len();
     h.ctl.add_fault(Fault::ip_not_allowed().on_path(READS[1].0));
     let clock = h.clock.clone();
     h.ctl
         .add_hook(READS[1].0, 1, false, move |_| clock.advance(-WAIT));
     let both = vec![Code::IpNotAllowed, Code::ClockSkew];
-    let sorted = |mut codes: Vec<Code>| {
-        codes.sort();
-        codes
-    };
 
     h.check(CheckKind::Regular).await;
 

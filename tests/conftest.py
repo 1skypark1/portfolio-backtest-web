@@ -11,9 +11,24 @@ import pandas as pd
 import pytest
 
 from pipeline.config import PROJECT_ROOT, Layout
+from pipeline.market import load_market_config
 from pipeline.nyse_calendar import sessions
 from pipeline.run import run_update
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError, clip_dates
+
+@pytest.fixture
+def update_cli_calls(monkeypatch):
+    import scripts.update_data as script
+
+    seen = []
+
+    def update(mode, accept_restatement, init_baseline):
+        seen.append((mode, accept_restatement, init_baseline))
+        return 0
+
+    monkeypatch.setattr(script, "run_update", update)
+    return seen
+
 
 @pytest.fixture(autouse=True)
 def no_fred_key(monkeypatch):
@@ -222,6 +237,29 @@ def hash_tree(*roots: Path) -> dict[str, bytes]:
                 if path.is_file():
                     out[str(path)] = path.read_bytes()
     return out
+
+
+def shipped_market_config():
+    return load_market_config(PROJECT_ROOT / "data" / "registry" / "market.json")
+
+
+def by_id(doc):
+    return {a["id"]: a for a in doc["assets"]}
+
+
+def backtest_outputs(layout):
+    """Everything the backtest stage owns that does not carry a wall-clock time."""
+    out = {str(Path(path).relative_to(layout.root)): data for path, data in hash_tree(layout.normalized_dir, layout.raw_dir).items()}
+    for name in ("dataset.json", "manifest.json"):
+        out[name] = (layout.public_data_dir / name).read_bytes()
+    return out
+
+
+def edit_dataset(layout, change):
+    path = layout.public_data_dir / "dataset.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def read_json(path: Path):

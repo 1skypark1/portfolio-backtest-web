@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { runBacktest } from '../../test-support/engine'
 import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
+const dates = ['2021-01-04', '2021-01-29', '2021-02-01', '2021-02-26', '2021-03-01', '2021-03-31']
+const A = [null, 0.1, 0, -0.1, 0, 0.2]
+const dataset = makeDataset({ dates, assets: { A } })
+
 describe('contributions, TWR and MWR', () => {
-  const dates = ['2021-01-04', '2021-01-29', '2021-02-01', '2021-02-26', '2021-03-01', '2021-03-31']
-  const A = [null, 0.1, 0, -0.1, 0, 0.2]
-  const dataset = makeDataset({ dates, assets: { A } })
   const dca = options({ initialUsd: 1000, monthlyContributionUsd: 100 })
 
   it('buys on the first trading day of each month, excluding the start date', () => {
@@ -79,9 +80,6 @@ describe('contributions, TWR and MWR', () => {
 })
 
 describe('zero initial capital', () => {
-  const dates = ['2021-01-04', '2021-01-29', '2021-02-01', '2021-02-26', '2021-03-01', '2021-03-31']
-  const A = [null, 0.1, 0, -0.1, 0, 0.2]
-  const dataset = makeDataset({ dates, assets: { A } })
   const dca = options({ initialUsd: 0, monthlyContributionUsd: 100 })
 
   it('starts the statistics at the first contribution', () => {

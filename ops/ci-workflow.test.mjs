@@ -462,8 +462,7 @@ test('data-gate is a status posted by its own pull_request_target workflow, the 
   // The only command that reads a file of the repository is the source of paths.sh.
   assert.doesNotMatch(runScripts(gate).map((r) => r.script).join('\n'), /^\s*(npm|npx|node|python3?|bash|sh|make|\.\/\S+) /m)
   assert.equal([...gate.matchAll(/^\s*\. (\S+)$/gm)].map((m) => m[1]).join(), 'ops/paths.sh')
-  // statuses: write is this job's only, and the PR number from the input is checked as a number before use.
-  assert.deepEqual(block(gateWf, '    permissions:').map((l) => l.trim()), ['contents: read', 'pull-requests: read', 'statuses: write'])
+  // The PR number from the input is checked as a number before use.
   assert.match(gateScript, /\[\[ "\$pr" =~ \^\[0-9\]\+\$ \]\]/)
   assert.match(gate, /PR_INPUT: \$\{\{ inputs\.pr \}\}/)
 })

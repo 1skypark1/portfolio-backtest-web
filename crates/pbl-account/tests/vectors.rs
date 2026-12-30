@@ -213,33 +213,24 @@ fn run(case: &Value) -> Vec<String> {
 
     // blocked: the same set the verifier reports (its gates also carry OWNER_HALT and CONFIG_INVALID)
     let mut blocked: BTreeSet<String> = BTreeSet::new();
-    if p.config_valid {
-        for c in gate(&p.snapshot, &p.target, &p.config, &p.context, p.now) {
-            blocked.insert(c.as_str().to_string());
-        }
-    } else {
+    if !p.config_valid {
         blocked.insert("CONFIG_INVALID".into());
-        // the verifier evaluates the other gates too
-        for c in gate(&p.snapshot, &p.target, &p.config, &p.context, p.now) {
-            blocked.insert(c.as_str().to_string());
-        }
+    }
+    // The verifier evaluates the other gates even when the config is invalid.
+    for c in gate(&p.snapshot, &p.target, &p.config, &p.context, p.now) {
+        blocked.insert(c.as_str().to_string());
     }
     if p.halted {
         blocked.insert("OWNER_HALT".into());
     }
-    if !blocked.is_empty() {
-        diff(
-            "blocked",
-            format!("{blocked:?}"),
-            format!("{:?}", set(&exp["blocked"])),
-        );
-        return diffs;
-    }
     diff(
         "blocked",
-        "{}".into(),
-        format!("{:?}", set(&exp["blocked"])).replace("{}", "{}"),
+        format!("{blocked:?}"),
+        format!("{:?}", set(&exp["blocked"])),
     );
+    if !blocked.is_empty() {
+        return diffs;
+    }
     let mut n = 0;
     let out = make_plan(&input, &mut || {
         n += 1;

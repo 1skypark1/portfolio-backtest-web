@@ -353,7 +353,6 @@ test('verification errors are stored and returned as classification codes only, 
   const text = JSON.stringify(s);
   assert.ok(!text.includes('leak-check') && !text.includes('example-tailnet') && !text.includes('evil.example'));
   assert.deepEqual(s.events.map((e) => e.error), ['origin-mismatch', 'rp-id-mismatch']);
-  for (const e of s.events) assert.match(e.error, /^[a-z-]{3,30}$/);
   assert.equal(classifyVerifyError(new Error('Unexpected registration response challenge "x", expected "y"')), 'challenge-mismatch');
   assert.equal(classifyVerifyError(new Error('anything host-a.tail1234.ts.net')), 'verification-failed');
   await t.close();

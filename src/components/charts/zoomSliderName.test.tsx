@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BacktestResult } from '../../engine/types'
 import type { MarketSeries } from '../../lib/market'
 import { StoreProvider } from '../../state/store'
+import { chartProps, chartTheme as theme } from '../../test-support/chartFixtures'
 import { helpTips } from '../../test-support/helpTipMock'
 import { AnnualChart } from './AnnualChart'
 import { ChartFrame } from './ChartFrame'
@@ -18,22 +19,6 @@ import type { ChartProps } from './types'
 import { MarketChart } from '../../features/market/MarketChart'
 
 vi.mock('../HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
-
-const theme = {
-  mode: 'light',
-  font: 'sans-serif',
-  surface: '#ffffff',
-  text: '#16191c',
-  textSecondary: '#444',
-  textMuted: '#777',
-  gridLine: '#eee',
-  axisLine: '#ccc',
-  axisText: '#666',
-  series: ['#1', '#2', '#3', '#4', '#5', '#6', '#7', '#8'],
-  assetColor: () => '#888888',
-  diverging: { negative: '#d03b3b', mid: '#eceef0', positive: '#2a78d6' },
-  neutral: '#999999',
-} as unknown as ChartProps['theme']
 
 vi.mock('../../lib/theme', async (importOriginal) => ({ ...(await importOriginal<object>()), useTheme: () => ({ chartTheme: theme }) }))
 
@@ -88,18 +73,7 @@ function run(dates: string[], years: number): BacktestResult {
 }
 
 function props(results: BacktestResult[], over: Partial<ChartProps> = {}): ChartProps {
-  return {
-    results,
-    visibleResults: results,
-    activeResult: results[0] ?? null,
-    onSelectPortfolio: () => {},
-    colorOf: () => '#000000',
-    money: { currency: 'USD', factor: 1, toDisplay: (v: number) => v, full: (v: number) => `$${v}`, compact: (v: number) => `$${v}` },
-    dataset: { assets: {} } as unknown as ChartProps['dataset'],
-    manifest: { assets: {} } as unknown as ChartProps['manifest'],
-    theme,
-    ...over,
-  }
+  return chartProps({ results, visibleResults: results, activeResult: results[0] ?? null, ...over })
 }
 
 /** Server rendering has no window; a phone is a window whose pointer is coarse. */

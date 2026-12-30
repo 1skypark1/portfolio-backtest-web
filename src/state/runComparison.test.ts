@@ -1,7 +1,7 @@
 // The currency rules, checked against the engine on hand-worked numbers and, when present, on the real dataset.
 
 import { beforeAll, describe, expect, it } from 'vitest'
-import { hasRealData, loadRealDataset, makeDataset } from '../test-support/fixtures'
+import { hasRealData, loadRealDataset, makeDataset, makeDraft as draft } from '../test-support/fixtures'
 import type { Dataset } from '../engine/types'
 import { DEFAULT_SETTINGS } from './defaults'
 import { createWasmEngine } from '../engine-client/wasmEngine'
@@ -24,14 +24,6 @@ const dataset = makeDataset({
     LATE: { returns: [null, 0, 0, 0, 0], actualFrom: '2020-01-06' },
   },
   fx: [1000, 1000, 1100, 1200, 1200],
-})
-
-const draft = (id: string, assets: Record<string, number>): PortfolioDraft => ({
-  id,
-  name: id,
-  nameIsAuto: false,
-  colorSlot: 0,
-  assets: Object.entries(assets).map(([asset, weight]) => ({ id: asset, weight })),
 })
 
 const settings = (patch: Partial<Settings>): Settings => ({

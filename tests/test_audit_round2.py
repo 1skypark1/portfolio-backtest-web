@@ -34,7 +34,7 @@ from pipeline.validation import (
     index_deviation_report,
     run_full_validation,
 )
-from tests.conftest import NOW, FakeMarket, fake_adapters, fake_market_registry, hash_tree, new_project, read_json
+from tests.conftest import NOW, FakeMarket, edit_dataset, fake_adapters, fake_market_registry, hash_tree, new_project, read_json
 
 quiet = lambda *_: None  # noqa: E731
 UTC = dt.timezone.utc
@@ -470,23 +470,21 @@ def test_m4_rewritten_side_series_fail_and_keep_data(project, symbol, check, cha
     assert hash_tree(project.normalized_dir, project.public_data_dir) == before
 
 
-@pytest.mark.parametrize("symbol, cut", [("CPIAUCSL", "2020-06-30"), ("DTB3", "2020-06-30"), ("DEXKOUS", "2020-06-30")])
-def test_m4_shorter_response_keeps_the_stored_rows_and_says_stale(project, symbol, cut):
-    stored = {
-        "CPIAUCSL": pd.read_parquet(project.normalized_dir / "cpi.parquet")["value"].to_numpy(),
-        "DTB3": pd.read_parquet(project.normalized_dir / "riskfree.parquet")["return"].to_numpy(),
-        "DEXKOUS": pd.read_parquet(project.normalized_dir / "fx.parquet")["usdkrw"].to_numpy(),
-    }[symbol]
+@pytest.mark.parametrize("symbol, file, column", [
+    ("CPIAUCSL", "cpi.parquet", "value"),
+    ("DTB3", "riskfree.parquet", "return"),
+    ("DEXKOUS", "fx.parquet", "usdkrw"),
+], ids=["CPIAUCSL-2020-06-30", "DTB3-2020-06-30", "DEXKOUS-2020-06-30"])
+def test_m4_shorter_response_keeps_the_stored_rows_and_says_stale(project, symbol, file, column):
+    path = project.normalized_dir / file
+    stored = pd.read_parquet(path)[column].to_numpy()
+    cut = "2020-06-30"
     market = FakeMarket()
     adapters = fake_adapters(market)
     values = adapters["fred"].values[symbol]
     adapters["fred"].values[symbol] = values[values["date"] <= cut].reset_index(drop=True)
     assert run_update("incremental", root=project.root, adapters=adapters, now=NOW, log=quiet) == 0
-    now_values = {
-        "CPIAUCSL": pd.read_parquet(project.normalized_dir / "cpi.parquet")["value"].to_numpy(),
-        "DTB3": pd.read_parquet(project.normalized_dir / "riskfree.parquet")["return"].to_numpy(),
-        "DEXKOUS": pd.read_parquet(project.normalized_dir / "fx.parquet")["usdkrw"].to_numpy(),
-    }[symbol]
+    now_values = pd.read_parquet(path)[column].to_numpy()
     np.testing.assert_array_equal(now_values, stored)
     sources = {s["id"]: s for s in read_json(project.public_data_dir / "manifest.json")["sources"]}
     assert sources[f"fred:{symbol}"]["stale"] is True
@@ -533,15 +531,8 @@ def test_m4_cpi_revision_above_tolerance_needs_review_and_below_does_not(project
 # --- M5 ---
 
 
-def test_m5_supplement_source_is_listed_on_the_asset_that_used_it(tmp_path):
-    layout = new_project(tmp_path)
-    market = FakeMarket()
-    adapters = fake_adapters(market)  # before the change below, so the issuer page still has the dividend Yahoo loses
-    sgov = market.frames["SGOV"]
-    last_ex = sgov.loc[(sgov["dividend"] > 0) & (sgov["date"] <= "2021-02-01"), "date"].max()
-    sgov.loc[sgov["date"] == last_ex, "dividend"] = 0.0
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
-    manifest = read_json(layout.public_data_dir / "manifest.json")
+def test_m5_supplement_source_is_listed_on_the_asset_that_used_it(supplemented_build):
+    manifest = read_json(supplemented_build.public_data_dir / "manifest.json")
     assert "ishares:SGOV" in manifest["assets"]["SGOV"]["dataSources"]
     assert "ishares:SGOV" not in manifest["assets"]["SPY"]["dataSources"]
     assert "ishares:DVY" not in manifest["assets"]["SCHD_ALT_DVY"]["dataSources"]  # fetched, but nothing of it applied
@@ -708,13 +699,6 @@ def edit_manifest(layout, change):
     data = json.loads(path.read_text(encoding="utf-8"))
     change(data)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-
-
-def edit_dataset(layout, change):
-    path = layout.public_data_dir / "dataset.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    change(data)
-    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 @pytest.mark.parametrize("name, editor, change, check", [
@@ -1085,7 +1069,6 @@ def test_r2_m1_real_new_years_tie_out():
 
 
 def test_r2_m3_gold_base_fix_is_disclosed_and_labels_show_what_was_used(dataset, manifest):
-    assert "1999-12-30" in manifest["assumptions"]["goldSpot"]["note"]
     assert "(1999-12-30~" in manifest["assumptions"]["goldSpot"]["note"]
     first = dataset["assets"]["GLD"]["segments"][0]
     assert "1999-12-30" in first["note"]

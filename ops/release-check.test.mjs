@@ -7,6 +7,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gitIn } from './git-fixture.mjs'
 
 const script = fileURLToPath(new URL('release-check.sh', import.meta.url))
 const versionsScript = fileURLToPath(new URL('tool-versions.sh', import.meta.url))
@@ -39,11 +40,7 @@ if [ "$*" = "run build:public" ] && [ -n "\${STUB_LEAVES_DATA:-}" ]; then mkdir 
     ...process.env, PATH: `${bin}:/usr/bin:/bin`, PBL_PYTHON: join(bin, 'python'),
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
   }
-  const git = (cwd, ...args) => {
-    const r = spawnSync('git', args, { cwd, encoding: 'utf8', env })
-    assert.equal(r.status, 0, r.stderr)
-    return r.stdout.trim()
-  }
+  const git = gitIn(env)
   const origin = join(root, 'origin.git')
   const work = join(root, 'work')
   git(root, 'init', '-q', '--bare', '-b', 'main', origin)

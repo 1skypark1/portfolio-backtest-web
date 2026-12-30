@@ -187,12 +187,16 @@ def test_a_proxy_is_the_same_numbers_as_that_etf_alone() -> None:
     assert codes[1] == codes[0] | {"proxy_asset"}
 
 
-def test_money_adds_up_with_several_items() -> None:
-    # A flat market, no interest: what the items and cash gain is what came in, less what went out, plus the employer's money.
-    dataset = synthetic_dataset()
+def flat_market(dataset: dict) -> dict:
     for series in dataset["assets"].values():
         series["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
     dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    return dataset
+
+
+def test_money_adds_up_with_several_items() -> None:
+    # A flat market, no interest: what the items and cash gain is what came in, less what went out, plus the employer's money.
+    dataset = flat_market(synthetic_dataset())
     items = several_items()
     items[2]["growth"] = {"kind": "fixed", "annualRatePct": 0}
     plan = life_plan(assets=items, inflationPct=0, returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
@@ -220,10 +224,7 @@ def test_adding_paths_or_years_keeps_what_was_there() -> None:
 
 def test_money_adds_up_at_every_step() -> None:
     # A flat market and no interest: what cash and assets gain is exactly what came in less what went out (10.17 3).
-    dataset = synthetic_dataset()
-    for series in dataset["assets"].values():
-        series["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
-    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    dataset = flat_market(synthetic_dataset())
     plan = life_plan(returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
     steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
     for before, after in zip(steps, steps[1:]):
@@ -354,10 +355,7 @@ def test_taxed_paths_match_the_path_by_path_walk(rule: dict, bounds: dict | None
 
 def test_money_adds_up_with_tax() -> None:
     # 10.17 3 on a flat market: what cash and items gain is what came in, less what went out, plus the employer's money, less tax.
-    dataset = with_distributions(synthetic_dataset())
-    for series in dataset["assets"].values():
-        series["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
-    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    dataset = flat_market(with_distributions(synthetic_dataset()))
     plan = taxed_plan(inflationPct=0, returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
     plan["assets"][2]["growth"] = {"kind": "fixed", "annualRatePct": 0}
     steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
@@ -618,10 +616,7 @@ def test_the_housing_walk_matches_the_path_by_path_walk() -> None:
 def test_money_adds_up_through_the_moves() -> None:
     """10.17 3 with stays: what is held changes by returns, I, O and tax; net worth adds what the home is worth."""
     plan = moving_plan(cash={"amountKrw": 60_000_000, "annualRatePct": 0})
-    dataset = synthetic_dataset()
-    for name in dataset["assets"]:
-        dataset["assets"][name]["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
-    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    dataset = flat_market(synthetic_dataset())
     del plan["tax"]
     plan.update(returnAdjustPct=0, inflationPct=3)
     for item in plan["assets"]:
@@ -764,13 +759,17 @@ PLAN_FAULTS = [
 ]
 
 
-@pytest.mark.parametrize("changes,reason,path", PLAN_FAULTS, ids=[f"{i}-{reason}-{path}" for i, (_, reason, path) in enumerate(PLAN_FAULTS)])
-def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> None:
+def assert_plan_fault(changes: list, reason: str, path: str) -> None:
     plan = life_plan()
     for apply in changes:
         apply(plan)
     result = run_forecast(synthetic_dataset(), plan, {"paths": 2, "seed": 1})
     assert (result["status"], result["reason"], result["path"]) == ("failure", reason, path)
+
+
+@pytest.mark.parametrize("changes,reason,path", PLAN_FAULTS, ids=[f"{i}-{reason}-{path}" for i, (_, reason, path) in enumerate(PLAN_FAULTS)])
+def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> None:
+    assert_plan_fault(changes, reason, path)
 
 
 @pytest.mark.parametrize("options,reason,path", [
@@ -836,11 +835,7 @@ HUGE = 10**400  # a JSON integer no f64 can hold
     ([change("asOf", "20２6-12")], "invalid_plan", "asOf"),
 ], ids=["weight", "money", "age", "band", "interval", "bounds", "asOf"])
 def test_an_unreadable_value_is_refused(changes: list, reason: str, path: str) -> None:
-    plan = life_plan()
-    for apply in changes:
-        apply(plan)
-    result = run_forecast(synthetic_dataset(), plan, {"paths": 2, "seed": 1})
-    assert (result["status"], result["reason"], result["path"]) == ("failure", reason, path)
+    assert_plan_fault(changes, reason, path)
 
 
 @pytest.mark.parametrize("path,value", [
