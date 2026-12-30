@@ -64,6 +64,8 @@ const panel = (page: Page) => page.getByTestId('forecast-scenarios')
 const times = async (page: Page, words: string) => ((await page.getByTestId('forecast').innerText()).split(words).length - 1)
 
 test('says that the comparison has no retirement ages when the base plan’s search fails', async ({ page }) => {
+  // Two waits of up to 60 s each, for a whole search on a slow machine: more than the 30 s a test gets.
+  test.setTimeout(180_000)
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage
     Worker.prototype.postMessage = function (this: Worker, message: { options?: { retirementSearch?: boolean } }, ...rest: unknown[]) {
