@@ -114,6 +114,16 @@ function ended(f, r, mark) {
   return block
 }
 
+// Signals the whole process group (as Ctrl-C and a closed window do) once marker appears, and clears the timer on early exit.
+function stopWhen(f, marker, child, everyMs = 20) {
+  const wait = setInterval(() => {
+    if (!f.has(marker)) return
+    clearInterval(wait)
+    process.kill(-child.pid, 'SIGTERM')
+  }, everyMs)
+  child.once('close', () => clearInterval(wait))
+}
+
 describe('ops/upgrade.sh', { concurrency: 4 }, () => {
 test('upgrade: shell syntax is valid and shellcheck is clean', async () => {
   const r = spawnSync('shellcheck', [script], { encoding: 'utf8' })
@@ -155,7 +165,10 @@ test('upgrade: a service the keeper does not start is started here, and the bloc
     assert.match(block, why)
     assert.equal([...f.calls().matchAll(/^launchctl bootstrap/gm)].length, 1)
   }
-  assert.match(dead.calls(), /keeper hold\n(?!.*keeper release)[^]*?launchctl bootstrap/, 'the keeper is held while this one starts it')
+  const bootAt = dead.calls().indexOf('launchctl bootstrap')
+  const holdAt = dead.calls().lastIndexOf('keeper hold', bootAt)
+  assert.ok(holdAt >= 0 && bootAt > holdAt, dead.calls())
+  assert.doesNotMatch(dead.calls().slice(holdAt, bootAt), /keeper release/, 'the keeper is held while this one starts it')
   // It came at the last moment: nothing to start and nothing to warn about.
   const late = fixture()
   late.set('keeper-late')
@@ -211,13 +224,7 @@ test('upgrade: a tag from before the keeper is installed with the script of deve
 test('upgrade: cut off right after it started the service itself, it says whose the service is', async () => {
   const f = fixture({ keeper: false })
   f.set('bootstrap-slow')
-  const r = await f.run(['rel-1'], 'yes\n', (child) => {
-    const wait = setInterval(() => {
-      if (!f.has('bootstrapped')) return
-      clearInterval(wait)
-      process.kill(-child.pid, 'SIGTERM')
-    }, 20)
-  })
+  const r = await f.run(['rel-1'], 'yes\n', (child) => stopWhen(f, 'bootstrapped', child))
   assert.equal(r.status, 1, r.stdout)
   assert.match(ended(f, r, '❌'), /서비스: 시작하는 중이었습니다[^\n]*\n터미널에 묶였음/)
 })
@@ -325,13 +332,7 @@ test('upgrade: test alerts when the service is stopped, when this script started
   assert.match(ended(none, await none.run(['rel-1', '--test-alerts']), '⚠️'), /시험 알림: 보내지 못함\(지킴이가 설치되어 있지 않음\)/)
   const cut = sent(fixture())
   cut.set('test-slow')
-  const half = await cut.run(['rel-1', '--test-alerts'], 'yes\n', (child) => {
-    const wait = setInterval(() => {
-      if (!cut.has('testing')) return
-      clearInterval(wait)
-      process.kill(-child.pid, 'SIGTERM')
-    }, 20)
-  })
+  const half = await cut.run(['rel-1', '--test-alerts'], 'yes\n', (child) => stopWhen(cut, 'testing', child))
   assert.equal(half.status, 3, half.stdout)
   assert.match(ended(cut, half, '⚠️'), /설치는 성공했습니다[^\n]*끊겼습니다\.\n[^]*설치된 앱: rel-1\n서비스: 새 버전으로 실행 중[^]*시험 알림: 결과를 보지 못함/)
 })
@@ -464,14 +465,7 @@ test('upgrade: says so when the clipboard did not take the block', async () => {
 test('upgrade: cut off in the middle, it still goes back and says what state it left', async () => {
   const f = fixture()
   f.set('cargo-slow')
-  const r = await f.run(['rel-1'], 'yes\n', (child) => {
-    // The whole group, as Ctrl-C and a closed window do.
-    const wait = setInterval(() => {
-      if (!f.has('building')) return
-      clearInterval(wait)
-      process.kill(-child.pid, 'SIGTERM')
-    }, 50)
-  })
+  const r = await f.run(['rel-1'], 'yes\n', (child) => stopWhen(f, 'building', child, 50))
   assert.equal(r.status, 1, r.stdout)
   assert.match(ended(f, r, '❌'), /중간에 끊겼습니다\n[^]*설치된 앱: 그대로/)
   assert.doesNotMatch(f.calls(), /npm|install|bootout/)

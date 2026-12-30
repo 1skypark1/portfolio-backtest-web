@@ -59,7 +59,7 @@ function runScripts(source) {
     let name = ''
     for (let j = i - 1; j >= 0 && lines[j].trim() !== ''; j--) {
       const n = /^\s*- name: (.*)$/.exec(lines[j])
-      if (n) name = n[1]
+      if (n) { name = n[1]; break }
     }
     out.push({ name, script: body.join('\n').trimEnd() })
   })
@@ -273,7 +273,9 @@ test('CI pins the tool versions that ops/ names', () => {
   assert.match(linux, /echo "\$RUNNER_TEMP\/shellcheck" >> "\$GITHUB_PATH"/)
   assert.match(linux, new RegExp(`key: pbl-tool-cache-shellcheck-${escapeDots(shellcheck)}$`, 'm'))
   // The PATH entry exists before the tool tests, which require this shellcheck.
-  assert.ok(linux.indexOf('name: shellcheck ') < linux.indexOf('npm run test:tools'))
+  const shellcheckAt = linux.indexOf('name: shellcheck ')
+  const toolsAt = linux.indexOf('npm run test:tools')
+  assert.ok(shellcheckAt >= 0 && toolsAt > shellcheckAt)
   assert.match(linux, new RegExp(`tool: cargo-deny@${escapeDots(cargoDeny)},wasm-bindgen-cli@${escapeDots(bindgen)}$`, 'm'))
   // A pinned tool that is missing fails the step instead of building from source.
   assert.match(linux, /fallback: none/)

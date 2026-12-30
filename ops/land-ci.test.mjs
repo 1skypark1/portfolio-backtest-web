@@ -80,7 +80,9 @@ test('a document needs no check but still gets a plan', () => {
   r.commit(r.work, { 'docs/x.md': 'x\n' })
   const p = r.run(r.job(), 'plan')
   assert.equal(p.status, 0, p.out)
-  assert.ok(Object.entries(p.values).every(([k, v]) => ['base', 'head', 'tree'].includes(k) || v === 'false'), p.out)
+  const entries = Object.entries(p.values)
+  assert.ok(entries.length > 3, p.out)
+  assert.ok(entries.every(([k, v]) => ['base', 'head', 'tree'].includes(k) || v === 'false'), p.out)
 })
 
 test('data, engine and workflow changes, a conflict and an empty branch are refused', () => {

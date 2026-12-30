@@ -174,7 +174,9 @@ test('keeper: a state file of the keeper before the alerts is read as it is', ()
   assert.deepEqual(f.alerts(), [DOWN, phone(f, 'service_down')])
   // The start comes first.
   const calls = readFileSync(join(f.stub, 'calls'), 'utf8')
-  assert.ok(calls.indexOf('kickstart ') < calls.indexOf('asuser '), calls)
+  const kickstartAt = calls.indexOf('kickstart ')
+  const asuserAt = calls.indexOf('asuser ')
+  assert.ok(kickstartAt >= 0 && asuserAt > kickstartAt, calls)
   // The first one with alerts: what it told is not told again, and the time down it had added up still counts.
   const g = broken()
   writeFileSync(join(g.state, 'state'), `state=failing\n${old}told_mac=1\ntold_phone=1\ngone=1700\n`)
