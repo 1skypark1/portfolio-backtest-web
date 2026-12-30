@@ -5,6 +5,7 @@ Needs what `npm run check` needs anyway: cargo, the wasm target and `npm ci`. It
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import json
 import os
@@ -99,12 +100,23 @@ def test_the_comparison_fails_on_what_it_must_not_accept(tmp_path: Path) -> None
 def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
     data, py, rust, wasm = (tmp_path / name for name in ("dataset.json", "py.json", "rust.json", "wasm.json"))
     data.write_text(json.dumps(synthetic_dataset()), encoding="utf-8")
-    assert main(["--dataset", str(data), "--output", str(py)]) == 0
-    run(["cargo", "run", "--release", "--locked", "-p", "pbl-engine", "--bin", "run_cases", "--",
-         "--forecast", "--data", str(data), "--out", str(rust)])
-    run(["node", "tools/build-wasm.mjs"])
-    run(["npx", "--no-install", "vitest", "run", "src/engine-client/scenarios/wasmForecastCases.test.ts"],
-        PBL_FORECAST_DATASET=str(data), PBL_FORECAST_WASM_OUTPUT=str(wasm))
+
+    def run_rust() -> None:
+        run(["cargo", "run", "--release", "--locked", "-p", "pbl-engine", "--bin", "run_cases", "--",
+             "--forecast", "--data", str(data), "--out", str(rust)])
+
+    def run_wasm() -> None:
+        run(["node", "tools/build-wasm.mjs"])
+        run(["npx", "--no-install", "vitest", "run", "src/engine-client/scenarios/wasmForecastCases.test.ts"],
+            PBL_FORECAST_DATASET=str(data), PBL_FORECAST_WASM_OUTPUT=str(wasm))
+
+    # The Python calculator, native Rust binary, and WASM engine read the same dataset and write independent outputs.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rust_future = pool.submit(run_rust)
+        wasm_future = pool.submit(run_wasm)
+        assert main(["--dataset", str(data), "--output", str(py)]) == 0
+        rust_future.result()
+        wasm_future.result()
     capsys.readouterr()
     codes = [
         main(["--compare", "--reference-output", str(py), "--engine-output", str(rust)]),
