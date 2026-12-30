@@ -340,3 +340,183 @@ async fn the_live_check_and_a_restart_fold_the_same_state_after_r7_and_r8() {
     let folded = fold_state(&h.gw.core.lock().unwrap().view);
     assert_eq!(folded, live);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clock_skew_only_on_the_close_read_halts_instead_of_returning_empty_closes() {
+    let h = world_with_a_fill().await;
+    after_the_close(&h, Some("510")).await;
+    // In this check, /api/v1/holdings is called 3 times before broker.closes().
+    // Turning on skew right after call 3 affects only the close candle read.
+    h.ctl.add_hook("/api/v1/holdings", 3, false, |c| {
+        c.set_toggles(|t| t.date_skew_sec = 90);
+    });
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(
+        r.halted_by_check,
+        vec![pbl_account::code::Code::ClockSkew],
+        "a halt from broker.closes() must not be swallowed into an empty close map: {r:?}"
+    );
+    assert_eq!(h.halt_codes(), vec![pbl_account::code::Code::ClockSkew]);
+    assert_eq!(r.reconcile_ok, None, "{r:?}");
+    assert_eq!(
+        fills(&h).len(),
+        1,
+        "no close update written on a halted check"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ip_not_allowed_on_the_close_read_halts_instead_of_returning_empty_closes() {
+    let h = world_with_a_fill().await;
+    after_the_close(&h, Some("510")).await;
+    h.ctl.add_hook("/api/v1/holdings", 3, false, |c| {
+        let mut f = pbl_toss_fake::Fault::ip_not_allowed();
+        f.path_prefix = Some("/api/v1/candles".into());
+        c.add_fault(f);
+    });
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(
+        r.halted_by_check,
+        vec![pbl_account::code::Code::IpNotAllowed],
+        "a halt from broker.closes() must not be swallowed into an empty close map: {r:?}"
+    );
+    assert_eq!(h.halt_codes(), vec![pbl_account::code::Code::IpNotAllowed]);
+    assert_eq!(r.reconcile_ok, None, "{r:?}");
+    assert_eq!(fills(&h).len(), 1);
+}
+
+async fn world_with_two_fills() -> Harness {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true));
+    h.advance(1_000);
+    for (symbol, price) in [("QQQ", "400.00"), ("SPY", "505.00")] {
+        let id = h.ctl.inject_manual_order(symbol, "BUY", 1, price);
+        h.ctl.fill_order(&id, 1, price);
+        h.ctl.close_order(&id);
+    }
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    h
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skewed_first_close_followed_by_a_deferrable_second_close_still_halts() {
+    let h = world_with_two_fills().await;
+    after_the_close(&h, Some("510")).await;
+    let today = t::ny_days(h.ctl.now_ms());
+    let row = |date: i64, close: &str| {
+        let d = Dec::parse(close);
+        CandleSpec {
+            date: t::fmt_date(date),
+            open: d,
+            high: d,
+            low: d,
+            close: d,
+            volume: Dec::int(1_000_000),
+        }
+    };
+    h.ctl.set_candles(
+        "QQQ",
+        vec![row(t::prev_weekday(today), "400"), row(today, "405")],
+    );
+
+    // closes_to_ask requests QQQ then SPY (BTreeSet order).
+    // Right before broker.closes(), turn on clock skew and make only the 2nd candle request (SPY) return a deferrable 422.
+    h.ctl.add_hook("/api/v1/holdings", 3, false, |c| {
+        c.set_toggles(|t| t.date_skew_sec = 90);
+        let mut f = pbl_toss_fake::Fault::unknown_4xx();
+        f.path_prefix = Some("/api/v1/candles".into());
+        f.skip = 1;
+        f.times = Some(1);
+        c.add_fault(f);
+    });
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(
+        r.halted_by_check,
+        vec![pbl_account::code::Code::ClockSkew],
+        "a skew observed on the first close must not be lost when the second symbol defers: {r:?}"
+    );
+    assert_eq!(h.halt_codes(), vec![pbl_account::code::Code::ClockSkew]);
+    assert_eq!(r.reconcile_ok, None, "{r:?}");
+    assert_eq!(
+        fills(&h).len(),
+        2,
+        "no close update written on a halted check"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_normal_or_headerless_first_close_followed_by_a_deferrable_second_close_does_not_halt() {
+    for date_header in [true, false] {
+        let h = world_with_two_fills().await;
+        after_the_close(&h, Some("510")).await;
+        let today = t::ny_days(h.ctl.now_ms());
+        let row = |date: i64, close: &str| {
+            let d = Dec::parse(close);
+            CandleSpec {
+                date: t::fmt_date(date),
+                open: d,
+                high: d,
+                low: d,
+                close: d,
+                volume: Dec::int(1_000_000),
+            }
+        };
+        h.ctl.set_candles(
+            "QQQ",
+            vec![row(t::prev_weekday(today), "400"), row(today, "405")],
+        );
+
+        h.ctl.add_hook("/api/v1/holdings", 3, false, move |c| {
+            c.set_toggles(|t| t.a17_date_header = date_header);
+            let mut f = pbl_toss_fake::Fault::unknown_4xx();
+            f.path_prefix = Some("/api/v1/candles".into());
+            f.skip = 1;
+            f.times = Some(1);
+            c.add_fault(f);
+        });
+        let r = h.check(CheckKind::PostClose).await;
+        assert_eq!(
+            r.reconcile_ok,
+            Some(true),
+            "date_header={date_header}: {r:?}"
+        );
+        assert!(
+            h.halt_codes().is_empty(),
+            "date_header={date_header}: {r:?}"
+        );
+        let all = fills(&h);
+        assert_eq!(all.len(), 2, "date_header={date_header}");
+        assert!(all.iter().all(|f| f.diff_vs_close_bp.is_none()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deferrable_error_on_the_close_read_leaves_the_close_empty_and_retries_next_check() {
+    let h = world_with_a_fill().await;
+    after_the_close(&h, Some("510")).await;
+    h.ctl.add_hook("/api/v1/holdings", 3, false, |c| {
+        let mut f = pbl_toss_fake::Fault::unknown_4xx();
+        f.path_prefix = Some("/api/v1/candles".into());
+        f.times = Some(1);
+        c.add_fault(f);
+    });
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
+    assert!(h.halt_codes().is_empty(), "{r:?}");
+    assert_eq!(fills(&h).len(), 1);
+    assert_eq!(fills(&h)[0].diff_vs_close_bp, None);
+
+    // Next check after the transient failure succeeds and fills in the close.
+    h.advance(5 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
+    assert!(h.halt_codes().is_empty());
+    let all = fills(&h);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1].diff_vs_close_bp, Some(-98));
+}

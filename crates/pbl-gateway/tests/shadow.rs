@@ -131,12 +131,15 @@ async fn a_check_recorded_on_the_next_day_counts_for_the_day_it_saw() {
     h.past_first_reconcile_grace();
     h.check(CheckKind::Regular).await; // Nov 4, the install day
     let clock = h.clock.clone();
-    // the third read of the holdings is the last one after the observation; 14 hours pass before it is answered
+    // the third read of the holdings is the last one after the observation; 14 hours pass before it is answered.
+    // The hook runs after the fake formats the Date header, so hide it or the skew check halts on the simulated sleep.
+    h.ctl.set_toggles(|t| t.a17_date_header = false);
     h.ctl.add_hook("/api/v1/holdings", 3, false, move |ctl| {
         clock.advance(14 * 3_600_000);
         ctl.advance_clock_ms(14 * 3_600_000);
     });
     check_at(&h, t("2026-11-05T20:00:00.000Z")).await; // 15:00 in New York
+    h.ctl.set_toggles(|t| t.a17_date_header = true);
 
     let now = t("2026-11-06T22:00:00.000Z");
     let counted = |days: &[TradingDay]| {

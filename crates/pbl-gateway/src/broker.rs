@@ -568,31 +568,42 @@ impl Broker {
     }
 
     /// The daily closes (raw, `adjusted=false`) of `symbols` for the last days, by `(symbol, day)`. A symbol whose candles cannot
-    /// be read is simply absent; the first failure that says the broker is down or the answer is odd is returned.
+    /// be read is simply absent; the first failure that says the broker is down or the answer is odd is returned, except that a
+    /// clock skew already seen on an earlier reply takes precedence over a later deferrable error.
     pub fn closes(
         &self,
         symbols: &[String],
         clock: &dyn crate::clock::GwClock,
     ) -> Result<BTreeMap<(String, TradingDate), Decimal>, ReadFail> {
         let mut skew = SkewCheck::new(clock);
-        let mut out = BTreeMap::new();
-        for symbol in symbols {
-            let mut q = CandlesQuery::daily(symbol);
-            q.count = Some(10);
-            let candles = skew.track(self.api.candles(&q))?.value.candles;
-            for c in &candles {
-                let day = candle_day(time(&c.timestamp)?);
-                out.insert((symbol.clone(), day), dec(&c.close_price)?);
+        let result = (|| {
+            let mut out = BTreeMap::new();
+            for symbol in symbols {
+                let mut q = CandlesQuery::daily(symbol);
+                q.count = Some(10);
+                let candles = skew.track(self.api.candles(&q))?.value.candles;
+                for c in &candles {
+                    let day = candle_day(time(&c.timestamp)?);
+                    out.insert((symbol.clone(), day), dec(&c.close_price)?);
+                }
+            }
+            Ok(out)
+        })();
+        match result {
+            Err(f @ ReadFail::Halt(_)) => Err(f),
+            other => {
+                skew.finish()?;
+                other
             }
         }
-        skew.finish()?;
-        Ok(out)
     }
 
     /// Held quantities (symbol, whole shares), ascending: the cheap re-read that brackets the order lists.
-    pub fn holding_quantities(&self) -> Result<Vec<(String, u64)>, ReadFail> {
-        let clock = crate::clock::SystemGwClock;
-        let mut skew = SkewCheck::new(&clock);
+    pub fn holding_quantities(
+        &self,
+        clock: &dyn crate::clock::GwClock,
+    ) -> Result<Vec<(String, u64)>, ReadFail> {
+        let mut skew = SkewCheck::new(clock);
         let acct = self.account(&mut skew)?;
         let h = skew.track(self.api.holdings(acct, None))?.value;
         let mut out = Vec::new();
@@ -603,6 +614,7 @@ impl Broker {
             }
         }
         out.sort();
+        skew.finish()?;
         Ok(out)
     }
 

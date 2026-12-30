@@ -367,6 +367,26 @@ async fn f12_a_small_skew_or_a_missing_header_does_not_halt() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn f12_a_broker_date_skewed_only_on_the_last_holdings_reread_halts_with_clock_skew() {
+    let h = start(fixed()).await;
+    // In one check with no fills awaiting close, /api/v1/orders is called 4 times:
+    // observe open (1), observe reread (2), orders OPEN (3), orders CLOSED (4).
+    // Turning on skew right after call 4 skews ONLY the final holding_quantities() read.
+    h.ctl.add_hook("/api/v1/orders", 4, false, |c| {
+        c.set_toggles(|t| t.date_skew_sec = 90);
+    });
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(h.ctl.requests_to("/api/v1/orders").len(), 4);
+    assert_eq!(h.ctl.requests_to("/api/v1/holdings").len(), 3);
+    assert_eq!(
+        r.halted_by_check,
+        vec![Code::ClockSkew],
+        "the last holdings reread must still enforce clock skew: {r:?}"
+    );
+    assert_eq!(h.halt_codes(), vec![Code::ClockSkew]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn f13_an_unlisted_error_code_is_recorded_and_deferred() {
     let h = start(at_fixed(sc::f13_unknown_code(None))).await;
     let r = h.check(CheckKind::Regular).await;
