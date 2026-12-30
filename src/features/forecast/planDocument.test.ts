@@ -11,6 +11,8 @@ const read = (form: ForecastForm) => readDocument(JSON.parse(documentText(form, 
 /** The fields a form keeps that the screen does not show (a portfolio's name, a rate behind a portfolio) are not saved. */
 const visible = (form: ForecastForm) => JSON.parse(documentText(form, '2026-12')) as unknown
 
+const doc = () => JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
+
 describe('the document', () => {
   it('reads back what was written, field for field and result for result', () => {
     const outcome = read(FULL_FORM)
@@ -240,7 +242,6 @@ describe('the text of a file', () => {
 })
 
 describe('ids written by hand', () => {
-  const doc = () => JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
   const form = (value: unknown) => {
     const outcome = readDocument(value)
     if (outcome.kind !== 'form') throw new Error(`refused: ${outcome.reason}`)
@@ -272,8 +273,6 @@ describe('ids written by hand', () => {
 })
 
 describe('the scenarios of a document', () => {
-  const doc = () => JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
-
   it('writes only what a scenario changes, and only the fields of its kind of crash', () => {
     expect(doc().scenarios).toEqual([
       { id: 's1', name: 'made up crash', changes: { crash: { kind: 'historical', at: 'retirement', episode: 'covid', fx: 'flat' } } },

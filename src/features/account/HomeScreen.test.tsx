@@ -69,6 +69,8 @@ async function renderHome(
   }
 }
 
+const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
+
 describe('Home on the example answers', () => {
   it('shows the account, the bands, the waiting target and an unfunded plan', async () => {
     const html = await renderHome(createMemoryGateway(examples))
@@ -422,7 +424,6 @@ describe('Home with values the gateway does not know (§8.12)', () => {
 // #190: no plan is made for a target with a Korean listing, or for refused settings (§8.4 T1, §8.5 P2).
 describe('a plan that is not made (#190)', () => {
   const noPlan = (): Gateway => createMemoryGateway(examplesNoPlan)
-  const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
 
   it('says the settings or the target were refused', async () => {
     const html = await renderHome(noPlan(), idle, { checkCode: 'CONFIG_INVALID' })
@@ -457,7 +458,6 @@ describe('the wide home is green only for weights that are known and inside (#18
     gw.getAccount = async () => change(await read())
     return gw
   }
-  const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
   const bands = (band: string) => (a: Account): Account => ({ ...a, stale: false, positions: a.positions.map((p) => ({ ...p, band })) })
 
   it('is green with every weight inside', async () => {

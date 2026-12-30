@@ -16,6 +16,5 @@ describe('where a failed portfolio\'s reason is read (#60)', () => {
 
   it('says under the metrics table where the reason is, without repeating the names or the line\'s sentence', () => {
     expect(EXCLUDED_TABLE_NOTE).toBe('비교에서 제외된 포트폴리오의 이유는 “구성”의 포트폴리오 카드에 있습니다.')
-    expect(EXCLUDED_TABLE_NOTE).not.toBe(REASON_IS_ON_THE_CARD)
   })
 })

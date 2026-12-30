@@ -76,6 +76,9 @@ const words = (html: string): string => html.replace(/<[^>]+>/g, '')
 /** The state card only: the sheets, closed, are in the page too and are not what is on the screen. */
 const card = (html: string): string => html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('</section>'))
 
+const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+const sheet = (html: string): string => html.slice(html.indexOf('data-testid="plan-sheet"'), html.indexOf('</dialog>', html.indexOf('data-testid="plan-sheet"')))
+
 describe('the phone home', () => {
   // Before the example plan's cutoff; what a passed one says is e2e/phone-cutoff.spec.ts's.
   beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date('2000-01-03T16:00:00.000Z') }))
@@ -108,7 +111,6 @@ describe('the phone home', () => {
   })
 
   it('says to place only the rows that have no order yet (#191)', () => {
-    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
     const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('SELL', 'matched', 2), leg('BUY', 'none', 3)] }) })
     expect(card(some)).toContain('남은 주문 1건')
     for (const said of ['“아직 안 냄”인 줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.', '묶인 줄은 다시 내지 않습니다.', '내기 전에 토스 앱의 주문 목록에']) expect(card(some)).toContain(said)
@@ -124,7 +126,6 @@ describe('the phone home', () => {
 
   it('does not place a row with an order of another quantity again, on the card or in the sheet (#193)', () => {
     const said = '수량이 다른 주문이 이미 있으므로 다시 내지 않습니다. 모자란 몫은 다음 점검의 새 계획이 다룹니다.'
-    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
     const all = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'different', 2)] }) })
     expect(card(all)).toContain(said)
     for (const gone of ['직접 냅니다', '05:50까지', 'data-testid="manual-guide"', '남은 주문']) expect(all).not.toContain(gone)
@@ -140,7 +141,6 @@ describe('the phone home', () => {
   })
 
   it('leaves the sells-first way out once every sell has an order, and keeps the exchange (#191)', () => {
-    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
     const short = { ...plan, funded: false, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }
     const some = home({ plan: ready({ ...short, legs: [leg('SELL', 'matched', 1), leg('SELL', 'none', 2), leg('BUY', 'none', 3)] }) })
     expect(card(some)).toContain('매도만 먼저')
@@ -259,7 +259,6 @@ describe('the phone home', () => {
   })
 
   it('says when the values of the plan sheet were read, and that stale ones are old (#184)', () => {
-    const sheet = (html: string): string => html.slice(html.indexOf('data-testid="plan-sheet"'), html.indexOf('</dialog>', html.indexOf('data-testid="plan-sheet"')))
     expect(words(sheet(home({ plan: ready(plan) })))).toContain('계좌 값은 01/03 23:30 (한국 시간)에 읽었습니다.')
     expect(words(sheet(home({ plan: ready(plan), account: ready({ ...account, stale: true }) })))).toContain('오래된 데이터입니다. 계좌 값은 01/03 23:30')
   })
@@ -310,7 +309,6 @@ describe('a plan that is not made (#190)', () => {
 })
 
 describe('last points of the audit (#184)', () => {
-  const sheet = (html: string): string => html.slice(html.indexOf('data-testid="plan-sheet"'), html.indexOf('</dialog>', html.indexOf('data-testid="plan-sheet"')))
   const short = { ...plan, funded: false, cutoffAt: '2999-01-04T20:50:00.000Z', dollars: { haveUsd: '5.00', needUsd: '30.00', shortUsd: '25.00' } }
 
   it('says on the sheet of a short plan with no sell that nothing is to be placed', () => {

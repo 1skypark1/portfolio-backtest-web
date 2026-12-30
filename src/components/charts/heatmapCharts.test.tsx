@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { BacktestResult } from '../../engine/types'
 import { StoreProvider } from '../../state/store'
 import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
-import type { ChartProps } from './types'
+import { chartProps as props } from '../../test-support/chartFixtures'
 import { AnnualChart } from './AnnualChart'
 import { CorrelationHeatmap } from './CorrelationHeatmap'
 import { DrawdownChart } from './DrawdownChart'
@@ -15,37 +15,6 @@ import { MonthlyHeatmap } from './MonthlyHeatmap'
 import { RiskReturnChart } from './RiskReturnChart'
 import { RollingChart } from './RollingChart'
 import { WeightsChart } from './WeightsChart'
-
-const theme = {
-  mode: 'light',
-  font: 'sans-serif',
-  surface: '#ffffff',
-  text: '#16191c',
-  textSecondary: '#444',
-  textMuted: '#777',
-  gridLine: '#eee',
-  axisLine: '#ccc',
-  axisText: '#666',
-  series: ['#1', '#2', '#3', '#4', '#5', '#6', '#7', '#8'],
-  assetColor: () => '#888888',
-  diverging: { negative: '#d03b3b', mid: '#eceef0', positive: '#2a78d6' },
-  neutral: '#999999',
-} as unknown as ChartProps['theme']
-
-function props(over: Partial<ChartProps>): ChartProps {
-  return {
-    results: [],
-    visibleResults: [],
-    activeResult: null,
-    onSelectPortfolio: () => {},
-    colorOf: () => '#000000',
-    money: { currency: 'USD', factor: 1, toDisplay: (v: number) => v, full: (v: number) => `$${v}`, compact: (v: number) => `$${v}` },
-    dataset: { assets: {} } as unknown as ChartProps['dataset'],
-    manifest: { assets: {} } as unknown as ChartProps['manifest'],
-    theme,
-    ...over,
-  }
-}
 
 /** A result with no months, one asset, no rebalances and an unusable correlation. */
 function bareResult(over: Partial<BacktestResult> = {}): BacktestResult {
@@ -113,7 +82,6 @@ describe('thin results', () => {
   it('correlation points to the wider scope when other portfolios hold more assets', () => {
     const other = bareResult({ portfolioId: 'p2', correlation: { assetIds: ['QQQ', 'GLD'], months: 12, matrix: [[1, 0.2], [0.2, 1]] } })
     const html = renderToString(<CorrelationHeatmap {...props({ results: [active, other], visibleResults: [active, other], activeResult: active })} />)
-    expect(html).toContain('비교 중인 모든 자산')
     // Quoted as “ ” like every other pointer in the screen texts, not with straight quotes.
     expect(html).toContain('“비교 중인 모든 자산”을 고르면')
   })

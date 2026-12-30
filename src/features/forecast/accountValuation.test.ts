@@ -152,7 +152,6 @@ describe('putting the amount into the form', () => {
   it('replaces the amount of the chosen investment and nothing else', () => {
     const form = applyImport(FULL_FORM, { targetId: 'a1', amountKrw: 5520000, weights: null })
     expect(form).toEqual({ ...FULL_FORM, assets: [{ ...FULL_FORM.assets[0]!, amountKrw: 5520000 }, ...FULL_FORM.assets.slice(1)] })
-    expect(form.cashKrw).toBe(FULL_FORM.cashKrw)
   })
 
   it('takes the weights into a portfolio that keeps the rule of the one before and none of its bounds', () => {

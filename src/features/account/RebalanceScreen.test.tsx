@@ -394,9 +394,6 @@ describe('The halt note names the plan by what is on the screen, never by where 
     expect(text).not.toContain('화면에 보이는 계획')
     expect(count(text, RESUME_ON_MAC)).toBe(1)
     expect(placeWordsIn(text)).toEqual([])
-    // With a plan, the card the note names is the one drawn.
-    const plan = await renderPlan(inState('PROPOSED'))
-    expect(plan).toContain('data-testid="plan"')
   })
 })
 

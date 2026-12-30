@@ -5,13 +5,14 @@ import { expectClose, hasRealData, loadRealDataset, makeDataset, ok, options, po
 
 const dates = ['2021-01-29', '2021-02-26', '2021-03-31']
 
+const rule = { kind: 'calendar', period: 'monthly' } as const
+const p = portfolio({ A: 50, B: 50 })
+
 describe('transaction cost', () => {
   // c = 10 bps. Starting with 100.1 buys exactly 100, split 50 / 50, at a cost of 0.1.
   // A +10% gives 55 / 50 and V = 105. Solving V' = V - c |0.5 V' - 55| - c |0.5 V' - 50|:
   // the absolute terms sum to 5 for any V' between 100 and 110, so V' = 105 - 0.001 * 5 = 104.995.
   const dataset = makeDataset({ dates, assets: { A: [null, 0.1, 0], B: [null, 0, 0] } })
-  const rule = { kind: 'calendar', period: 'monthly' } as const
-  const p = portfolio({ A: 50, B: 50 })
 
   it('matches the hand-computed fixed point', () => {
     const r = ok(runBacktest(dataset, p, options({ initialUsd: 100.1, feeBps: 7, slippageBps: 3, rebalance: rule, end: '2021-02-26' })))
@@ -48,8 +49,6 @@ describe('transaction cost', () => {
 })
 
 describe('tax', () => {
-  const rule = { kind: 'calendar', period: 'monthly' } as const
-  const p = portfolio({ A: 50, B: 50 })
 
   it('taxes realised gain on average cost, deducted immediately', () => {
     // 55 / 50 with basis 50 / 50 at 20%. A's gain per unit sold is 5/55 = 1/11.

@@ -2,24 +2,10 @@
 // colour, and how the 기준일 mix reads. Numbers come from summarizeMarketAsset; nothing here recomputes a change.
 
 import { describe, expect, it } from 'vitest'
+import { series } from '../../test-support/marketFixtures'
 import { sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries } from '../../lib/market'
 import { asOfMix, bpText, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, USDKRW_STALE_DAYS, type ChangeLook, PERIOD_WORDS } from './summaryModel'
 import registry from '../../../data/registry/market.json'
-
-function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
-  return {
-    name: over.id,
-    group: '지수',
-    currency: 'USD',
-    kind: 'price',
-    annualizationDays: 252,
-    source: { id: 'yahoo:x', label: 'Yahoo Finance x' },
-    dates: ['2024-12-31', '2025-01-02', '2025-01-03'],
-    levels: [100, 102, 103.02],
-    check: { state: 'ok', reasons: [], ran: ['source'] },
-    ...over,
-  }
-}
 
 const rows = (list: MarketSeries[]) => list.map(summarizeMarketAsset)
 

@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { expect } from 'vitest'
 
 import type { BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, Dataset, Portfolio, Segment } from '../engine/types'
+import type { PortfolioDraft } from '../state/types'
 
 export interface FixtureAsset {
   returns: (number | null)[]
@@ -74,6 +75,14 @@ export function options(overrides: Partial<BacktestOptions> = {}): BacktestOptio
 export function portfolio(weights: Record<string, number>, overrides: Partial<Portfolio> = {}): Portfolio {
   return { id: 'p', name: 'p', weights, ...overrides }
 }
+
+export const makeDraft = (id: string, assets: Record<string, number>): PortfolioDraft => ({
+  id,
+  name: id,
+  nameIsAuto: false,
+  colorSlot: 0,
+  assets: Object.entries(assets).map(([asset, weight]) => ({ id: asset, weight })),
+})
 
 export function ok(outcome: BacktestOutcome): BacktestResult {
   if (outcome.status !== 'ok') throw new Error(`expected a result, got ${outcome.reason}: ${outcome.message}`)
