@@ -107,13 +107,18 @@ describe('raw comparison requests', () => {
   })
 })
 
+async function clientAfterFailedRun() {
+  const host = fakeHost()
+  const client = new EngineClient({ transport: host.factory })
+  const a = client.run(dataset, [draft('a')], settings)
+  host.reply({ type: 'error', id: 1, message: '계산에 실패했습니다: 테스트' })
+  await expect(a).rejects.toThrow('테스트')
+  return { host, client }
+}
+
 describe('failures are surfaced, never swallowed', () => {
   it('rejects a run the worker reports as failed and stays usable', async () => {
-    const host = fakeHost()
-    const client = new EngineClient({ transport: host.factory })
-    const a = client.run(dataset, [draft('a')], settings)
-    host.reply({ type: 'error', id: 1, message: '계산에 실패했습니다: 테스트' })
-    await expect(a).rejects.toThrow('테스트')
+    const { host, client } = await clientAfterFailedRun()
     const b = client.run(dataset, [draft('b')], settings)
     host.reply({ type: 'result', id: 2, run: run('b') })
     await expect(b).resolves.toMatchObject({ status: 'ok' })
@@ -165,11 +170,7 @@ describe('failures are surfaced, never swallowed', () => {
   })
 
   it('keeps the dataset after an ordinary failed run', async () => {
-    const host = fakeHost()
-    const client = new EngineClient({ transport: host.factory })
-    const a = client.run(dataset, [draft('a')], settings)
-    host.reply({ type: 'error', id: 1, message: '계산에 실패했습니다: 테스트' })
-    await expect(a).rejects.toThrow()
+    const { host, client } = await clientAfterFailedRun()
     void client.run(dataset, [draft('b')], settings)
     expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'run', 'run'])
   })

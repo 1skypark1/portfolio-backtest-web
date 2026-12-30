@@ -95,12 +95,16 @@ function main() {
   mkdirSync(outDir, { recursive: true })
   const bindgen = run('wasm-bindgen', ['--target', 'web', '--out-dir', outDir, '--out-name', 'pbl_wasm', inputWasm])
   if (!bindgen.ok) fail('wasm-bindgen failed')
+  let optimized = false
   if (optimizer) {
     const file = join(outDir, 'pbl_wasm_bg.wasm')
-    if (!run('wasm-opt', ['-O3', '--enable-bulk-memory', '--enable-nontrapping-float-to-int', '-o', file, file]).ok) {
+    if (run('wasm-opt', ['-O3', '--enable-bulk-memory', '--enable-nontrapping-float-to-int', '-o', file, file]).ok) {
+      optimized = true
+    } else {
       console.warn('build:wasm: wasm-opt failed; using the unoptimised .wasm')
     }
   }
+  if (optimizer && !optimized) return
   writeFileSync(stampFile, hash)
 }
 

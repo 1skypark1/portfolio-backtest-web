@@ -2,6 +2,7 @@
 
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { series } from '../../test-support/marketFixtures'
 import { TABS } from '../../components/shell/Nav'
 import type { MarketLoad } from '../../data/loadMarket'
 import type { MarketFile, MarketSeries } from '../../lib/market'
@@ -9,21 +10,6 @@ import { hashForRoute, routeFromHash } from '../../router/router'
 import { MarketView } from './MarketScreen'
 import { US_STOCKS } from './stockModel'
 import { MARKET_PERIODS, PERIOD_WORDS } from './summaryModel'
-
-function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
-  return {
-    name: over.id,
-    group: '지수',
-    currency: 'USD',
-    kind: 'price',
-    annualizationDays: 252,
-    source: { id: 'yahoo:x', label: 'Yahoo Finance x' },
-    dates: ['2024-12-31', '2025-01-02', '2025-01-03'],
-    levels: [100, 102, 103.02],
-    check: { state: 'ok', reasons: [], ran: ['source'] },
-    ...over,
-  }
-}
 
 /** Every weekday from `from` to `to`, both included. */
 function weekdays(from: string, to: string): string[] {
@@ -208,14 +194,17 @@ describe('the stale-data banner', () => {
 
 /** The table's period columns, 1D to 1Y. */
 const PERIODS = MARKET_PERIODS.map((p) => PERIOD_WORDS[p.label])
+const view = (assets: MarketSeries[], today = FRESH) => renderToString(<MarketView again={again} state={ready(assets)} today={today} />)
+
 /** One table row's markup, up to its end. */
 const tableRow = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-row-${id}"`)).split('</tr>')[0]!
 /** The opening tag of the change inside one period cell of a row. */
 const changeTag = (rowHtml: string, label: string) => new RegExp(`data-label="${label}"[^>]*>(<span[^>]*>)`).exec(rowHtml)?.[1]
+const tableClass = (html: string, id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1개월') ?? '')?.[1]
+const summaryClass = (html: string, id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
 
 describe('the colour of a period change in the table', () => {
   const risingSeries = (over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>) => series({ dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 100 + i), ...over })
-  const view = (assets: MarketSeries[]) => renderToString(<MarketView again={again} state={ready(assets)} today={FRESH} />)
 
   it('draws a row that failed a market check without the colour of a rise or a fall, and keeps its 확인 필요 mark', () => {
     const flagged = risingSeries({ id: 'SP500', check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } })
@@ -284,7 +273,6 @@ describe('the 시장 요약 above the table', () => {
   const A = series({ id: 'A', name: '에이', levels: [100, 100, 100] })
   const B = series({ id: 'B', name: '비', levels: [100, 102, 100.98] })
   const C = series({ id: 'C', name: '씨', levels: [100, 102, 103.02] })
-  const view = (assets: MarketSeries[], today = FRESH) => renderToString(<MarketView again={again} state={ready(assets)} today={today} />)
   const summary = (html: string) => html.slice(html.indexOf('data-testid="market-summary"'), html.indexOf('data-testid="market-table"'))
   const rowOf = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-summary-row-${id}"`)).split('</li>')[0]!
 
@@ -368,12 +356,10 @@ describe('the 시장 요약 above the table', () => {
       rising('UST10Y', { kind: 'rate', group: '금리' }),
       rising('SP500', { check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
     ])
-    const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
-    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1개월') ?? '')?.[1]
     const expected = { UP: 'tone-up', DOWN: 'tone-down', SAME: 'tone-flat', UST10Y: 'look-rate', SP500: 'look-review' }
     for (const [id, cls] of Object.entries(expected)) {
-      expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
-      expect(tableClass(id), `table ${id}`).toBe(cls)
+      expect(summaryClass(html, id), `summary ${id}`).toBe(`rk__val ${cls}`)
+      expect(tableClass(html, id), `table ${id}`).toBe(cls)
     }
   })
 
@@ -384,11 +370,9 @@ describe('the 시장 요약 above the table', () => {
       series({ id: 'UST10Y', kind: 'rate', group: '금리', dates: short, levels: [4] }),
       series({ id: 'SP500', dates: short, levels: [5], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
     ])
-    const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
-    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1개월') ?? '')?.[1]
     for (const [id, cls] of Object.entries({ NEW: 'look-none', UST10Y: 'look-rate', SP500: 'look-review' })) {
-      expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
-      expect(tableClass(id), `table ${id}`).toBe(cls)
+      expect(summaryClass(html, id), `summary ${id}`).toBe(`rk__val ${cls}`)
+      expect(tableClass(html, id), `table ${id}`).toBe(cls)
       expect(changeTag(tableRow(html, id), '1개월'), `table ${id}`).toContain('title="비교할 종가가 모자랍니다"')
     }
   })
@@ -443,7 +427,6 @@ describe('the 시장 요약 above the table', () => {
 
 describe('the 빅테크 · 버크셔 quotes', () => {
   const stock = (id: string, over: Partial<MarketSeries> = {}) => series({ id, name: id, group: '미국 주식', dates: ['2025-01-02', '2025-01-03'], levels: [200, 201.5], ...over })
-  const view = (assets: MarketSeries[], today = FRESH) => renderToString(<MarketView again={again} state={ready(assets)} today={today} />)
   const quote = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-quote-${id}"`)).split('</li>')[0]!
 
   it('sits on top and lists all eight, a stock the file does not carry saying so', () => {

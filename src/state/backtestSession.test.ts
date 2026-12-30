@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { EngineClient } from '../engine-client/client'
 import { inProcessTransport } from '../engine-client/inProcess'
 import { fakeHost } from '../engine-client/testing'
-import { makeDataset } from '../test-support/fixtures'
+import { makeDataset, makeDraft } from '../test-support/fixtures'
 import { BacktestSession, type RunInputs } from './backtestSession'
 import { buildView } from './backtestView'
 import { DEFAULT_SETTINGS } from './defaults'
@@ -11,13 +11,7 @@ import type { PortfolioDraft, Settings } from './types'
 const dates = ['2020-01-02', '2020-01-03', '2020-01-06', '2020-02-03']
 const dataset = makeDataset({ dates, assets: { A: [null, 0.1, 0, 0], B: [null, 0, 0.1, 0] } })
 const settings: Settings = { ...DEFAULT_SETTINGS, periodPreset: 'all', rebalance: { kind: 'none' }, inputCurrency: 'USD', displayCurrency: 'USD', initialAmount: 1000 }
-const draft = (weights: Record<string, number>): PortfolioDraft => ({
-  id: 'p',
-  name: 'p',
-  nameIsAuto: false,
-  colorSlot: 0,
-  assets: Object.entries(weights).map(([id, weight]) => ({ id, weight })),
-})
+const draft = (weights: Record<string, number>) => makeDraft('p', weights)
 const inputs = (portfolios: PortfolioDraft[], s: Settings = settings): RunInputs => ({ dataset, portfolios, settings: s })
 const inProcess = (): EngineClient => new EngineClient({ transport: inProcessTransport(), mode: 'in-process' })
 

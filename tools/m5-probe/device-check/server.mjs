@@ -290,12 +290,14 @@ export function createApp({ origin, stateFile = null, sendNotification = webpush
       // Fixed payload; the request body is ignored on purpose.
       const payload = JSON.stringify({ title: PUSH_TITLE, body: PUSH_BODY, id });
       const sentAt = new Date().toISOString();
+      state.addPush({ id, sentAt });
       try {
         await sendNotification(d.subscription, payload, { vapidDetails, TTL: 120, urgency: 'high' });
-        state.addPush({ id, sentAt });
         state.event('push-send', true, ctxOf(body.context));
         return send(200, { ok: true, id, sentAt });
       } catch (e) {
+        const idx = d.pushes.findIndex((p) => p.id === id);
+        if (idx >= 0) d.pushes.splice(idx, 1);
         const status = Number.isInteger(e?.statusCode) ? e.statusCode : null;
         state.event('push-send', false, ctxOf(body.context), { status });
         if (status === 404 || status === 410) d.subscription = null; // expired or revoked on the device

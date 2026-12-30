@@ -236,7 +236,11 @@ async function copySummary() {
 
 async function reset() {
   if (!confirm('서버에 저장된 패스키, 구독, 기록을 지웁니다. 기기의 패스키는 설정 앱에서 따로 지워야 합니다.')) return;
-  await api('/api/reset', {});
+  const r = await api('/api/reset', {});
+  if (!r.ok) {
+    setStatus('passkey-status', `초기화 실패 (${r.error ?? `응답 ${r.status}`})`);
+    return;
+  }
   $('summary').value = '';
   setStatus('passkey-status', '지움');
 }

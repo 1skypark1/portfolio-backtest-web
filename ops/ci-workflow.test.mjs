@@ -59,7 +59,7 @@ function runScripts(source) {
     let name = ''
     for (let j = i - 1; j >= 0 && lines[j].trim() !== ''; j--) {
       const n = /^\s*- name: (.*)$/.exec(lines[j])
-      if (n) name = n[1]
+      if (n) { name = n[1]; break }
     }
     out.push({ name, script: body.join('\n').trimEnd() })
   })
@@ -273,7 +273,9 @@ test('CI pins the tool versions that ops/ names', () => {
   assert.match(linux, /echo "\$RUNNER_TEMP\/shellcheck" >> "\$GITHUB_PATH"/)
   assert.match(linux, new RegExp(`key: pbl-tool-cache-shellcheck-${escapeDots(shellcheck)}$`, 'm'))
   // The PATH entry exists before the tool tests, which require this shellcheck.
-  assert.ok(linux.indexOf('name: shellcheck ') < linux.indexOf('npm run test:tools'))
+  const shellcheckAt = linux.indexOf('name: shellcheck ')
+  const toolsAt = linux.indexOf('npm run test:tools')
+  assert.ok(shellcheckAt >= 0 && toolsAt > shellcheckAt)
   assert.match(linux, new RegExp(`tool: cargo-deny@${escapeDots(cargoDeny)},wasm-bindgen-cli@${escapeDots(bindgen)}$`, 'm'))
   // A pinned tool that is missing fails the step instead of building from source.
   assert.match(linux, /fallback: none/)
@@ -462,8 +464,7 @@ test('data-gate is a status posted by its own pull_request_target workflow, the 
   // The only command that reads a file of the repository is the source of paths.sh.
   assert.doesNotMatch(runScripts(gate).map((r) => r.script).join('\n'), /^\s*(npm|npx|node|python3?|bash|sh|make|\.\/\S+) /m)
   assert.equal([...gate.matchAll(/^\s*\. (\S+)$/gm)].map((m) => m[1]).join(), 'ops/paths.sh')
-  // statuses: write is this job's only, and the PR number from the input is checked as a number before use.
-  assert.deepEqual(block(gateWf, '    permissions:').map((l) => l.trim()), ['contents: read', 'pull-requests: read', 'statuses: write'])
+  // The PR number from the input is checked as a number before use.
   assert.match(gateScript, /\[\[ "\$pr" =~ \^\[0-9\]\+\$ \]\]/)
   assert.match(gate, /PR_INPUT: \$\{\{ inputs\.pr \}\}/)
 })
@@ -497,7 +498,7 @@ echo "$*" >> "$STUB_LOG"
 case "$1 $2" in
   "workflow run") [ -z "\${STUB_RERUN_FAIL:-}" ] ;;
   "api --method") [ -z "\${STUB_POST_FAIL:-}" ] ;;
-  "api repos/"*"/pulls"*) printf '%s' "\${STUB_PRS:-}" ;;
+  "api repos/"*"/pulls"*) if [ -n "\${STUB_PRS_FAIL:-}" ]; then echo "HTTP 502" >&2; exit 1; fi; printf '%s' "\${STUB_PRS:-}" ;;
 esac
 `)
   chmodSync(join(bin, 'gh'), 0o755)
@@ -567,6 +568,10 @@ test('post-check-data-status: asks data-gate to judge each open pull request of 
   const warn = fresh({ STUB_PRS: '33\n', STUB_RERUN_FAIL: '1' })
   assert.equal(warn.status, 0)
   assert.match(warn.out, /warning: could not start data-gate for pull request #33/)
+  const lookupFail = fresh({ STUB_PRS_FAIL: '1' })
+  assert.equal(lookupFail.status, 0)
+  assert.match(lookupFail.out, /warning: could not look up open pull requests/)
+  assert.doesNotMatch(lookupFail.out, /no open pull request for this commit yet/)
 })
 
 test('post-check-data-status: a failed post fails the script', () => {

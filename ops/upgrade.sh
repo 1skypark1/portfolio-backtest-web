@@ -75,13 +75,20 @@ stop_at_tag() {
 begin_at_tag() { note step "$1"; begin "$@"; }
 # Both parts use the keeper: the one that is installed, whichever version it is.
 keeper_there() { [ -x "$LIB/pbl-keeper.sh" ] && quiet sudo grep -qF /usr/local/lib/pbl/pbl-keeper.sh "$CRONTAB"; }
+svc_plist() {
+  local home=""
+  if command -v dscl >/dev/null 2>&1; then
+    home="$(dscl . -read "/Users/$1" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+  fi
+  printf '%s/Library/LaunchAgents/%s.plist\n' "${home:-/Users/$1}" "$LABEL"
+}
 hold_keeper() { : > "$tmp/at-held"; quiet sudo "$LIB/pbl-keeper.sh" hold; }
 release_keeper() { quiet sudo -n "$LIB/pbl-keeper.sh" release && rm -f "$tmp/at-held"; }
 
 at_tag() {
   local port installer=(ops/install.sh)
   tag="$1" svc="$2" tmp="$3" log="$4"
-  plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
+  plist="$(svc_plist "$svc")"
 
   begin_at_tag "2/6 빌드" "$tag 을(를) 빌드합니다. 이 단계가 가장 깁니다."
   # shellcheck source=/dev/null
@@ -151,6 +158,10 @@ $facts"
   block="$block
 시각: $(now)
 ===== 여기까지 복사 ====="
+  # Keep the log in tmp until run-at actually enters at_tag, so a rejected second run never wipes the earlier log.
+  if [ -n "$tmp" ] && [ -n "$out" ] && [ -s "$tmp/at-step" ] && [ "$log" != "$out/log.txt" ] && [ -f "$log" ]; then
+    cp "$log" "$out/log.txt" 2>/dev/null || true
+  fi
   [ -z "$tmp" ] || rm -rf "$tmp"
   if [ -n "$out" ]; then printf '%s\n' "$block" > "$out/result.txt"; fi
   # pbcopy reads bytes by the locale; Korean needs UTF-8.
@@ -291,12 +302,12 @@ main() {
   cd "$root" || fail "원본 폴더로 갈 수 없습니다"
   mkdir -p "$root/.runtime/upgrade" || fail "기록 폴더를 만들 수 없습니다"
   out="$root/.runtime/upgrade"
-  log="$out/log.txt"
+  log="$tmp/log.txt"
   : > "$log"
   # Copies: the checkout replaces these files, and an older tag may not have them.
   cp "$here/verify-install.sh" "$here/upgrade.sh" "$here/install.sh" "$here/pbl-keeper.sh" "$tmp/" || fail "필요한 스크립트가 없습니다"
   uid="$(id -u "$svc" 2>/dev/null)" || fail "서비스 사용자 $svc 가 없습니다"
-  plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
+  plist="$(svc_plist "$svc")"
   ! stuck || fail "지난번에 원본 폴더가 develop으로 돌아가지 못했습니다"
   [ "$("$here/original-checkout.sh" status)" = free ] || fail "$busy" "$later"
   [ "$(git branch --show-current)" = develop ] || fail "원본 폴더가 develop에 있지 않습니다"
@@ -315,6 +326,7 @@ main() {
   code=0
   "$here/original-checkout.sh" run-at "refs/tags/$tag" --wait 0 -- bash "$tmp/upgrade.sh" --at-tag "$tag" "$svc" "$tmp" "$log" >> "$log" 2>&1 || code=$?
   [ -s "$tmp/at-step" ] || fail "$busy" "$later"
+  mv "$log" "$out/log.txt" && log="$out/log.txt"
   [ ! -s "$tmp/at-why" ] || fail "$(cat "$tmp/at-why")" "$(cat "$tmp/at-next")"
   ! stuck || fail "원본 폴더를 develop으로 되돌리지 못했습니다"
   [ "$code" -eq 0 ] || fail "빌드나 설치가 중간에 끊겼습니다"
@@ -360,7 +372,10 @@ main() {
       alone="지킴이를 다시 켜지 못함"
     elif ! wait_until "$KEEPER_TRIES" job; then
       # Held again, so that only one of the two starts the service. It may have done so in this very moment.
-      hold_keeper
+      if ! hold_keeper; then
+        refused="$(keeper_failure "$since")"
+        fail "지킴이를 다시 멈추지 못해 직접 시작하지 않았습니다" "여기서 멈추세요. 폰에서 앱을 열지 말고, 복사된 내용을 에이전트에게 붙여 넣으세요."
+      fi
       if ! job; then
         alone="지킴이가 시간 안에 켜지 못함"
         refused="$(keeper_failure "$since")"

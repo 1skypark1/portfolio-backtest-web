@@ -23,6 +23,16 @@ fn status() -> StatusRedacted {
     }
 }
 
+fn refused_status(gw: FakeGateway) -> Outcome {
+    let out = go(
+        &["status", "--redacted"],
+        &cfg(&gw.sock),
+        &mut FakeTerm::piped(),
+    );
+    gw.finish();
+    out
+}
+
 fn keys(json: &str) -> Vec<String> {
     let v: serde_json::Value = serde_json::from_str(json).unwrap();
     let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
@@ -76,12 +86,7 @@ fn a_gateway_answer_of_the_wrong_kind_prints_nothing_from_it() {
             halt_seq: 9,
         }],
     })]);
-    let o = go(
-        &["status", "--redacted"],
-        &cfg(&gw.sock),
-        &mut FakeTerm::piped(),
-    );
-    gw.finish();
+    let o = refused_status(gw);
     assert_eq!(o.code, 1);
     assert!(o.out.is_empty());
     assert!(!o.err.contains("ORDER-SECRET-77") && !o.out.contains("ORDER-SECRET-77"));
@@ -92,12 +97,7 @@ fn extra_fields_in_a_status_answer_are_refused_not_printed() {
     let frame = br#"{"res":"status","halted":false,"haltCodes":[],"chainOk":true,"headSeq":1,"headHashPrefix":"00","lastReconcileAt":null,"reconcileOk":null,"lastSnapshotAt":null,"pendingAcks":0,"liveOrders":0,"balanceKrw":123456789}
 "#;
     let gw = FakeGateway::start(vec![Reply::Frame(frame.to_vec())]);
-    let o = go(
-        &["status", "--redacted"],
-        &cfg(&gw.sock),
-        &mut FakeTerm::piped(),
-    );
-    gw.finish();
+    let o = refused_status(gw);
     assert_eq!(o.code, 1);
     assert!(!o.out.contains("123456789") && !o.err.contains("123456789"));
 }
@@ -108,12 +108,7 @@ fn a_refusal_reason_with_free_text_is_not_echoed() {
         code: Some(Code::LedgerChainBroken),
         reason: "account 110-123-456789 holds 12 shares of QLD".into(),
     })]);
-    let o = go(
-        &["status", "--redacted"],
-        &cfg(&gw.sock),
-        &mut FakeTerm::piped(),
-    );
-    gw.finish();
+    let o = refused_status(gw);
     assert_eq!(o.code, 1);
     let all = format!("{}{}", o.out, o.err);
     assert!(!all.contains("456789") && !all.contains("QLD"), "{all}");
@@ -221,12 +216,7 @@ fn a_status_hash_prefix_that_is_not_short_hex_is_refused() {
         let mut st = status();
         st.head_hash_prefix = bad.into();
         let gw = FakeGateway::start(vec![Reply::ok(Response::Status(st))]);
-        let o = go(
-            &["status", "--redacted"],
-            &cfg(&gw.sock),
-            &mut FakeTerm::piped(),
-        );
-        gw.finish();
+        let o = refused_status(gw);
         assert_eq!(o.code, 1, "{bad}");
         assert!(o.out.is_empty());
         assert!(
@@ -250,12 +240,7 @@ fn reasons_shaped_like_ids_accounts_or_amounts_are_not_echoed() {
             code: None,
             reason: bad.into(),
         })]);
-        let o = go(
-            &["status", "--redacted"],
-            &cfg(&gw.sock),
-            &mut FakeTerm::piped(),
-        );
-        gw.finish();
+        let o = refused_status(gw);
         assert!(!o.err.contains(bad), "{bad}: {}", o.err);
         assert!(o.err.contains("unrecognized"));
     }

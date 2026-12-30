@@ -57,15 +57,16 @@ describe('the tab list', () => {
   })
 })
 
+function fakeAddress(initial: string) {
+  const listeners: Array<() => void> = []
+  const loc = { hash: initial, pathname: '/', search: '' }
+  vi.stubGlobal('location', loc)
+  vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => (loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '') })
+  vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => {} })
+  return { loc, change: (hash: string) => { loc.hash = hash; listeners.forEach((f) => f()) } }
+}
+
 describe('startRouter', () => {
-  function fakeAddress(initial: string) {
-    const listeners: Array<() => void> = []
-    const loc = { hash: initial, pathname: '/', search: '' }
-    vi.stubGlobal('location', loc)
-    vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => (loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '') })
-    vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => {} })
-    return { loc, change: (hash: string) => { loc.hash = hash; listeners.forEach((f) => f()) } }
-  }
   afterEach(() => vi.unstubAllGlobals())
 
   it('keeps the tab a notification opened after a share link is opened on top of it', () => {
@@ -161,40 +162,27 @@ describe('the phone (#157)', () => {
   })
 
   it('opens home for the bare address, and keeps the lab named when a share link is opened on it', () => {
-    const listeners: Array<() => void> = []
-    const loc = { hash: '', pathname: '/', search: '' }
-    vi.stubGlobal('location', loc)
-    vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => (loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '') })
-    vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => {} })
+    const { loc, change } = fakeAddress('')
     const tabs: string[] = []
     startRouter({ onTab: (t) => tabs.push(t), onShare: () => {}, defaultTab: () => PHONE_DEFAULT_TAB })
     expect(tabs).toEqual(['home'])
-    loc.hash = '#/lab'
-    listeners.forEach((f) => f())
-    loc.hash = share
-    listeners.forEach((f) => f())
+    change('#/lab')
+    change(share)
     expect(loc.hash).toBe('#/lab')
   })
 
   it('opens the lab for a share link with no tab path, from whichever screen is showing (#161)', () => {
-    const listeners: Array<() => void> = []
-    const loc = { hash: '', pathname: '/', search: '' }
-    vi.stubGlobal('location', loc)
-    vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => (loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '') })
-    vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => {} })
+    const { loc, change } = fakeAddress('')
     const tabs: string[] = []
     startRouter({ onTab: (t) => tabs.push(t), onShare: () => {}, defaultTab: () => PHONE_DEFAULT_TAB })
     for (const from of ['', '#/market', '#/forecast']) {
-      loc.hash = from
-      listeners.forEach((f) => f())
-      loc.hash = share
-      listeners.forEach((f) => f())
+      change(from)
+      change(share)
       expect(tabs.at(-1), `from ${from || 'home'}`).toBe('lab')
       expect(loc.hash, `from ${from || 'home'}`).toBe('#/lab')
     }
     // A link that names a tab stays on the tab it names, on a phone as elsewhere.
-    loc.hash = `#/market?config=${body}`
-    listeners.forEach((f) => f())
+    change(`#/market?config=${body}`)
     expect(tabs.at(-1)).toBe('market')
     expect(loc.hash).toBe('#/market')
   })

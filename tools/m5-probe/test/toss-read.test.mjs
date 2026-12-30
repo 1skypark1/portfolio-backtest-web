@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertAllowed, validateEndpoint, validateBaseUrl, validateHeaderName, GuardError } from '../toss-read/guard.mjs';
-import { guardedGet } from '../toss-read/http.mjs';
+import { guardedGet, NetworkError } from '../toss-read/http.mjs';
 import { parseConfig } from '../toss-read/config.mjs';
 import { summarize, revealField } from '../toss-read/redact.mjs';
 import { candidatesFromSpec } from '../toss-read/spec.mjs';
@@ -296,6 +296,18 @@ test('the token can only be sent to a tossinvest.com https host', () => {
   }
   assert.equal(validateBaseUrl('https://api.tossinvest.com/'), 'https://api.tossinvest.com');
   assert.equal(validateBaseUrl('https://tossinvest.com'), 'https://tossinvest.com');
+});
+
+test('a failure while reading the response body is reported as a NetworkError', async () => {
+  const cfg = config();
+  const brokenBody = {
+    status: 200,
+    text: async () => { throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }); },
+  };
+  await assert.rejects(
+    guardedGet({ fetchImpl: async () => brokenBody, config: cfg, request: { endpointId: 'clock' }, token: TOKEN }),
+    (err) => err instanceof NetworkError && err.code === 'ECONNRESET',
+  );
 });
 
 test('config holds env var names, never values', () => {

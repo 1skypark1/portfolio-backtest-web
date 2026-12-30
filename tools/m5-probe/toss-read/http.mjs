@@ -28,9 +28,7 @@ export function classify(status) {
 export const FATAL = new Set(['unauthorized', 'forbidden', 'rate-limited', 'redirect-refused', 'server-error']);
 
 /**
- * @param deps.fetchImpl injected for tests; defaults to global fetch
- * @param request {endpointId, params, query}
- * @param auth {header, scheme, token}; extraHeaders: {name: value}
+ * @param opts.fetchImpl injected for tests; defaults to global fetch
  */
 export async function guardedGet({ fetchImpl = fetch, config, request, token, extraHeaders = {}, timeoutMs = 15000 }) {
   const target = assertAllowed({ method: ALLOWED_METHOD, ...request }, config.endpoints, config.baseUrl);
@@ -43,6 +41,7 @@ export async function guardedGet({ fetchImpl = fetch, config, request, token, ex
     headers[name] = value;
   }
   let res;
+  let text;
   try {
     res = await fetchImpl(target.url, {
       method: target.method,
@@ -50,9 +49,9 @@ export async function guardedGet({ fetchImpl = fetch, config, request, token, ex
       redirect: 'manual',
       signal: AbortSignal.timeout(timeoutMs),
     });
+    text = (await res.text()).slice(0, MAX_BODY);
   } catch (e) {
     throw new NetworkError(e?.cause?.code ?? e?.code ?? e?.name ?? 'unknown');
   }
-  const text = (await res.text()).slice(0, MAX_BODY);
   return { status: res.status, kind: classify(res.status), text, template: target.template };
 }

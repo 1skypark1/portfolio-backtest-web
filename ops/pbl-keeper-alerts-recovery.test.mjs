@@ -8,13 +8,18 @@ import { join } from 'node:path'
 import { DOWN, JOB, LINE, LOGIN, MAC, RUNNING, T0, TEST, broken, disabledList, fixture, minutes, phone, printed, script } from './pbl-keeper-fixture.mjs'
 
 describe('ops/pbl-keeper.sh (alert recovery)', () => {
-test('keeper: the word that the service is back is sent again too, but not while it is down again', () => {
+function failedRecoveryNotice() {
   const f = broken()
   minutes(f, 0, 40)
   f.set('job', RUNNING)
   minutes(f, 41, 50)
   f.touch('alert-fails')
   f.run(T0 + 51 * 60)
+  return f
+}
+
+test('keeper: the word that the service is back is sent again too, but not while it is down again', () => {
+  const f = failedRecoveryNotice()
   rmSync(join(f.stub, 'alert-fails'))
   f.set('job', printed('not running', '\tlast exit code = 2'))
   minutes(f, 52, 54)
@@ -25,12 +30,7 @@ test('keeper: the word that the service is back is sent again too, but not while
   minutes(f, 65, 80, 5)
   assert.deepEqual(f.alerts().slice(2), [phone(f, 'service_back'), phone(f, 'service_back')])
   // A deliberate stop leaves nothing to say.
-  const g = broken()
-  minutes(g, 0, 40)
-  g.set('job', RUNNING)
-  minutes(g, 41, 50)
-  g.touch('alert-fails')
-  g.run(T0 + 51 * 60)
+  const g = failedRecoveryNotice()
   g.set('disabled', disabledList('disabled'))
   g.run(T0 + 52 * 60)
   g.set('disabled', disabledList())

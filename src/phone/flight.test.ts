@@ -22,12 +22,14 @@ const lost = () => new GatewayError(0, 'network')
 const CHANGE = { targetHashPrefix: 'abcd', effectiveAt: '2000-01-06T14:30:00.000Z' }
 const settled = () => new Promise<void>((resolve) => queueMicrotask(resolve))
 
+function resetFlightWithFakeTimers() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  forgetFlight()
+}
+
 describe('a halt made on the phone', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    forgetFlight()
-  })
-  afterEach(() => vi.useRealTimers())
+  beforeEach(resetFlightWithFakeTimers)
+  afterEach(vi.useRealTimers)
 
   it('is kept as accepted until a status read sent after the answer says otherwise', async () => {
     const gw = held()
@@ -204,8 +206,10 @@ describe('a halt made on the phone', () => {
 })
 
 describe('the other requests the menu waits for', () => {
+  beforeEach(resetFlightWithFakeTimers)
+  afterEach(vi.useRealTimers)
+
   it('forgets the older ones of a kind once one of them has done the thing', () => {
-    forgetFlight()
     const first = beginAsk('cancel')
     beginAsk('proposal')
     settleAsks('cancel')
@@ -215,7 +219,6 @@ describe('the other requests the menu waits for', () => {
   })
 
   it('says nothing of a log out that fails after the session has ended', () => {
-    forgetFlight()
     const early = signOutMark()
     beginAsk('logout')
     early('x')
@@ -225,12 +228,6 @@ describe('the other requests the menu waits for', () => {
     late('y')
     expect(readFlight()).toMatchObject({ signOutFailed: null, asks: [] })
   })
-
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    forgetFlight()
-  })
-  afterEach(() => vi.useRealTimers())
 
   it('are counted one by one, each slow from its own start', () => {
     const logout = beginAsk('logout')

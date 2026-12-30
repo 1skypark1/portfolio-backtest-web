@@ -248,3 +248,23 @@ test('uninstall --apply when nothing is installed is a no-op that still succeeds
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /not installed/i)
 })
+
+test('uninstall --apply accepts not-loaded bootout codes (3, 113) and fails loudly on other errors without deleting the plist', () => {
+  for (const code of [3, 113]) {
+    const s = setup()
+    sh(install, [...s.args, '--apply'], { env: s.env })
+    const notLoaded = join(s.root, `not-loaded-${code}`)
+    stub(notLoaded, `echo "Could not find service" >&2; exit ${code}`)
+    const r = sh(uninstall, ['--test-root', s.root, '--apply'], { env: { ...s.env, PBL_LAUNCHCTL: notLoaded } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(existsSync(s.plist), false)
+  }
+  const s = setup()
+  sh(install, [...s.args, '--apply'], { env: s.env })
+  const broken = join(s.root, 'broken-launchctl')
+  stub(broken, 'echo "Input/output error" >&2; exit 5')
+  const r = sh(uninstall, ['--test-root', s.root, '--apply'], { env: { ...s.env, PBL_LAUNCHCTL: broken } })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /bootout failed \(exit 5\)/)
+  assert.equal(existsSync(s.plist), true, 'plist must be kept when bootout fails')
+})

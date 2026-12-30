@@ -2,16 +2,13 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DOWN, JOB, LINE, LOGIN, MAC, RUNNING, T0, TEST, broken, disabledList, fixture, minutes, phone, printed, script } from './pbl-keeper-fixture.mjs'
+import { DOWN, JOB, LINE, LOGIN, MAC, RUNNING, T0, TEST, broken, disabledList, fixture, minutes, patchedKeeper, phone, printed, script } from './pbl-keeper-fixture.mjs'
 
 describe('ops/pbl-keeper.sh (locks, windows, crontab)', () => {
 test('keeper: a launchctl that hangs is given up, and the next run is not blocked', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
-  const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^CALL_MAX=20 /m, 'CALL_MAX=0 '))
+  const short = patchedKeeper((source) => source.replace(/^CALL_MAX=20 /m, 'CALL_MAX=0 '))
   const f = fixture({ from: short })
   f.absent()
   f.touch('slow')
@@ -93,9 +90,7 @@ test('keeper: only a normal user of this Mac, and root to run it', () => {
 })
 
 test('keeper: an alert that hangs is given up, and the next one is still sent', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
-  const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^NOTIFY_MAX=60 /m, 'NOTIFY_MAX=1 ').replace(/^WINDOW_WAIT=10 /m, 'WINDOW_WAIT=1 '))
+  const short = patchedKeeper((source) => source.replace(/^NOTIFY_MAX=60 /m, 'NOTIFY_MAX=1 ').replace(/^WINDOW_WAIT=10 /m, 'WINDOW_WAIT=1 '))
   const f = fixture({ from: short })
   f.set('job', printed('not running', '\tlast exit code = 2'))
   minutes(f, 0, 3)
@@ -109,9 +104,7 @@ test('keeper: an alert that hangs is given up, and the next one is still sent', 
 })
 
 test('keeper: a window nobody answers holds up nothing, and there is never more than one', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
-  const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^WINDOW_WAIT=10 /m, 'WINDOW_WAIT=1 '))
+  const short = patchedKeeper((source) => source.replace(/^WINDOW_WAIT=10 /m, 'WINDOW_WAIT=1 '))
   const f = fixture({ from: short })
   const open = () => f.file('windows').split('\n').filter(Boolean).map(Number)
   const lives = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -174,15 +167,16 @@ test('keeper: a run cut off during an alert does not send it again', () => {
 })
 
 test('keeper: a state file of the keeper before the alerts is read as it is', () => {
-  const f = fixture()
-  f.set('job', printed('not running', '\tlast exit code = 2'))
+  const f = broken()
   const old = `since=${T0}\nexit=2\npid=0\nup_since=0\ndown_since=${T0 - 7200}\nfails=8\nnext=0\nrecovered=0\noutage=0\n`
   writeFileSync(join(f.state, 'state'), `state=failing\n${old}`)
   assert.equal(f.run(T0).length, 1)
   assert.deepEqual(f.alerts(), [DOWN, phone(f, 'service_down')])
   // The start comes first.
   const calls = readFileSync(join(f.stub, 'calls'), 'utf8')
-  assert.ok(calls.indexOf('kickstart ') < calls.indexOf('asuser '), calls)
+  const kickstartAt = calls.indexOf('kickstart ')
+  const asuserAt = calls.indexOf('asuser ')
+  assert.ok(kickstartAt >= 0 && asuserAt > kickstartAt, calls)
   // The first one with alerts: what it told is not told again, and the time down it had added up still counts.
   const g = broken()
   writeFileSync(join(g.state, 'state'), `state=failing\n${old}told_mac=1\ntold_phone=1\ngone=1700\n`)
@@ -229,9 +223,7 @@ test('keeper: a test alert that fails is said and not repeated; an old request a
     old.run(T0)
     assert.deepEqual([old.alerts(), existsSync(join(old.state, 'test-asked'))], [[], false], asked)
   }
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
-  const short = join(dir, 'pbl-keeper.sh')
-  writeFileSync(short, readFileSync(script, 'utf8').replace(/^TEST_WAIT=300 /m, 'TEST_WAIT=1 '))
+  const short = patchedKeeper((source) => source.replace(/^TEST_WAIT=300 /m, 'TEST_WAIT=1 '))
   const none = fixture({ from: short })
   const r = none.call(['test-alerts'])
   assert.equal(r.status, 1, 'not 2, which says that a keeper does not know the verb')
@@ -273,7 +265,7 @@ test('keeper: a crontab it should not write is refused, and one that only root r
 })
 
 test('keeper: a crontab it cannot read whole is left as it is', () => {
-  for (const [verb, fails] of [[['install', 'other'], '*"== 0"*'], [['uninstall'], '*"== 0"*'], [['uninstall'], '*']]) {
+  for (const [verb, fails] of [[['install', 'other'], '*"want=0"*'], [['uninstall'], '*"want=0"*'], [['uninstall'], '*']]) {
     const f = fixture()
     const text = `# mine\n${LINE}\n`
     writeFileSync(f.crontab, text)

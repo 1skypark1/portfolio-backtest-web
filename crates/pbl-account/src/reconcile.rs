@@ -836,11 +836,8 @@ mod tests {
         );
     }
 
-    /// P13: the cutoff is when the legs must be bound, so an order placed at or after it is not bound to the plan, even when
-    /// the first check that sees it (the post-close check) comes later.
-    #[test]
-    fn an_order_placed_at_or_after_the_plans_cutoff_is_not_bound() {
-        let plan = PlanView {
+    fn proposed_buy() -> PlanView {
+        PlanView {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
             funded: true,
@@ -852,7 +849,14 @@ mod tests {
                 side: Side::Buy,
                 qty: 5,
             }],
-        };
+        }
+    }
+
+    /// P13: the cutoff is when the legs must be bound, so an order placed at or after it is not bound to the plan, even when
+    /// the first check that sees it (the post-close check) comes later.
+    #[test]
+    fn an_order_placed_at_or_after_the_plans_cutoff_is_not_bound() {
+        let plan = proposed_buy();
         let classify = |at: &str| {
             classify_unledgered(
                 &[bo("M1", "AAA", Side::Buy, 5, 0, ListKind::Open, at)],
@@ -994,19 +998,7 @@ mod tests {
 
     #[test]
     fn a_leg_matched_in_an_earlier_reconcile_is_not_matched_again() {
-        let plan = PlanView {
-            plan_id: "P1".into(),
-            state: PlanState::Proposed,
-            funded: true,
-            trading_date: day("2000-01-03"),
-            cutoff_at: t("2000-01-03T20:00:00.000Z"),
-            legs: vec![LegView {
-                leg_no: 1,
-                symbol: "AAA".into(),
-                side: Side::Buy,
-                qty: 5,
-            }],
-        };
+        let plan = proposed_buy();
         let broker = [bo(
             "DUP",
             "AAA",

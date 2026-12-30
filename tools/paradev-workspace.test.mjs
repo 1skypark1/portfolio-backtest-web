@@ -111,6 +111,13 @@ test('release gives back only this workspace\'s block and reports a missing bloc
   assert.equal(c.base, 6100, 'the released block is handed out again');
 });
 
+test('readRegistry rejects null or non-object blocks', (t) => {
+  const dir = scratch(t);
+  const file = join(dir, 'ports.json');
+  writeFileSync(file, '{"blocks":null}');
+  assert.throws(() => readRegistry(file), /no "blocks" object/);
+});
+
 test('a stale lock is taken over; a live one times out with the lock path', async (t) => {
   const dir = join(scratch(t), 'registry');
   mkdirSync(join(dir, 'ports.lock'), { recursive: true });

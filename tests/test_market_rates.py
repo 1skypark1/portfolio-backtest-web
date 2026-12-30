@@ -9,11 +9,11 @@ import json
 import pytest
 
 import pipeline.sources.fred as fred_module
-from pipeline.config import PROJECT_ROOT, Layout
-from pipeline.market import MarketConfigError, check_market_config, load_market_config, run_market_stage
+from pipeline.config import Layout
+from pipeline.market import MarketConfigError, check_market_config, run_market_stage
 from pipeline.sources import default_adapters
 from pipeline.sources.base import SourceError
-from tests.conftest import STOCK_IDS, read_json
+from tests.conftest import STOCK_IDS, by_id, read_json, shipped_market_config
 
 NOW_RATES = dt.datetime(2026, 11, 6, 22, 0, tzinfo=dt.timezone.utc)  # Friday
 RATE_IDS = ["UST2Y", "UST5Y", "UST10Y", "UST30Y"]
@@ -49,18 +49,10 @@ def fred(monkeypatch):
     return type("Fred", (), {"served": served, "blocked": blocked})
 
 
-def shipped():
-    return load_market_config(PROJECT_ROOT / "data" / "registry" / "market.json")
-
-
-def by_id(doc):
-    return {a["id"]: a for a in doc["assets"]}
-
-
 def stage(tmp_path, config=None, now=NOW_RATES):
     layout = Layout(tmp_path / "proj")
     layout.market_config_path.parent.mkdir(parents=True, exist_ok=True)
-    layout.market_config_path.write_text(json.dumps(config or shipped()), encoding="utf-8")
+    layout.market_config_path.write_text(json.dumps(config or shipped_market_config()), encoding="utf-8")
     logs: list[str] = []
     adapters = default_adapters()
     adapters["yahoo_value"] = _Silent()
@@ -91,7 +83,7 @@ def test_a_missing_observation_is_left_out_and_never_read_as_a_zero():
 # --- the shipped config ---------------------------------------------------------------------------------------------------------
 
 def test_the_shipped_config_has_four_fred_yields_and_a_spread_between_the_indices_and_gold():
-    config = shipped()
+    config = shipped_market_config()
     ids = [a["id"] for a in config["assets"]]
     assert ids == ["SP500", "NDX", "KOSPI", "KOSDAQ", *RATE_IDS, "UST_SPREAD", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD", *STOCK_IDS]
     assets = by_id(config)
@@ -108,13 +100,13 @@ def test_the_shipped_config_has_four_fred_yields_and_a_spread_between_the_indice
 def test_every_rate_asset_has_a_bp_limit_of_its_own_that_is_loose_enough_to_mean_something():
     # The limit is a number of bp, not a ratio of the level. Whether it clears each series' real worst day is looked at on the
     # real file after an update in the original checkout (data/reports/market_run.json `assets`), because no real history is available to a test here.
-    for asset in shipped()["assets"]:
+    for asset in shipped_market_config()["assets"]:
         if asset["kind"] == "rate":
             assert 0 < asset["maxDailyChangeBp"] <= 150, asset["id"]
 
 
 def test_a_rate_asset_needs_its_own_bp_limit_and_a_spread_needs_two_fetched_legs():
-    base = json.loads(json.dumps(shipped()))
+    base = json.loads(json.dumps(shipped_market_config()))
 
     def broken(mutate):
         config = json.loads(json.dumps(base))
@@ -203,11 +195,10 @@ def test_a_spread_with_no_day_in_common_is_withheld_not_zero_filled(tmp_path, fr
 def test_a_leg_that_one_fetch_replaced_with_a_shorter_history_does_not_corrupt_the_spread(tmp_path, fred):
     layout, _, _, doc, _ = stage(tmp_path)
     fred.served["DGS2"] = fred.served["DGS2"][2:]  # the reply starts later than the cache: the cache is kept
-    layout2 = Layout(tmp_path / "proj")
-    assert run_market_stage(layout2, NOW_RATES, lambda *_: None, adapters={**default_adapters(), "yahoo_value": _Silent()})
-    after = by_id(read_json(layout2.market_path))
+    assert run_market_stage(layout, NOW_RATES, lambda *_: None, adapters={**default_adapters(), "yahoo_value": _Silent()})
+    after = by_id(read_json(layout.market_path))
     assert after["UST2Y"]["dates"][0] == "2026-10-30" and after["UST_SPREAD"]["levels"] == by_id(doc)["UST_SPREAD"]["levels"]
-    assert "짧아짐" in read_json(layout2.market_run_path)["fetch"]["UST2Y"]
+    assert "짧아짐" in read_json(layout.market_run_path)["fetch"]["UST2Y"]
 
 
 def test_a_fred_reply_of_the_wrong_shape_is_one_rows_problem(tmp_path, fred, monkeypatch):
@@ -219,9 +210,8 @@ def test_a_fred_reply_of_the_wrong_shape_is_one_rows_problem(tmp_path, fred, mon
 def test_a_leg_that_could_not_be_fetched_marks_the_spread_too_while_the_old_numbers_stay(tmp_path, fred):
     layout, _, _, first, _ = stage(tmp_path)
     fred.blocked.add("DGS2")
-    layout2 = Layout(tmp_path / "proj")
-    assert run_market_stage(layout2, NOW_RATES, lambda *_: None, adapters={**default_adapters(), "yahoo_value": _Silent()})
-    spread = by_id(read_json(layout2.market_path))["UST_SPREAD"]
+    assert run_market_stage(layout, NOW_RATES, lambda *_: None, adapters={**default_adapters(), "yahoo_value": _Silent()})
+    spread = by_id(read_json(layout.market_path))["UST_SPREAD"]
     assert spread["levels"] == by_id(first)["UST_SPREAD"]["levels"] and spread["check"]["state"] == "needsReview"
     assert any("원천에서 받지 못함" in r and "DGS2" in r for r in spread["check"]["reasons"])
     assert "fetch" not in spread["check"]["ran"]

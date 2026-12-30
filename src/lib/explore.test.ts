@@ -114,9 +114,10 @@ describe('folds', () => {
   })
 })
 
+const grid = buildCandidates({ A: 50, B: 50 }, ['A', 'B'], 25)
+if (!('candidates' in grid)) throw new Error('expected candidates')
+
 describe('explore', () => {
-  const grid = buildCandidates({ A: 50, B: 50 }, ['A', 'B'], 25)
-  if (!('candidates' in grid)) throw new Error('grid')
 
   it('runs every candidate over four windows and reports ranks without picking a winner', async () => {
     const result = await explore(compare, exploreParams(grid.candidates), () => false, () => undefined)
@@ -197,8 +198,6 @@ describe('explore', () => {
 })
 
 describe('walk-forward', () => {
-  const grid = buildCandidates({ A: 50, B: 50 }, ['A', 'B'], 25)
-  if (!('candidates' in grid)) throw new Error('grid')
   const baseline: Portfolio = { id: 'base', name: 'base', weights: { A: 50, B: 50 } }
 
   it('picks on the training window only and scores the pick on the test window', async () => {
@@ -231,8 +230,6 @@ describe('walk-forward', () => {
 })
 
 describe('exploration ignores per-asset limits (§4 호환 6)', () => {
-  const built = buildCandidates({ A: 50, B: 50 }, ['A', 'B'], 25)
-  if (!('candidates' in built)) throw new Error('expected candidates')
   const band = { kind: 'band', bandPct: 5, policy: 'full' } as const
   const limited: Portfolio = { id: 'base', name: 'base', weights: { A: 50, B: 50 }, rebalance: band, bounds: { A: { minPct: 45, maxPct: 55 } } }
 
@@ -248,7 +245,7 @@ describe('exploration ignores per-asset limits (§4 호환 6)', () => {
       for (const j of jobs) seen.push(...j.portfolios)
       return compare(jobs)
     }
-    const walk = await walkForward(spy, { candidates: built.candidates, baseline: limited, options: { ...options, rebalance: band }, objective: 'cagr', trainYears: 3, testYears: 1 }, () => false, () => undefined)
+    const walk = await walkForward(spy, { candidates: grid.candidates, baseline: limited, options: { ...options, rebalance: band }, objective: 'cagr', trainYears: 3, testYears: 1 }, () => false, () => undefined)
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every((p) => p.bounds === undefined)).toBe(true)
     // The baseline's test growth is the unbounded portfolio's, not the limited one's.

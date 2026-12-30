@@ -5,7 +5,6 @@ Every test builds its own raw cache from small frames, so none of them depends o
 import datetime as dt
 import json
 import shutil
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -17,7 +16,7 @@ from pipeline.io_utils import raw_paths, write_raw
 import pipeline.run as run_module
 from pipeline.market import MarketConfigError, build_market_file, load_market_config, run_market_stage, trading_days_after
 from pipeline.run import run_update
-from tests.conftest import NOW, STOCK_IDS, FakeMarket, fake_adapters, hash_tree, new_project, read_json  # noqa: F401
+from tests.conftest import NOW, STOCK_IDS, FakeMarket, backtest_outputs, fake_adapters, new_project, read_json  # noqa: F401
 
 quiet = lambda *_: None  # noqa: E731
 STAMP = "2021-01-05T22:00:00+00:00"
@@ -91,10 +90,15 @@ def test_a_file_without_the_close_column_is_withheld(tmp_path):
     assert any("close" in r for r in broken_asset(build_market_file(layout, CONFIG, TODAY), "CCC"))
 
 
-def test_a_file_with_no_rows_is_withheld(tmp_path):
+@pytest.fixture
+def empty_source(tmp_path):
     layout = raw_cache(tmp_path)
     put_raw(layout, "fred", "BBB1", pd.DataFrame({"date": pd.Series([], dtype=str), "value": pd.Series([], dtype=float)}))
-    assert any("종가" in r for r in broken_asset(build_market_file(layout, CONFIG, TODAY), "BBB", ran=("source", "empty")))
+    return build_market_file(layout, CONFIG, TODAY)
+
+
+def test_a_file_with_no_rows_is_withheld(empty_source):
+    broken_asset(empty_source, "BBB", ran=("source", "empty"))
 
 
 @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
@@ -141,12 +145,9 @@ def with_config(**asset_updates):
     return config
 
 
-def test_empty_a_file_with_no_rows_fails_the_empty_check_and_stops_there(tmp_path):
-    layout = raw_cache(tmp_path)
-    put_raw(layout, "fred", "BBB1", pd.DataFrame({"date": pd.Series([], dtype=str), "value": pd.Series([], dtype=float)}))
-    asset = checked(layout)["BBB"]
-    assert asset["check"]["ran"] == ["source", "empty"] and asset["dates"] == []
-    assert any("종가가 하나도 없음" in r for r in asset["check"]["reasons"])
+def test_empty_a_file_with_no_rows_fails_the_empty_check_and_stops_there(empty_source):
+    reasons = broken_asset(empty_source, "BBB", ran=("source", "empty"))
+    assert any("종가가 하나도 없음" in r for r in reasons)
 
 
 def test_empty_a_blank_level_fails_the_empty_check_and_withholds_the_whole_asset(tmp_path):
@@ -390,14 +391,6 @@ LATER = NOW + dt.timedelta(days=1)  # 2021-02-02, after the close
 def update(layout, **kwargs):
     market = FakeMarket(last_bar="2021-02-02")
     return run_update("incremental", root=layout.root, adapters=fake_adapters(market), now=LATER, log=quiet, **kwargs)
-
-
-def backtest_outputs(layout):
-    """Everything the backtest stage owns that does not carry a wall-clock time."""
-    out = {str(Path(path).relative_to(layout.root)): data for path, data in hash_tree(layout.normalized_dir, layout.raw_dir).items()}
-    for name in ("dataset.json", "manifest.json"):
-        out[name] = (layout.public_data_dir / name).read_bytes()
-    return out
 
 
 def test_an_update_writes_the_market_file_from_the_raw_cache_it_just_promoted(built):

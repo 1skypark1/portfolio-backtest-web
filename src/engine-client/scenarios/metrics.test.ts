@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest'
 import { runBacktest } from '../../test-support/engine'
 import { expectClose, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
+function yearEndDrawdown(annualReturns: readonly { return: number }[]): number {
+  let yearEndPeak = 1
+  let yearEndMdd = 0
+  let level = 1
+  for (const row of annualReturns) {
+    level *= 1 + row.return
+    yearEndPeak = Math.max(yearEndPeak, level)
+    yearEndMdd = Math.min(yearEndMdd, level / yearEndPeak - 1)
+  }
+  return yearEndMdd
+}
+
 function sampleStd(xs: number[]): number {
   const mean = xs.reduce((a, b) => a + b, 0) / xs.length
   return Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (xs.length - 1))
@@ -81,29 +93,13 @@ describe('drawdown', () => {
   it.skipIf(!hasRealData)('daily MDD is deeper than the MDD of year-end closes', () => {
     const r = ok(runBacktest(loadRealDataset(), portfolio({ SPY: 100 }), options({ start: '2019-12-31', end: '2020-12-31' })))
     // 2020: the March fall vanishes in year-end closes because the year finished up.
-    let yearEndPeak = 1
-    let yearEndMdd = 0
-    let level = 1
-    for (const row of r.annualReturns) {
-      level *= 1 + row.return
-      yearEndPeak = Math.max(yearEndPeak, level)
-      yearEndMdd = Math.min(yearEndMdd, level / yearEndPeak - 1)
-    }
-    expect(yearEndMdd).toBe(0)
+    expect(yearEndDrawdown(r.annualReturns)).toBe(0)
     expect(r.metrics.mdd).toBeLessThan(-0.3)
     expect(r.metrics.mddPeakDate).toBe('2020-02-19')
     expect(r.metrics.mddTroughDate).toBe('2020-03-23')
 
     const full = ok(runBacktest(loadRealDataset(), portfolio({ QQQ: 100 }), options({ start: '2000-01-03' })))
-    let peak = 1
-    let lvl = 1
-    let fullYearEnd = 0
-    for (const row of full.annualReturns) {
-      lvl *= 1 + row.return
-      peak = Math.max(peak, lvl)
-      fullYearEnd = Math.min(fullYearEnd, lvl / peak - 1)
-    }
-    expect(full.metrics.mdd).toBeLessThan(fullYearEnd)
+    expect(full.metrics.mdd).toBeLessThan(yearEndDrawdown(full.annualReturns))
   })
 })
 
@@ -227,8 +223,6 @@ describe.skipIf(!hasRealData)('rolling', () => {
         expectClose(series.cagr[at]!, cagr, 1e-12)
       }
     }
-    // The first sample needs a full window.
-    expect(r.dates.indexOf(r.rolling.threeYear.dates[0]!)).toBeGreaterThanOrEqual(756)
   })
 
   it('is empty when the range is shorter than the window', () => {

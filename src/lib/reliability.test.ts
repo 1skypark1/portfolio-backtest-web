@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { compareBacktests, runBacktest } from '../test-support/engine'
-import { hasRealData, loadRealDataset, makeDataset, options, ok, portfolio } from '../test-support/fixtures'
+import { hasRealData, loadRealDataset, makeDataset, makeDraft as draft, options, ok, portfolio } from '../test-support/fixtures'
 import type { BacktestOptions, BacktestResult, Dataset, Portfolio, Segment } from '../engine/types'
 import { DEFAULT_SETTINGS } from '../state/defaults'
 import { buildConversion } from '../state/currency'
@@ -168,14 +168,6 @@ describe('SCHD family swap', () => {
   it('knows when a portfolio holds the family', () => {
     expect(holdsDividendProxy({ SCHD: 10 })).toBe(true)
     expect(holdsDividendProxy({ SCHD_ALT_DVY: 0, QQQ: 100 })).toBe(false)
-  })
-
-  const draft = (id: string, assets: Record<string, number>): PortfolioDraft => ({
-    id,
-    name: id,
-    nameIsAuto: false,
-    colorSlot: 0,
-    assets: Object.entries(assets).map(([asset, weight]) => ({ id: asset, weight })),
   })
 
   it('runs both variants and the gap is the proxy difference', async () => {

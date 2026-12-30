@@ -19,6 +19,13 @@ fn storage() -> TempDir {
     d
 }
 
+fn ledger_bytes(dir: &Path) -> (Vec<u8>, Vec<u8>) {
+    (
+        fs::read(dir.join("ledger.db")).unwrap(),
+        fs::read(dir.join("ledger.anchor")).unwrap(),
+    )
+}
+
 fn create(dir: &Path, extra: &[&str]) -> Outcome {
     let d = dir.to_str().unwrap();
     let mut args = vec!["--dir", d, "ledger", "init"];
@@ -91,19 +98,13 @@ fn a_fresh_folder_gets_a_verified_ledger_holding_only_genesis() {
 fn an_existing_ledger_is_never_overwritten() {
     let d = storage();
     assert_eq!(create_ok(&d.0).code, 0);
-    let before = (
-        fs::read(d.0.join("ledger.db")).unwrap(),
-        fs::read(d.0.join("ledger.anchor")).unwrap(),
-    );
+    let before = ledger_bytes(&d.0);
     let o = create_ok(&d.0);
     assert_eq!(o.code, 1);
     assert!(o.err.contains("already exists"), "{}", o.err);
     assert!(o.err.contains("--recover"), "{}", o.err);
     no_path(&o, &d.0);
-    let after = (
-        fs::read(d.0.join("ledger.db")).unwrap(),
-        fs::read(d.0.join("ledger.anchor")).unwrap(),
-    );
+    let after = ledger_bytes(&d.0);
     assert_eq!(before, after);
 }
 
@@ -307,20 +308,14 @@ fn today_in_new_york_is_judged_conservatively() {
 fn offline_verify_reads_the_folder_without_a_gateway_or_a_terminal() {
     let d = storage();
     assert_eq!(create_ok(&d.0).code, 0);
-    let before = (
-        fs::read(d.0.join("ledger.db")).unwrap(),
-        fs::read(d.0.join("ledger.anchor")).unwrap(),
-    );
+    let before = ledger_bytes(&d.0);
     let names_before = files(&d.0);
     let o = verify_offline(&d.0);
     assert_eq!(o.code, 0, "{}", o.err);
     assert_eq!(names_before, files(&d.0), "no file is added or removed");
     assert!(o.out.starts_with("ok: 1 events"), "{}", o.out);
     no_path(&o, &d.0);
-    let after = (
-        fs::read(d.0.join("ledger.db")).unwrap(),
-        fs::read(d.0.join("ledger.anchor")).unwrap(),
-    );
+    let after = ledger_bytes(&d.0);
     assert_eq!(before, after, "read-only");
 }
 

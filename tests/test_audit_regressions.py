@@ -33,7 +33,7 @@ from pipeline.validation import (
     index_deviation_report,
     run_full_validation,
 )
-from tests.conftest import NOW, FakeMarket, fake_adapters, fake_market_registry, hash_tree, new_project, read_json
+from tests.conftest import NOW, FakeMarket, edit_dataset, fake_adapters, fake_market_registry, hash_tree, new_project, read_json
 
 quiet = lambda *_: None  # noqa: E731
 UTC = dt.timezone.utc
@@ -579,13 +579,6 @@ def test_old_yahoo_restatement_is_found_when_the_full_compare_is_due(project):
 # --- R1-05: the validator recomputes and compares everything ---
 
 
-def tamper_dataset(layout, change):
-    path = layout.public_data_dir / "dataset.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    change(data)
-    path.write_text(json.dumps(data), encoding="utf-8")
-
-
 @pytest.mark.parametrize("name, change, check", [
     ("riskfree", lambda d: d["riskFree"]["returns"].__setitem__(100, 0.05), "artifacts.side_match"),
     ("fx", lambda d: d["fx"]["usdkrw"].__setitem__(100, 5000), "artifacts.side_match"),
@@ -601,7 +594,7 @@ def tamper_dataset(layout, change):
 ])
 def test_tampered_dataset_field_is_caught(project, name, change, check):
     assert run_full_validation(project, NOW).passed
-    tamper_dataset(project, change)
+    edit_dataset(project, change)
     assert check in {c["name"] for c in run_full_validation(project, NOW).failures}
 
 

@@ -754,13 +754,16 @@ mod tests {
         (url, h)
     }
 
-    fn test_sender() -> Sender {
-        let k = VapidKey::from_private_bytes(
+    fn test_vapid_key() -> VapidKey {
+        VapidKey::from_private_bytes(
             &VapidKey::generate_private_bytes().unwrap(),
             "mailto:ops@example.invalid",
         )
-        .unwrap();
-        Sender::with_policy(k, HostPolicy::LoopbackStub)
+        .unwrap()
+    }
+
+    fn test_sender() -> Sender {
+        Sender::with_policy(test_vapid_key(), HostPolicy::LoopbackStub)
     }
 
     #[test]
@@ -803,12 +806,7 @@ mod tests {
 
     #[test]
     fn send_refuses_disallowed_endpoint_without_connecting() {
-        let k = VapidKey::from_private_bytes(
-            &VapidKey::generate_private_bytes().unwrap(),
-            "mailto:ops@example.invalid",
-        )
-        .unwrap();
-        let s = Sender::new(k);
+        let s = Sender::new(test_vapid_key());
         let (sub, _, _) = test_subscription("https://evil.example/x");
         assert_eq!(
             s.send(&sub, Kind::PlanReady, 1),
@@ -820,12 +818,7 @@ mod tests {
     fn production_sender_sets_both_tls_options_and_no_proxy() {
         // The default root store panics on first HTTPS use, so both settings must be present.
         use ureq::tls::{RootCerts, TlsProvider};
-        let k = VapidKey::from_private_bytes(
-            &VapidKey::generate_private_bytes().unwrap(),
-            "mailto:ops@example.invalid",
-        )
-        .unwrap();
-        let s = Sender::new(k);
+        let s = Sender::new(test_vapid_key());
         let cfg = s.agent.config();
         assert!(matches!(
             cfg.tls_config().provider(),
