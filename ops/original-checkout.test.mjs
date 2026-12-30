@@ -442,13 +442,14 @@ test('switching back never overwrites an ignored file: it fails loudly and keeps
     writeFileSync(join(wt, '.gitignore'), 'data/\npublic/data/\na\n')
     r.git(wt, 'add', '.gitignore')
   })
-  const out = r.co(['check-data', sha], { STUB_CHECK: 'echo the only copy > a' })
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'ln data/.update.lock data/held-lock && echo the only copy > a' })
   assert.notEqual(out.status, 0)
   assert.equal(readFileSync(join(r.work, 'a'), 'utf8'), 'the only copy\n')
   assert.match(out.stderr, /COULD NOT SWITCH BACK TO DEVELOP/)
   assert.ok(existsSync(r.lockDir), 'another session must not take a checkout in this state')
   // launchd's pid never ends, so the daily update stays out until someone repairs the checkout.
   assert.equal(readFileSync(r.updateLock, 'utf8').trim(), '1')
+  assert.notEqual(statSync(r.updateLock).ino, statSync(join(r.work, 'data/held-lock')).ino, 'replace the lock without truncating it')
   const holder = readFileSync(join(r.lockDir, 'owner'), 'utf8').trim()
   assert.ok(out.stderr.includes(`release '${holder}'`), out.stderr)
 
@@ -573,21 +574,6 @@ test('update lock is published atomically without empty file and leaves no temp 
   const refused = r.co(['check-data', sha], { PBL_UPDATE_POLL: '0' })
   assert.equal(refused.status, 1)
   assert.deepEqual(readdirSync(join(r.work, 'data')), ['.update.lock'])
-
-  // Leaving PID 1 on failed restore replaces the lock inode atomically (never truncated to empty).
-  const [sha2] = r.session('claude/b', { 'scripts/b.py': 'y\n' })
-  const before = spawnSync('rm', ['-f', r.updateLock])
-  assert.equal(before.status, 0)
-  const stuck = r.co(['check-data', sha2], {
-    STUB_CHECK: 'inode_before=$(stat -f %i data/.update.lock); echo "$inode_before" > data/inode_before; echo dirty > tracked_conflict',
-  })
-  assert.equal(stuck.status, 1)
-  if (existsSync(r.updateLock)) {
-    assert.equal(readFileSync(r.updateLock, 'utf8'), '1\n')
-    const afterInode = String(statSync(r.updateLock).ino)
-    const beforeInode = readFileSync(join(r.work, 'data', 'inode_before'), 'utf8').trim()
-    assert.notEqual(afterInode, beforeInode, 'PID 1 must be published by atomic rename, not truncating the old inode')
-  }
 })
 
 test('shell original-checkout and Python update_lock mutually exclude each other on a synthetic repo', () => {
