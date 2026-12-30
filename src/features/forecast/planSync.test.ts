@@ -830,6 +830,19 @@ describe('the cells a load could not read stay named until the plan is saved or 
     lost.send({ type: 'got', id: lost.last().id, snapshot: { version: 6, plan: JSON.parse(put.type === 'put' ? put.body : 'null') } })
     expect(lost.state.unread).toEqual([])
   })
+
+  it('through a late save answer for an earlier plan, and clears once the imported plan is saved', () => {
+    const s = inStep(100)
+    s.type(150)
+    s.send({ type: 'save' })
+    s.send({ type: 'replace', form: cash(33), paths: ['inflationPct'] })
+    s.saved(6)
+    expect([cashOf(s), s.state.unread, isSaved(s.state), canSave(s.state)]).toEqual([33, ['inflationPct'], false, true])
+
+    s.send({ type: 'save' })
+    s.saved(7)
+    expect([cashOf(s), s.state.unread, isSaved(s.state)]).toEqual([33, [], true])
+  })
 })
 
 describe('being told that the session ended elsewhere (a log out, a 401 another read got)', () => {

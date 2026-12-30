@@ -196,7 +196,7 @@ export function step(state: SyncState, event: SyncEvent): Step {
       const op = state.op
       if (op?.id !== event.id || op.kind !== 'save') return [state, null]
       // Every earlier write named an older version now, so none of them can arrive while something is saved.
-      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: [], note: null }, null]
+      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: op.text === localText(state) ? [] : state.unread, note: null }, null]
     }
     case 'deleted':
       if (state.op?.id !== event.id || state.op.kind !== 'delete') return [state, null]
