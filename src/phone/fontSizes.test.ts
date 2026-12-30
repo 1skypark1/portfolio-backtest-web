@@ -37,7 +37,7 @@ const boldRules = (): string[] => sheets.flatMap((file) =>
     .flatMap(([, , body]) => weightsIn(body!).map((weight) => `${file}: ${weight}`)),
 )
 /** A weight written in the `font` shorthand. */
-const shorthandWeights = (css: string): string[] => [...css.matchAll(/(?<![-\w])font\s*:\s*([^;}]+)/g)].flatMap((m) => m[1]!.trim().split(/\s+/).filter((word) => /^([1-9]00|[1-9]\d0|bolder|lighter)$/.test(word)))
+const shorthandWeights = (css: string): string[] => [...css.matchAll(/(?<![-\w])font\s*:\s*([^;}]+)/g)].flatMap((m) => m[1]!.trim().split(/\s+/).filter((word) => /^([1-9]\d{2}|bolder|lighter)$/.test(word)))
 const scriptWeights = (code: string): string[] => [
   ...[...code.matchAll(/\bfontWeight\s*[:=]\s*\{?\s*((?:'[^']*'|"[^"]*"|[^,;\n)}])+)/g)].map((m) => m[1]!.trim().replace(/^['"]|['"]$/g, '')),
   ...weightsIn(code),
@@ -53,7 +53,7 @@ describe('the text weights of the app (#198)', () => {
   })
 
   it('catches a weight written in a stylesheet or a script', () => {
-    expect([...weightsIn('a { font-weight: 620 }'), ...shorthandWeights('a { font: 650 1rem sans-serif }'), ...scriptWeights("x = { fontWeight: 'bolder' }; y = <b style={{ fontWeight: 500 }} />")].filter((value) => !WEIGHTS.test(value))).toEqual(['620', '650', 'bolder', '500'])
+    expect([...weightsIn('a { font-weight: 620 }'), ...shorthandWeights('a { font: 625 1rem sans-serif }'), ...scriptWeights("x = { fontWeight: 'bolder' }; y = <b style={{ fontWeight: 500 }} />")].filter((value) => !WEIGHTS.test(value))).toEqual(['620', '625', 'bolder', '500'])
   })
 
   // One rule in every stylesheet, so that the weight it gives is the weight that wins whatever order they load in.

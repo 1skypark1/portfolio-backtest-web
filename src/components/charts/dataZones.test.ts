@@ -148,9 +148,11 @@ describe('zoneMarks', () => {
   it('drops labels on a phone and for zones that are too narrow', () => {
     const phone = zoneMarks(zones, dates.length, theme, { labels: false, labelPosition: 'insideTop' })
     const phoneAreas = phone.markArea.data as unknown as { label: { show: boolean } }[][]
+    expect(phoneAreas).toHaveLength(2)
     expect(phoneAreas.every((pair) => !pair[0]!.label.show)).toBe(true)
     const wide = zoneMarks(zones, 1000, theme, { labels: true, labelPosition: 'insideTop' })
     const wideAreas = wide.markArea.data as unknown as { label: { show: boolean } }[][]
+    expect(wideAreas).toHaveLength(2)
     expect(wideAreas.every((pair) => !pair[0]!.label.show)).toBe(true)
   })
 })

@@ -110,7 +110,7 @@ describe('timelines', () => {
     expect(schd.weight).toBeCloseTo(0.6, 12)
     expect(schd.levelShares.PROXY_ASSET).toBeCloseTo(3 / 7, 12)
     expect(schd.segments.map((s) => s.caution)).toEqual([true, false])
-    // The real segment starts on 2020-01-08, the fifth date: 4 calendar days after 2020-01-02 over a 12-day bar.
+    // The real segment starts on 2020-01-08, the fifth date: 6 calendar days after 2020-01-02 over a 12-day bar.
     expect(schd.segments[1]!.leftPct).toBeCloseTo((6 / 12) * 100, 9)
   })
 

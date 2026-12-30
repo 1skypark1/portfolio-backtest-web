@@ -87,7 +87,9 @@ describe('Home on the example answers', () => {
     expect(main).toBeGreaterThan(-1)
     expect(side).toBeGreaterThan(main)
     // The state line and the heading come before both columns, so it spans them when they sit side by side.
-    expect(html.indexOf('data-testid="home-status"')).toBeLessThan(main)
+    const statusAt = html.indexOf('data-testid="home-status"')
+    expect(statusAt).toBeGreaterThan(-1)
+    expect(statusAt).toBeLessThan(main)
     const inMain = html.slice(main, side)
     const inSide = html.slice(side)
     expect(inMain).toContain('data-testid="home-total"')
