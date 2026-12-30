@@ -36,6 +36,7 @@ detached=""
 deadline=0
 # Set once an update lock with this run's pid can only be one this run made.
 claimed=""
+lock_tmp=""
 # Relative to the original checkout, where every command below runs.
 update_lock=data/.update.lock
 
@@ -73,14 +74,26 @@ refuse_dead_lock() {
   exit 1
 }
 
-# Waits for a running data update, up to the deadline that take set, and then keeps the next one out. Created with O_EXCL
-# (noclobber), as the pipeline does.
+# Writes a completed PID into a temp file in data/ so link/mv never expose an empty or truncated lock file.
+write_update_lock_tmp() {
+  local tmp
+  tmp="$(mktemp "$update_lock.XXXXXX")" || return 1
+  if ! printf '%s\n' "$1" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  printf '%s\n' "$tmp"
+}
+
+# Waits for a running data update, up to the deadline that take set, and then keeps the next one out. Published with
+# link(2) (O_EXCL semantics, never empty) from a completed temp file in the same directory.
 hold_update_lock() {
   local pid tries=0
   mkdir -p data
   if [ "$(cat "$update_lock" 2>/dev/null || true)" = "$$" ]; then refuse_dead_lock "$$"; fi
+  lock_tmp="$(write_update_lock_tmp "$$")"
   claimed=1
-  until (set -o noclobber; echo "$$" > "$update_lock") 2>/dev/null; do
+  until ln "$lock_tmp" "$update_lock" 2>/dev/null; do
     pid="$(cat "$update_lock" 2>/dev/null || true)"
     if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" != 1 ] && kill -0 "$pid" 2>/dev/null; then
       tries=0
@@ -90,13 +103,15 @@ hold_update_lock() {
       fi
       echo "original-checkout: waiting for the data update (pid $pid)" >&2
     else
-      # A lock being written reads as empty for a moment, so look a few times before giving up, also at the deadline,
-      # where a nap takes no time.
+      # A lock being written by an older process reads as empty for a moment, so look a few times before giving up,
+      # also at the deadline, where a nap takes no time.
       tries=$((tries + 1))
       [ "$tries" -lt 3 ] || refuse_dead_lock "$pid"
     fi
     nap 30
   done
+  rm -f "$lock_tmp"
+  lock_tmp=""
 }
 
 # Only the lock this run created: the one that holds its pid, and not a dead update's that had the same pid.
@@ -108,14 +123,20 @@ free_update_lock() {
 # The EXIT trap of a run that holds the lock (shellcheck does not see a trap set in another function).
 # shellcheck disable=SC2329
 finish() {
-  local status=$?
+  local status=$? tmp=""
   trap '' INT TERM HUP
   trap - EXIT
+  [ -z "$lock_tmp" ] || rm -f "$lock_tmp"
+  lock_tmp=""
   if restore; then
     free_update_lock
     give_back
   else
-    echo 1 > "$update_lock"
+    mkdir -p data
+    if ! tmp="$(write_update_lock_tmp 1)" || ! mv -f "$tmp" "$update_lock"; then
+      [ -z "$tmp" ] || rm -f "$tmp"
+      echo "original-checkout: WARNING: failed to leave $update_lock at pid 1" >&2
+    fi
     echo "original-checkout: COULD NOT SWITCH BACK TO DEVELOP. $original is still on the commit under check." >&2
     echo "  The checkout lock is kept, and $update_lock is left at pid 1 so the daily update does not run this code." >&2
     echo "  Repair the checkout (git switch develop), then: ops/original-checkout.sh release '$me'" >&2

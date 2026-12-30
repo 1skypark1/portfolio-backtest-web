@@ -461,4 +461,3 @@ def test_run_update_reports_incomplete_recovery_when_journal_remains(project, mo
     assert recover_interrupted_promote(project, quiet) is True
     assert not project.promote_journal_path.exists()
     assert (project.root / target_rel).read_text(encoding="utf-8") == original_dataset
-

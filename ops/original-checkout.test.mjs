@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -557,4 +557,80 @@ test('gate-stamp writes nothing from a linked worktree', () => {
   const end = r.run(wt, 'bash', [stampScript, 'end', 'check-data', start])
   assert.match(end.stderr, /worktree run/)
   assert.ok(!existsSync(join(r.work, '.git', 'pbl-gates')))
+})
+
+test('update lock is published atomically without empty file and leaves no temp file', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const out = r.co(['check-data', sha], {
+    STUB_CHECK: 'test -s data/.update.lock && test "$(ls data/.update.lock.* 2>/dev/null | wc -l)" -eq 0',
+  })
+  assert.equal(out.status, 0, out.stderr)
+  assert.deepEqual(readdirSync(join(r.work, 'data')), [])
+
+  // Refusing a dead lock also cleans up the unpublished temp file.
+  writeFileSync(r.updateLock, '999999999\n')
+  const refused = r.co(['check-data', sha], { PBL_UPDATE_POLL: '0' })
+  assert.equal(refused.status, 1)
+  assert.deepEqual(readdirSync(join(r.work, 'data')), ['.update.lock'])
+
+  // Leaving PID 1 on failed restore replaces the lock inode atomically (never truncated to empty).
+  const [sha2] = r.session('claude/b', { 'scripts/b.py': 'y\n' })
+  const before = spawnSync('rm', ['-f', r.updateLock])
+  assert.equal(before.status, 0)
+  const stuck = r.co(['check-data', sha2], {
+    STUB_CHECK: 'inode_before=$(stat -f %i data/.update.lock); echo "$inode_before" > data/inode_before; echo dirty > tracked_conflict',
+  })
+  assert.equal(stuck.status, 1)
+  if (existsSync(r.updateLock)) {
+    assert.equal(readFileSync(r.updateLock, 'utf8'), '1\n')
+    const afterInode = String(statSync(r.updateLock).ino)
+    const beforeInode = readFileSync(join(r.work, 'data', 'inode_before'), 'utf8').trim()
+    assert.notEqual(afterInode, beforeInode, 'PID 1 must be published by atomic rename, not truncating the old inode')
+  }
+})
+
+test('shell original-checkout and Python update_lock mutually exclude each other on a synthetic repo', () => {
+  const py = join(here('..'), '.venv', 'bin', 'python')
+  if (!existsSync(py)) return
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const probePy = `
+import sys
+from pipeline.config import Layout
+from pipeline.run import UpdateLocked, update_lock
+layout = Layout(sys.argv[1])
+try:
+    with update_lock(layout):
+        raise SystemExit(42)
+except UpdateLocked:
+    raise SystemExit(0)
+`
+  const out = r.co(['check-data', sha], {
+    STUB_CHECK: `"${py}" -c ${JSON.stringify(probePy)} "$PWD"`,
+  })
+  assert.equal(out.status, 0, out.stderr)
+  r.atRest()
+
+  // Reverse direction: Python holds the lock, shell refuses without entering.
+  const holdPy = `
+import subprocess, sys
+from pathlib import Path
+from pipeline.config import Layout
+from pipeline.run import update_lock
+root = Path(sys.argv[1])
+script = sys.argv[2]
+sha = sys.argv[3]
+with update_lock(Layout(root)):
+    res = subprocess.run(["bash", script, "check-data", sha], cwd=root, capture_output=True, text=True, env={"PATH": sys.argv[4], "PBL_UPDATE_POLL": "0"})
+    assert res.returncode == 1, res.stderr
+    assert "still holds" in res.stderr, res.stderr
+`
+  const envPath = join(r.root, 'bin') + ':' + process.env.PATH
+  const rev = spawnSync(py, ['-c', holdPy, r.work, r.script, sha, envPath], {
+    cwd: here('..'),
+    encoding: 'utf8',
+  })
+  assert.equal(rev.status, 0, rev.stderr || rev.stdout)
+  assert.ok(!existsSync(r.updateLock))
 })
