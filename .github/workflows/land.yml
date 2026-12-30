@@ -169,11 +169,13 @@ jobs:
           git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
           bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
       - name: Restore the shellcheck download
+        if: needs.plan.outputs.tools == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pbl-tools
           key: pbl-tool-cache-shellcheck-0.11.0
       - name: shellcheck 0.11.0
+        if: needs.plan.outputs.tools == 'true'
         run: |
           mkdir -p ~/.cache/pbl-tools
           tarball=~/.cache/pbl-tools/shellcheck-v0.11.0.linux.x86_64.tar.xz
@@ -186,30 +188,81 @@ jobs:
           "$RUNNER_TEMP/shellcheck/shellcheck" --version | grep -qx 'version: 0.11.0'
           echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.plan.outputs.tools == 'true' || needs.plan.outputs.pytest == 'true'
         with:
           node-version: 22
           cache: npm
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: needs.plan.outputs.pytest == 'true'
         with:
           python-version: "3.12"
           cache: pip
       - name: Install Rust (version from rust-toolchain.toml)
+        if: needs.plan.outputs.pytest == 'true' || needs.plan.outputs.deny == 'true'
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.plan.outputs.pytest == 'true' || needs.plan.outputs.deny == 'true'
         with:
           cache-bin: false
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        if: needs.plan.outputs.pytest == 'true' || needs.plan.outputs.deny == 'true'
         with:
           tool: cargo-deny@0.20.2,wasm-bindgen-cli@0.2.130
           fallback: none
       - name: Install
+        if: needs.plan.outputs.pytest == 'true'
         run: |
           npm ci
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
-      - name: Python tests
+      - name: Python tests (4 parallel workers)
         if: needs.plan.outputs.pytest == 'true'
-        run: npm run test:py
+        run: |
+          log_dir="$(mktemp -d "$RUNNER_TEMP/py-logs.XXXXXX")"
+          pids=() titles=() logs=()
+          mapfile -t py_lanes < <(.venv/bin/python - <<'PY'
+          from pathlib import Path
+          all_files = sorted(str(p) for p in Path("tests").glob("test_*.py"))
+          heavy = [
+              ["tests/test_forecast_crosscheck.py"],
+              ["tests/test_audit_regressions.py", "tests/test_verify_forecast.py"],
+              ["tests/test_audit_round2.py", "tests/test_baseline_guard.py"],
+              [],
+          ]
+          assigned = set()
+          lanes = []
+          for group in heavy:
+              lane = [f for f in group if f in all_files]
+              assigned.update(lane)
+              lanes.append(lane)
+          lanes[3].extend(f for f in all_files if f not in assigned)
+          assert sorted(f for lane in lanes for f in lane) == all_files
+          for lane in lanes:
+              if lane:
+                  print(" ".join(lane))
+          PY
+          )
+          for idx in "${!py_lanes[@]}"; do
+            log="$log_dir/$idx.log"
+            titles+=("Python tests (shard $((idx + 1))/${#py_lanes[@]})")
+            logs+=("$log")
+            # shellcheck disable=SC2086
+            .venv/bin/python -m pytest -q ${py_lanes[$idx]} > "$log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit $status)"
+            cat "${logs[$i]}"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Tool tests
         if: needs.plan.outputs.tools == 'true'
         run: npm run test:tools
@@ -239,10 +292,6 @@ jobs:
         run: |
           git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
           bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
       - name: Install Rust (version from rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -250,12 +299,14 @@ jobs:
           cache-bin: false
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
         with:
-          tool: wasm-bindgen-cli@0.2.130
+          tool: cargo-nextest@0.9.150
           fallback: none
-      - name: Install
-        run: npm ci
-      - name: Rust tests (fmt, clippy, test)
-        run: npm run test:rust
+      - name: Rust tests (fmt, clippy, nextest, doc)
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo nextest run --locked --workspace
+          cargo test --locked --workspace --doc
       - name: The checks left no file behind
         run: bash "$RUNNER_TEMP/land-ci.sh" clean
 
@@ -268,7 +319,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       BASE: ${{ needs.plan.outputs.base }}
       HEAD: ${{ needs.plan.outputs.head }}
@@ -298,14 +349,41 @@ jobs:
           fallback: none
       - name: Install
         run: npm ci
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright Chromium
+        id: pw_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw.outputs.version }}
       - name: Install Playwright browser (chromium only)
-        run: npx playwright install --with-deps chromium
+        env:
+          PW_CACHE_HIT: ${{ steps.pw_cache.outputs.cache-hit }}
+        run: |
+          if [ "$PW_CACHE_HIT" != 'true' ]; then
+            npx playwright install chromium
+          fi
+          browser="$(find "$HOME/.cache/ms-playwright" \( -name chrome-headless-shell -o -name chrome \) -type f -print -quit)"
+          [ -n "$browser" ] || { npx playwright install chromium; browser="$(find "$HOME/.cache/ms-playwright" \( -name chrome-headless-shell -o -name chrome \) -type f -print -quit)"; }
+          if ldd "$browser" | grep -q '=> not found'; then
+            npx playwright install-deps chromium
+          fi
+      - name: Cache the Pretendard font download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tool-cache-pretendard-1.3.9
       # Linux has none of the Mac fonts the app names. Without this one of them (src/styles/tokens.css), Korean text wraps
       # differently and the specs that measure it fail.
       - name: Install the Pretendard font 1.3.9
         run: |
-          tarball="$RUNNER_TEMP/pretendard.tgz"
-          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://registry.npmjs.org/pretendard/-/pretendard-1.3.9.tgz
+          mkdir -p ~/.cache/pbl-tools
+          tarball=~/.cache/pbl-tools/pretendard-1.3.9.tgz
+          if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://registry.npmjs.org/pretendard/-/pretendard-1.3.9.tgz
+          fi
           echo "0ffc240cee83be02520fb4ac1b2a0a51052b9d13506ade0ba90c591dbbb3bd53  $tarball" | sha256sum -c -
           mkdir -p ~/.fonts
           tar -xzf "$tarball" -C ~/.fonts --strip-components=4 package/dist/public/variable/PretendardVariable.ttf
