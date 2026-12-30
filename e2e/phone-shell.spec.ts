@@ -175,7 +175,7 @@ test('says a halt and a short on every tab but home, and the line leads home', a
   await open(page, gw)
   await expect(page.getByTestId('home')).toBeVisible()
   await expect(page.getByTestId('phone-warning')).toHaveCount(0)
-  for (const tab of ['market', 'lab']) {
+  for (const tab of ['market', 'lab', 'forecast']) {
     await page.getByTestId(`tab-${tab}`).click()
     await expect(page.getByTestId('phone-warning')).toContainText('주문 정지됨')
     await expect(page.getByTestId('phone-warning')).toContainText('오래된 데이터')
@@ -346,10 +346,13 @@ for (const width of [320, 390, 402]) {
     // The settings open from the account screens' links.
     await page.getByTestId('tab-home').click()
     await (await menuRow(page, 'phone-menu-settings')).click()
-    const low = await page.getByTestId('settings').locator('button, label').evaluateAll((els) =>
-      els.filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44 && !el.classList.contains('tip__btn')).map((el) => el.textContent),
-    )
-    expect(low).toEqual([])
+    await expect(page.getByTestId('menu-settings-screen')).toBeVisible()
+    const settings = await page.getByTestId('menu-settings-screen').locator('button, label').evaluateAll((els) => ({
+      count: els.filter((el) => el.getBoundingClientRect().height > 0 && !el.classList.contains('tip__btn')).length,
+      low: els.filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44 && !el.classList.contains('tip__btn')).map((el) => el.textContent),
+    }))
+    expect(settings.count).toBeGreaterThan(0)
+    expect(settings.low).toEqual([])
   })
 }
 

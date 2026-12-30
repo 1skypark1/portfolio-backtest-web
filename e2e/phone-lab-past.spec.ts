@@ -1274,8 +1274,10 @@ test('keeps the chart and its years above the weights with both notices of the d
   // Beside the words, not under them, and still a finger's height.
   expect(button.x).toBeGreaterThanOrEqual(words.x + words.width)
   expect(button.height).toBeGreaterThanOrEqual(43.5)
-  await expect.poll(async () => (await yearsUnder(page)).count).toBeGreaterThanOrEqual(2)
-  await expect.poll(async () => (await yearsUnder(page)).over).toBeLessThanOrEqual(0)
+  await expect.poll(async () => {
+    const years = await yearsUnder(page)
+    return years.count >= 2 && Number.isFinite(years.over) && years.over <= 0
+  }).toBe(true)
 })
 
 /** Old data, newer data and a notice of what a shared link changed, all on the screen at once. */
@@ -1307,8 +1309,9 @@ async function standsAboveWeights(page: Page, said: Locator[]): Promise<void> {
       }
       const chart = (await page.locator('.plab__chartcard').boundingBox())!
       if (chart.y < above - 1) wrong.push('the chart starts over what is said')
-      const years = (await yearsUnder(page)).over
-      if (years > 0) wrong.push(`the years reach ${years}px under the panel`)
+      const years = await yearsUnder(page)
+      if (years.count < 2 || !Number.isFinite(years.over)) wrong.push(`expected at least 2 year labels, got ${years.count}`)
+      else if (years.over > 0) wrong.push(`the years reach ${years.over}px under the panel`)
       for (const id of ['notice', 'stale-data-warning', 'new-data-notice']) {
         const notice = (await page.getByTestId(id).filter({ visible: true }).boundingBox())!
         if (notice.y < chart.y + chart.height - 1) wrong.push(`${id} stands before the chart`)

@@ -1045,7 +1045,9 @@ test('reads the last age before a press, each row led by its mark, so that it is
   // What the amounts are of, so that none is taken for what is held today.
   await expect(reading.locator('p').first()).toHaveText(/^90세에 쓸 수 있는 자산( · )?오늘 구매력/)
   await expect(reading.locator('dt')).toHaveText(['중앙값', '25–75%', '하위 5%'])
-  for (const value of await reading.locator('dd').all()) await expect(value).toContainText('원')
+  const values = reading.locator('dd')
+  expect(await values.count()).toBeGreaterThan(0)
+  for (const value of await values.all()) await expect(value).toContainText('원')
   await expect(reading.locator('dt > .pfut__mark')).toHaveCount(3)
   const looks = await reading.locator('dt > .pfut__mark').evaluateAll((marks) =>
     marks.map((m) => {
