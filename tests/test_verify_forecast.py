@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.verify_forecast import build_context, build_material, differences, draw, run_forecast, simulate, simulate_path
+from scripts.verify_forecast import build_context, build_material, compare_results, differences, draw, run_cases, run_forecast, simulate, simulate_path
 
 VECTORS = sorted((Path(__file__).resolve().parent.parent / "vectors" / "forecast").glob("*.json"))
 
@@ -855,3 +855,15 @@ def test_a_misshapen_dataset_is_a_failure(path: str, value) -> None:
     change(path, value)(dataset)
     result = run_forecast(dataset, life_plan(), {"paths": 2, "seed": 1})
     assert (result["status"], result["reason"], result["path"]) == ("failure", "invalid_dataset", None)
+
+
+def test_duplicate_forecast_case_ids_are_rejected() -> None:
+    dataset = synthetic_dataset()
+    plan = life_plan()
+    case = {"id": "dup", "plan": plan, "options": {"paths": 2, "seed": 1}, "expect": "ok"}
+    with pytest.raises(ValueError, match="duplicate"):
+        run_cases(dataset, [case, dict(case)])
+    refused = {"status": "failure", "reason": "invalid_plan"}
+    cases = [{"id": "dup", "expect": "invalid_plan"}, {"id": "dup", "expect": "invalid_plan"}]
+    found = compare_results(cases, {"dup": refused}, {"dup": refused}, "py", "rust")
+    assert any("duplicate" in line for line in found)

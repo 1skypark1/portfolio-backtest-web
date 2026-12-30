@@ -112,12 +112,18 @@ for e in sh['endpoints'].values():
         if p.get('default') is None: p.pop('default',None)
 
 try:
-    old=json.load(open(OUT))
-except Exception:
-    old={}
+    with open(OUT, encoding='utf-8') as f:
+        old = json.load(f)
+except FileNotFoundError:
+    old = {}
+if not isinstance(old, dict):
+    raise ValueError(f'{OUT}: expected a JSON object')
 for k,e in sh['endpoints'].items():
     g=old.get('endpoints',{}).get(k,{}).get('rateGroup')
     if g: e['rateGroup']=g
-old.update({'specVersion':s['info']['version'],'specSha256':hashlib.sha256(open(SPEC,'rb').read()).hexdigest(),'endpoints':sh['endpoints']})
-json.dump(old,open(OUT,'w'),ensure_ascii=False,indent=1)
+with open(SPEC, 'rb') as f:
+    spec_sha = hashlib.sha256(f.read()).hexdigest()
+old.update({'specVersion':s['info']['version'],'specSha256':spec_sha,'endpoints':sh['endpoints']})
+with open(OUT, 'w', encoding='utf-8') as f:
+    json.dump(old, f, ensure_ascii=False, indent=1)
 print(old['specVersion'],old['specSha256'])

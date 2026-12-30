@@ -8,6 +8,7 @@ only ever mark that asset's row: a failing check, or a source that refuses, is n
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 import json
 import re
 from pathlib import Path
@@ -320,6 +321,10 @@ def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str
     moves = np.zeros(len(prev))
     moves[usable] = cur[usable] / prev[usable] - 1
     over = np.flatnonzero(usable & (np.abs(moves) > limit))
+    if len(over) == 0:
+        return []
+    limit_dec = Decimal(str(limit))
+    over = np.array([i for i in over if abs(Decimal(str(levels[i + 1])) - Decimal(str(levels[i]))) > limit_dec * Decimal(str(levels[i]))], dtype=int)
     if len(over) == 0:
         return []
     worst = over[np.argmax(np.abs(moves[over]))]

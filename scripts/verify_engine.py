@@ -1952,6 +1952,9 @@ def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
     valid = dataset_error(dataset) is None
     results: dict[str, Any] = {}
     for case in cases:
+        case_id = case["id"]
+        if case_id in results:
+            raise ValueError(f"duplicate case id: {case_id}")
         try:
             if case.get("mutations"):
                 result = run_backtest(with_mutations(dataset, case["mutations"]), case["portfolio"], case["options"])
@@ -1961,10 +1964,10 @@ def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
             result = {"status": "ledger_mismatch", "reason": str(error)}
         kind = case.get("record")
         if kind not in RECORD_KINDS:
-            raise ValueError(f"case {case.get('id')}: `record` must be one of {RECORD_KINDS}, got {kind!r} (regenerate the matrix with --write-cases)")
+            raise ValueError(f"case {case_id}: `record` must be one of {RECORD_KINDS}, got {kind!r} (regenerate the matrix with --write-cases)")
         if result.get("status") == "ok":
             result["record"] = kind
-        results[case["id"]] = sanitize(result)
+        results[case_id] = sanitize(result)
     return results
 
 
@@ -1979,7 +1982,7 @@ def compare_value(case_id: str, field: str, ts_value: Any, py_value: Any, engine
     if ts_value is None or py_value is None:
         if ts_value is None and py_value is None:
             return []
-    elif isinstance(ts_value, (int, float)) and isinstance(py_value, (int, float)) and values_match(float(ts_value), float(py_value)):
+    elif _is_number(ts_value) and _is_number(py_value) and values_match(float(ts_value), float(py_value)):
         return []
     return [f"{case_id}.{field}: {engine_label}={ts_value!r} {reference_label}={py_value!r}"]
 
@@ -2061,9 +2064,15 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
                 differences.append(f"{where}.{field}: {label} output has {type(estimate[field]).__name__}, expected dict")
         rows = estimate.get("byYear")
         if isinstance(rows, list):
+            seen_years: set[Any] = set()
             for row in rows:
                 if isinstance(row, dict):
-                    differences += _keys_differences(f"{where}.byYear.{row.get('year')}", row, ESTIMATE_YEAR_FIELDS, label)
+                    year = row.get("year")
+                    if year in seen_years:
+                        differences.append(f"{where}.byYear.{year}: duplicate year in {label} output")
+                    else:
+                        seen_years.add(year)
+                    differences += _keys_differences(f"{where}.byYear.{year}", row, ESTIMATE_YEAR_FIELDS, label)
                 else:
                     differences.append(f"{where}.byYear: {label} output has a {type(row).__name__} row, expected dict")
         elif "byYear" in estimate:
@@ -2218,6 +2227,8 @@ def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts"
         if ts_case.get("status") != py_case.get("status"):
             differences.append(f"{case_id}.status: {engine_label}={ts_case.get('status')!r} {reference_label}={py_case.get('status')!r} ({reference_label} reason: {py_case.get('reason')!r})")
             continue
+        if records is not None and case_id not in records:
+            differences.append(f"{case_id}: not in the case matrix")
         if py_case.get("status") == "failure":
             engine_class = ts_case.get("reason")
             reference_class = py_case.get("reason") if reference_is_engine else py_case.get("code")
@@ -2227,11 +2238,8 @@ def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts"
         korea = None if korea_cases is None else case_id in korea_cases
         differences += shape_differences(case_id, ts_case, engine_label, engine_exempt, korea)
         differences += shape_differences(case_id, py_case, reference_label, reference_exempt, korea)
-        if records is not None:
+        if records is not None and case_id in records:
             for label, side in ((engine_label, ts_case), (reference_label, py_case)):
-                if case_id not in records:
-                    differences.append(f"{case_id}: not in the case matrix")
-                    break
                 if "record" in side and side["record"] != records.get(case_id):
                     differences.append(f"{case_id}.record: {label}={side['record']!r}, the case matrix says {records.get(case_id)!r}")
         # `record` is compared only when both sides carry it; a side that lacks it is named legacy or already reported above.
@@ -2271,7 +2279,12 @@ def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", refere
             print(f"missing {cases_path}")
             return 1
         cases = json.loads(cases_path.read_text(encoding="utf-8"))["cases"]
-        records = {case["id"]: case.get("record") for case in cases}
+        records = {}
+        for case in cases:
+            if case["id"] in records:
+                print(f"duplicate case id in {cases_path}: {case['id']}")
+                return 1
+            records[case["id"]] = case.get("record")
         korea_cases = frozenset(case["id"] for case in cases if case.get("options", {}).get("taxMode") == "korea")
     differences = compare_results(ts_results, py_results, engine_label, reference_label, reference_is_engine, engine_legacy, reference_legacy, records, korea_cases)
     for line in differences:

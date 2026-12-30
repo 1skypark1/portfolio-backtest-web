@@ -2892,8 +2892,11 @@ def build_cases() -> list[dict]:
 def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
     results = {}
     for case in cases:
+        case_id = case["id"]
+        if case_id in results:
+            raise ValueError(f"duplicate case id: {case_id}")
         used = with_mutations(dataset, case["mutations"]) if case.get("mutations") else dataset
-        results[case["id"]] = run_forecast(used, case["plan"], case["options"])
+        results[case_id] = run_forecast(used, case["plan"], case["options"])
     return results
 
 
@@ -2906,11 +2909,19 @@ def compare_results(cases: list[dict], reference: dict, engine: dict, reference_
     found: list[str] = []
     if not cases:
         found.append("the case matrix is empty")
-    ids = [case["id"] for case in cases]
+    seen: set[str] = set()
+    ids: list[str] = []
+    for case in cases:
+        case_id = case["id"]
+        if case_id in seen:
+            found.append(f"{case_id}: duplicate case id in the case matrix")
+        else:
+            seen.add(case_id)
+            ids.append(case_id)
     for label, results in ((reference_label, reference), (engine_label, engine)):
         for missing in [i for i in ids if i not in results]:
             found.append(f"{missing}: no {label} outcome")
-        for extra in [i for i in results if i not in ids]:
+        for extra in [i for i in results if i not in seen]:
             found.append(f"{extra}: a {label} outcome without a case")
         for case in cases:
             if case["id"] in results and outcome_kind(results[case["id"]]) != case["expect"]:

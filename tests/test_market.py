@@ -205,6 +205,19 @@ def test_daily_move_exactly_at_the_limit_passes(tmp_path):
     assert checked(layout, config=with_config(AAA={"maxDailyMove": 0.5}))["AAA"]["check"]["state"] == "ok"
 
 
+@pytest.mark.parametrize("prev,cur,limit", [(100.0, 106.0, 0.06), (100.0, 130.0, 0.30), (100.0, 70.0, 0.30), (1.0, 1.06, 0.06)])
+def test_daily_move_exact_decimal_boundary_passes(tmp_path, prev, cur, limit):
+    layout = raw_cache(tmp_path)
+    put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-31", "2021-01-04"], "value": [prev, cur]}))
+    assert checked(layout, config=with_config(AAA={"maxDailyMove": limit}))["AAA"]["check"]["state"] == "ok"
+
+
+def test_daily_move_just_above_decimal_boundary_fails(tmp_path):
+    layout = raw_cache(tmp_path)
+    put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-31", "2021-01-04"], "value": [100.0, 106.000001]}))
+    assert checked(layout, config=with_config(AAA={"maxDailyMove": 0.06}))["AAA"]["check"]["state"] == "needsReview"
+
+
 def test_daily_move_looks_at_the_whole_series_not_only_the_recent_days(tmp_path):
     layout = raw_cache(tmp_path)
     dates = ["2019-03-01", "2019-03-04", "2019-03-05", "2020-12-31", "2021-01-04"]

@@ -2517,3 +2517,38 @@ def test_recovery_days_exist_exactly_when_the_recovery_date_does():
     assert len(messages) == 2 and all("c.mddRecoveryDays" in m for m in messages)
     stray = _result(mddRecoveryDate=None, mddRecoveryDays=3)
     assert ve.compare_results({"c": stray}, {"c": json.loads(json.dumps(stray))}, "rust", "py")
+
+
+def test_compare_value_distinguishes_bool_from_number():
+    assert ve.compare_value("c", "finalValue", False, 0)
+    assert ve.compare_value("c", "finalValue", True, 1)
+    assert not ve.compare_value("c", "finalValue", 0, 0.0)
+
+
+def test_duplicate_by_year_rows_are_flagged_in_shape_differences():
+    engine, reference = _event_pair(korea=True)
+    bad_row = dict(engine["k"]["taxEstimate"]["byYear"][0], taxKrw=999999.0)
+    engine["k"]["taxEstimate"]["byYear"].insert(0, bad_row)
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    assert any("byYear" in m and "duplicate" in m for m in messages)
+
+
+def test_matching_failure_missing_from_case_matrix_is_flagged():
+    failure = {"status": "failure", "reason": "empty_range"}
+    py_failure = {"status": "failure", "code": "empty_range", "reason": "empty"}
+    messages = ve.compare_results({"ghost": failure}, {"ghost": py_failure}, "rust", "py", records={"known": "extended"})
+    assert any("ghost: not in the case matrix" in m for m in messages)
+
+
+def test_duplicate_case_ids_are_rejected(tmp_path, capsys):
+    data = dataset(OK_DATES, {"A": [0.01, 0.01]})
+    port = {"id": "p", "name": "p", "weights": {"A": 100}}
+    case = {"id": "dup", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1]), "record": "extended"}
+    with pytest.raises(ValueError, match="duplicate"):
+        ve.run_cases(data, [case, dict(case)])
+    matrix = tmp_path / "matrix.json"
+    matrix.write_text(json.dumps({"cases": [{"id": "dup", "record": "extended"}, {"id": "dup", "record": "extended"}]}))
+    (tmp_path / "e.json").write_text(json.dumps({"results": {"dup": _result()}}))
+    (tmp_path / "r.json").write_text(json.dumps({"results": {"dup": _result()}}))
+    assert ve.compare_files(tmp_path / "e.json", tmp_path / "r.json", cases_path=matrix) == 1
+    assert "duplicate" in capsys.readouterr().out
