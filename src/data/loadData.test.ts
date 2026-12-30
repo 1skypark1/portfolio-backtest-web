@@ -91,6 +91,53 @@ describe('loadData', () => {
     const result = await loadData('/d/', fakeFetch({ '/d/dataset.json': cut, '/d/manifest.json': down }))
     expect(result.status === 'missing' && result.invalid).toBe(true)
   })
+
+  it('refuses served data when firstDate does not match', async () => {
+    const fetcher = fakeFetch({
+      '/d/dataset.json': () => Response.json(dataset()),
+      '/d/manifest.json': () => Response.json({ ...manifest(), firstDate: '2019-12-31' }),
+    })
+    const result = await loadData('/d/', fetcher)
+    expect(result.status).toBe('missing')
+    if (result.status === 'missing') {
+      expect(result.invalid).toBe(true)
+      expect(result.problems[0]).toContain('2020-01-02')
+      expect(result.problems[0]).toContain('2019-12-31')
+    }
+  })
+
+  it('refuses served data when validation.passed is false and keeps old valid data ready', async () => {
+    const failedManifest: Manifest = {
+      ...manifest(),
+      validation: {
+        passed: false,
+        checkedAt: generatedAt,
+        checks: [{ name: 'returns.range', passed: false, detail: 'bad return' }],
+      },
+    }
+    const failed = await loadData(
+      '/d/',
+      fakeFetch({
+        '/d/dataset.json': () => Response.json(dataset()),
+        '/d/manifest.json': () => Response.json(failedManifest),
+      }),
+    )
+    expect(failed.status).toBe('missing')
+    if (failed.status === 'missing') {
+      expect(failed.invalid).toBe(true)
+      expect(failed.problems[0]).toContain('1건 실패')
+      expect(failed.problems[0]).toContain('returns.range')
+    }
+
+    const oldValid = await loadData(
+      '/d/',
+      fakeFetch({
+        '/d/dataset.json': () => Response.json({ ...dataset(), generatedAt: '2020-01-06T09:00:00Z' }),
+        '/d/manifest.json': () => Response.json({ ...manifest(), generatedAt: '2020-01-06T09:00:00Z' }),
+      }),
+    )
+    expect(oldValid.status).toBe('ready')
+  })
 })
 
 describe('validation', () => {
@@ -130,6 +177,8 @@ describe('validation', () => {
   })
 
   it('refuses a mismatched pair', () => {
+    expect(pairError(dataset(), { ...manifest(), firstDate: '2019-12-31' })).toContain('2019-12-31')
+    expect(pairError(dataset(), { ...manifest(), firstDate: '2019-12-31' })).toContain('2020-01-02')
     expect(pairError(dataset(), { ...manifest(), dataThrough: '2019-01-01' })).toContain('2019-01-01')
     expect(pairError(dataset(), { ...manifest(), assets: {} })).toContain('A')
     expect(pairError(dataset(), manifest())).toBeNull()
@@ -142,6 +191,96 @@ describe('loadLocalFiles', () => {
   it('loads a matching pair and marks where it came from', async () => {
     const result = await loadLocalFiles([file('manifest.json', manifest()), file('dataset.json', dataset())])
     expect('data' in result && result.data.origin).toBe('local-file')
+  })
+
+  it('still allows an older local pair when both files match and pass validation', async () => {
+    const oldGeneratedAt = '2020-01-06T09:00:00Z'
+    const result = await loadLocalFiles([
+      file('dataset.json', { ...dataset(), generatedAt: oldGeneratedAt }),
+      file('manifest.json', { ...manifest(), generatedAt: oldGeneratedAt }),
+    ])
+    expect('data' in result && result.data.origin).toBe('local-file')
+  })
+
+  it('refuses a pair with mismatched generatedAt and names both timestamps', async () => {
+    const result = await loadLocalFiles([
+      file('dataset.json', { ...dataset(), generatedAt: '2020-01-06T09:00:00Z' }),
+      file('manifest.json', { ...manifest(), generatedAt: '2020-01-07T09:00:00Z' }),
+    ])
+    expect('problems' in result).toBe(true)
+    if ('problems' in result) {
+      expect(result.problems.some((p) => p.includes('생성 시각') && p.includes('2020-01-06T09:00:00Z') && p.includes('2020-01-07T09:00:00Z'))).toBe(true)
+    }
+  })
+
+  it('refuses an invalid UTC generatedAt in manifest.json', async () => {
+    const result = await loadLocalFiles([
+      file('dataset.json', { ...dataset(), generatedAt: 'not-a-timestamp' }),
+      file('manifest.json', { ...manifest(), generatedAt: 'not-a-timestamp' }),
+    ])
+    expect('problems' in result).toBe(true)
+    if ('problems' in result) {
+      expect(result.problems.some((p) => p.includes('UTC 시각'))).toBe(true)
+    }
+  })
+
+  it('refuses a pair with mismatched firstDate and names both dates', async () => {
+    const result = await loadLocalFiles([
+      file('dataset.json', dataset()),
+      file('manifest.json', { ...manifest(), firstDate: '2019-12-31' }),
+    ])
+    expect('problems' in result).toBe(true)
+    if ('problems' in result) {
+      expect(result.problems.some((p) => p.includes('2020-01-02') && p.includes('2019-12-31'))).toBe(true)
+    }
+  })
+
+  it('refuses a manifest whose validation.passed is false and reports failing checks', async () => {
+    const failedManifest: Manifest = {
+      ...manifest(),
+      validation: {
+        passed: false,
+        checkedAt: generatedAt,
+        checks: [
+          { name: 'ok.check', passed: true, detail: '' },
+          { name: 'returns.range', passed: false, detail: 'bad return' },
+          { name: 'fx.coverage', passed: false, detail: 'missing fx' },
+        ],
+      },
+    }
+    const result = await loadLocalFiles([file('dataset.json', dataset()), file('manifest.json', failedManifest)])
+    expect('problems' in result).toBe(true)
+    if ('problems' in result) {
+      expect(result.problems[0]).toContain('2건 실패')
+      expect(result.problems[0]).toContain('returns.range')
+      expect(result.problems[0]).toContain('fx.coverage')
+    }
+    const emptyChecks = await loadLocalFiles([
+      file('dataset.json', dataset()),
+      file('manifest.json', { ...manifest(), validation: { passed: false, checkedAt: generatedAt, checks: [] } }),
+    ])
+    expect('problems' in emptyChecks).toBe(true)
+    if ('problems' in emptyChecks) {
+      expect(emptyChecks.problems[0]).toContain('validation.passed=false')
+    }
+  })
+
+  it('reports every pair and validation problem together', async () => {
+    const result = await loadLocalFiles([
+      file('dataset.json', { ...dataset(), generatedAt: '2020-01-06T09:00:00Z' }),
+      file('manifest.json', {
+        ...manifest(),
+        generatedAt: '2020-01-07T09:00:00Z',
+        firstDate: '2019-12-31',
+        validation: { passed: false, checkedAt: generatedAt, checks: [{ name: 'calendar.sync', passed: false, detail: 'off' }] },
+      }),
+    ])
+    expect('problems' in result).toBe(true)
+    if ('problems' in result) {
+      expect(result.problems.some((p) => p.includes('calendar.sync'))).toBe(true)
+      expect(result.problems.some((p) => p.includes('2019-12-31'))).toBe(true)
+      expect(result.problems.some((p) => p.includes('생성 시각'))).toBe(true)
+    }
   })
 
   it('names what is missing or unreadable', async () => {
