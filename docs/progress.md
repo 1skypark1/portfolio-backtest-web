@@ -16,6 +16,8 @@
 
 ## 다음 할 일
 
+**전수 감사 후속(2026-12-30):** 1차 수정과 정리는 `develop`에 있다([이력](history.md)). Rust, Python 검산기, 웹 화면, 운영 스크립트의 2차 묶음이 진행 중이다. 주문 판단 경로의 고위험 정리와 이득이 작은 정리는 하지 않기로 했다.
+
 **스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켜며(#179), 살아나지 못하면 Mac과 폰에 알린다(#180, #195, CONTRACT §8.13 N7). `m6-install-12`의 지킴이는 실제 Mac에서 서비스를 켜지 못했고(launchd가 plist 사본을 거절), #200에서 고쳐 `m6-install-13`으로 설치했다(2026-12-27). 그 설치에서 지킴이가 cron에서 서비스를 켰다(기록: 16:48:00 `state=down action=bootstrap`, 16:49:01 `state=up`). 결과 블록에 "터미널에 묶였음"이 없다. 시험 알림은 Mac과 폰 모두 보낸 것으로 기록됐다. 소유자가 알림을 실제로 보았는지는 [#181](https://github.com/1skypark1/portfolio-backtest-web/issues/181)에서 확인한다. 다음 설치도 [`ops/upgrade.sh <태그> --test-alerts`](m6/runbook.md#6-1-업그레이드)로 한다.
 
 **앱 화면 새 체계([명세 #176](https://github.com/1skypark1/portfolio-backtest-web/issues/176), [방향](design/phone.md)):** 티켓이 모두 `develop`에 있다: 틀과 그래프(#182, #183), 홈(#184), 시장(#185), 백테스트(#186), 전망(#187), 내 메뉴와 기록(#188), 768 이상(#189), 명세 전체 검토의 수정(#197, #198), 전부터 있던 결함(#168, #169, #170, #191). 폰은 홈, 시장, 백테스트, 전망의 네 탭이고 모든 탭에 내 메뉴가 있다. `m6-install-13`으로 설치했다([#174](https://github.com/1skypark1/portfolio-backtest-web/issues/174)). 명세는 닫았다(소유자 2026-12-29). 실제 iPhone(상단·하단 안전 영역, 홈 화면 앱, 알림을 눌러 여는 동작, VoiceOver), iPad·Mac Safari, 실제 계좌로는 아직 보지 못했고 [#164](https://github.com/1skypark1/portfolio-backtest-web/issues/164)에서 본다.
