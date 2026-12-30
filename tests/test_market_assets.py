@@ -337,7 +337,8 @@ def test_the_nyse_cutoff_waits_for_the_close_and_skips_the_weekend(tmp_path):
     layout = market_project(tmp_path)
     adapter = Scripted(frames_for())
     stage(layout, adapter, now=dt.datetime(2026, 11, 7, 12, tzinfo=dt.timezone.utc))  # Saturday noon
-    assert {symbol: end for symbol, _, end in adapter.calls}["DX-Y.NYB"] == "2026-11-06"
+    calls = {symbol: end for symbol, _, end in adapter.calls}
+    assert calls["^KS11"] == "2026-11-06" and calls["^KQ11"] == "2026-11-06"
 
 
 def test_the_fetch_starts_at_the_configured_start_date(tmp_path):

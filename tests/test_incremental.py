@@ -101,7 +101,7 @@ def test_incremental_only_requests_the_tail(project):
 
 def test_restated_return_triggers_a_full_refetch(project):
     market = FakeMarket(last_bar="2021-02-02")
-    # The issuer restates a dividend inside the tail window, so Yahoo's returns change.
+    # The issuer restates a prior close inside the tail window, so Yahoo's returns change.
     frame = market.frames["SCHD"]
     frame.loc[frame["date"] == "2021-01-20", "close"] *= 1.01
     later = dt.datetime(2021, 2, 2, 22, 0, tzinfo=UTC)

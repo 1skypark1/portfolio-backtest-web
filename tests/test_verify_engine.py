@@ -1080,6 +1080,7 @@ def test_compare_command_labels_and_alias(tmp_path, capsys, matrix_c):
 
 
 def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys, matrix_c):
+    assert ve.OUTPUT_RUST_PATH.name == "engine_output_rust.json"
     rust_path, py_path = tmp_path / "engine_output_rust.json", tmp_path / "engine_output_py.json"
     py_path.write_text(json.dumps({"results": {"c": _result()}}))
     rust_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
@@ -1090,7 +1091,6 @@ def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys, matr
     assert "c.cagr: rust=0.6 py=0.5" in capsys.readouterr().out
     rust_path.write_text(json.dumps({"results": {"c": _result()}}))
     assert ve.main(["--compare", "--output", str(py_path)]) == 0
-    assert ve.OUTPUT_RUST_PATH.name == "engine_output_rust.json"
 
 
 # ---- failure classes: two failures with different reasons must not compare equal
@@ -1638,7 +1638,7 @@ def test_korea_single_sale_with_the_annual_deduction():
 
 def test_korea_refund_raises_the_post_trade_value_above_the_pre_trade_value():
     # 100,000 in 50/50, no deduction. Jan 31: A +100% -> 100,000 / 50,000; A sold at a gain. Feb 28: A -60% and B -90% from the
-    # rebalanced halves; A is sold at a loss (cost per unit 1250 won, rate 1100... 1000), which refunds part of January's tax.
+    # rebalanced halves; A is sold at a loss (cost per unit 1250 won, rate 1000), which refunds part of January's tax.
     dates = ["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02"]
     data = dataset(dates, {"A": [1.0, 0.0, -0.6, 0.0], "B": [0.0, 0.0, -0.9, 0.0]})
     result = korea_run(data, {"A": 50, "B": 50}, initialUsd=100000, rebalance=MONTHLY, taxDeductionKrw=0, end="2020-03-02")
@@ -1707,7 +1707,7 @@ def test_korea_net_loss_year_is_not_carried_into_the_next():
 
 
 def test_korea_nets_gains_and_losses_of_assets_sold_in_one_event():
-    # Thirds of 30,000. A +30%, B -10%, C -90%: A 13,000 and B 9,000 are both sold, C is bought. The event's gain is the net.
+    # 34/33/33 split of 30,000. A +30%, B -10%, C -90%: A 13,260 and B 8,910 are both sold, C is bought. The event's gain is the net.
     data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [0.3, 0.0], "B": [-0.1, 0.0], "C": [-0.9, 0.0]})
     result = korea_run(data, {"A": 34, "B": 33, "C": 33}, initialUsd=30000, rebalance=MONTHLY, taxDeductionKrw=0)
     # Weights are 34/33/33 percent; the basis of each is its share of 30,000.
@@ -1974,7 +1974,7 @@ def test_simple_runs_are_untouched_by_the_m3_machinery(seed):
     plain = run(data, weights, **overrides)
     spelled = run(data, weights, **overrides, taxMode="simple", contributionPolicy="target")
     assert plain == spelled
-    assert plain["taxEstimate"] is None or plain["status"] == "failure"
+    assert plain["status"] == "failure" or plain["taxEstimate"] is None
 
 
 # ------------------------------------------------------------------------------------------------------ the protocol
@@ -2039,7 +2039,7 @@ def test_compare_extended_reports_a_missing_record_event_count_and_a_null_estima
     engine["k"]["taxEstimate"] = None
     messages = ve.compare_results(engine, reference, "rust", "py")
     assert any("rebalances: rust has 2 events, py has 1" in m for m in messages) and any("taxEstimate: rust=null py=present" in m for m in messages)
-    assert ve.compare_results({"c": _result()}, {"c": _result()}, "rust", "py") == []  # a base case has none of it, on either side
+    assert ve.compare_results({"c": _result()}, {"c": _result()}, "rust", "py") == []  # matching default _result() records compare equal
 
 
 # ------------------------------------------------------------------------------------------------------ case matrix
@@ -2087,7 +2087,7 @@ def test_korea_cost_and_tax_both_come_out_of_the_proceeds():
     result = korea_run(data, {"A": 50, "B": 50}, initialUsd=24240, rebalance=MONTHLY, taxDeductionKrw=0, feeBps=100)
     # 24,240 buys 24,000 at 1% (240 of cost). A 24,000 (cost 12,000 thousand won), B 6,000, restored to V'/2 each:
     # traded = (24,000 - V'/2) + (V'/2 - 6,000) = 18,000, cost 180; gain = (24,000 - V'/2)·500 won; tax = 0.22·gain/1000 dollars.
-    # V' = 30,000 - 180 - 0.11·(24,000 - V'/2) = 27,180 + 0.055 V' - 2,640... solved as V'·(1 - 0.055) = 30,000 - 180 - 2,640.
+    # V' = 30,000 - 180 - 0.11·(24,000 - V'/2) = 30,000 - 180 - 2,640 + 0.055·V', solved as V'·(1 - 0.055) = 30,000 - 180 - 2,640.
     expected = Fr(30000 - 180 - 2640) / (1 - Fr(55, 1000))
     assert result["finalValue"] == approx(expected)
     event = result["rebalances"][0]

@@ -697,7 +697,9 @@ def test_bls_requests_every_decade_with_a_post(monkeypatch):
 
 
 def test_contract_states_the_bls_form():
-    assert "POST" in (PROJECT_ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
+    text = (PROJECT_ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
+    bls_lines = [line for line in text.splitlines() if "BLS v1 API" in line]
+    assert bls_lines and all("POST" in line for line in bls_lines)
 
 
 def test_irx_fallback_may_carry_across_its_known_hole(tmp_path):

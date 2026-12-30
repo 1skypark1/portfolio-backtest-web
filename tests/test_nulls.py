@@ -66,7 +66,7 @@ def test_dataset_has_true_zeros_with_unchanged_price(dataset, built):
     returns = dataset["assets"]["SPY"]["returns"]
     assert returns[0] is None
     assert None not in returns[1:]
-    assert 0 in returns[1:] or 0.0 in returns[1:]
+    assert any(type(v) in (int, float) and v == 0 for v in returns[1:])
     fx = dataset["fx"]["usdkrw"]
     assert None not in fx
 

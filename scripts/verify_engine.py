@@ -1818,7 +1818,7 @@ COMPOSITE8_PARTIAL = {"kind": "composite", "bandPct": 8, "policy": "partial"}
 
 def add_m3_cases(add: Any, edit: Any) -> None:
     """M3 cases on the real dataset (docs/m3/verification-plan.md, 'Python 독립 계산기 변경'). Appended after the older cases,
-    which keep their ids and inputs. The Rust engine has no `korea` or `shortfall` yet, so these are compared only once it does."""
+    which keep their ids and inputs."""
     # Per-asset bounds: four portfolios x band/composite x full/partial x three bound shapes, 18 of them, plus two where the
     # rule never judges (bounds_unused) and one where a bound is wider than the band.
     plan = [

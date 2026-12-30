@@ -51,8 +51,9 @@ def test_missing_rate_carries_five_sessions_then_null():
     dates = ["2024-01-08", "2024-01-09", "2024-01-10", "2024-01-11", "2024-01-12", "2024-01-16", "2024-01-17", "2024-01-18", "2024-01-19", "2024-01-22"]
     r = tbill_daily_returns(dates, rates({"2024-01-08": 5.0}), max_stale=5)
     # r[t] uses the value carried to t-1. t-1 = 01-17 is the 5th session after the observation; t-1 = 01-18 is the 6th.
-    assert np.isfinite(r[1:7 + 0]).all()
+    assert np.isfinite(r[1:7]).all()
     assert np.isfinite(r[6])
+    assert np.isnan(r[7])
     assert np.isnan(r[8])
     assert np.isnan(r[9])
     assert not (r[1:] == 0).any()  # null is never replaced with 0

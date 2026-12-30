@@ -98,7 +98,10 @@ def test_plan_hash_changes_with_a_leg_and_not_with_time_of_creation():
     other = copy.deepcopy(case)
     other["config"]["slipBp"] = 50
     assert vp.run_case(other)["planHash"] != base
-    assert vp.run_case(copy.deepcopy(case))["planHash"] == base
+    later = copy.deepcopy(case)
+    later["config"]["now"] = "2026-03-10T17:00:30.000Z"
+    assert later["config"]["now"] != case["config"]["now"]
+    assert vp.run_case(later)["planHash"] == base
 
 
 def test_float_input_rejected():

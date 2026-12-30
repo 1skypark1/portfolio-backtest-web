@@ -197,6 +197,7 @@ def test_money_adds_up_with_several_items() -> None:
     items[2]["growth"] = {"kind": "fixed", "annualRatePct": 0}
     plan = life_plan(assets=items, inflationPct=0, returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
     steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
+    assert len(steps) >= 2
     for before, after in zip(steps, steps[1:]):
         if after["netWorthKrw"] == 0:
             break
@@ -213,7 +214,7 @@ def test_adding_paths_or_years_keeps_what_was_there() -> None:
     short = run_ok(dataset, plan, tracePaths=[0, 1])
     more_paths = run_ok(dataset, plan, paths=90, tracePaths=[0, 1])
     longer = run_ok(dataset, {**plan, "endAge": 47}, tracePaths=[0, 1])
-    for trace, same, extended in zip(short["base"]["main"]["traces"], more_paths["base"]["main"]["traces"], longer["base"]["main"]["traces"]):
+    for trace, same, extended in zip(short["base"]["main"]["traces"], more_paths["base"]["main"]["traces"], longer["base"]["main"]["traces"], strict=True):
         assert same == trace
         assert extended["steps"][: len(trace["steps"])] == trace["steps"]
 
@@ -226,6 +227,7 @@ def test_money_adds_up_at_every_step() -> None:
     dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
     plan = life_plan(returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
     steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
+    assert len(steps) >= 2
     for before, after in zip(steps, steps[1:]):
         if after["netWorthKrw"] == 0:
             break

@@ -1,5 +1,5 @@
-"""The forecast goldens (vectors/forecast, CONTRACT 10) have no engine to run against until #129. This keeps the files well formed
-and their draws tied to the written generator, so a broken vector is not mistaken for a broken engine later."""
+"""The forecast goldens (vectors/forecast, CONTRACT 10). This keeps the files well formed
+and their draws tied to the written generator, so a broken vector is not mistaken for a broken engine."""
 
 from __future__ import annotations
 
