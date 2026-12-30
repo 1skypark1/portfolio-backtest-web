@@ -18,10 +18,18 @@ export function createState(file = null) {
     pushes: [], // {id, sentAt, receivedAt, receivedContext}
   };
   if (file) {
+    let raw;
     try {
-      data = { ...data, ...JSON.parse(readFileSync(file, 'utf8')) };
-    } catch {
-      /* first run */
+      raw = readFileSync(file, 'utf8');
+    } catch (e) {
+      if (e?.code !== 'ENOENT') throw e;
+    }
+    if (raw !== undefined) {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error(`state file ${file} must contain a JSON object`);
+      }
+      data = { ...data, ...parsed };
     }
   }
   const save = () => {

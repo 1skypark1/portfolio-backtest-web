@@ -58,7 +58,7 @@ export function readRegistry(file) {
   try { data = JSON.parse(text); } catch {
     throw new Error(`${file} is not valid JSON; fix or delete it (it only records reserved port blocks)`);
   }
-  if (!data || typeof data.blocks !== 'object' || Array.isArray(data.blocks)) {
+  if (!data || !data.blocks || typeof data.blocks !== 'object' || Array.isArray(data.blocks)) {
     throw new Error(`${file} has no "blocks" object; fix or delete it`);
   }
   return data;

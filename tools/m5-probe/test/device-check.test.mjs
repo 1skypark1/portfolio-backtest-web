@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { readFileSync, statSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -302,6 +302,46 @@ test('the state file is created owner-only and survives a restart', async () => 
   const b = await boot({ app: { stateFile: file } });
   assert.equal((await b.call('GET', '/api/summary')).json.subscribed, true);
   await b.close();
+});
+
+test('a corrupt or unreadable state file throws instead of being overwritten', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm5dc-corrupt-'));
+  try {
+    const file = join(dir, 'state.json');
+    writeFileSync(file, '{not-json');
+    await assert.rejects(() => boot({ app: { stateFile: file } }));
+    assert.equal(readFileSync(file, 'utf8'), '{not-json', 'corrupt file must not be overwritten');
+    const dirPath = join(dir, 'is-a-dir');
+    mkdirSync(dirPath);
+    await assert.rejects(() => boot({ app: { stateFile: dirPath } }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a push receipt arriving while sendNotification is still in flight is recorded instead of 404', async () => {
+  let resolveSend;
+  let sentId;
+  const t = await boot({
+    app: {
+      sendNotification: (_sub, payload) => {
+        sentId = JSON.parse(payload).id;
+        return new Promise((r) => { resolveSend = r; });
+      },
+    },
+  });
+  try {
+    await t.call('POST', '/api/push/subscribe', { body: { subscription: SUB } });
+    const sending = t.call('POST', '/api/push/test', { body: {} });
+    while (!sentId) await new Promise((r) => setTimeout(r, 5));
+    const receipt = await t.call('POST', '/api/push/received', { body: { id: sentId, context: 'standalone' } });
+    assert.equal(receipt.status, 200);
+    resolveSend();
+    assert.equal((await sending).status, 200);
+  } finally {
+    resolveSend?.();
+    await t.close();
+  }
 });
 
 test('push subscriptions are accepted only for the known push services', async () => {

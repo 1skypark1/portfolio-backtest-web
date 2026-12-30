@@ -613,3 +613,19 @@ test('run ends stdout with exit=N for each code and returns the code', async () 
   assert.equal(done, 0);
   assert.deepEqual(lines, ['now: #w1 (claude/w1) claude t1 idle', 'exit=0']);
 });
+
+test('resultInTranscript rejects trailing prose after a result JSON block', () => {
+  const withProse = `Assistant: Done.\n\`\`\`json\n{\n  "status": "done",\n  "next_step": "merge"\n}\n\`\`\`\nActually wait, I still need to check one more thing.`;
+  assert.equal(watcher.resultInTranscript(withProse), false);
+});
+
+test('--all-closed timeout message does not claim no issue closed when some are already closed', async () => {
+  const result = await watchFake(
+    [w1('working')],
+    ['--workspace', 'w1', '--until-closed', '24', '--until-closed', '25', '--all-closed', '--interval', '1', '--timeout', '2'],
+    { 24: ['CLOSED'], 25: ['OPEN'] },
+  );
+  assert.equal(result.code, 3);
+  assert.doesNotMatch(result.stderr, /no watched issue closed/);
+  assert.match(result.stderr, /not every watched issue closed/);
+});

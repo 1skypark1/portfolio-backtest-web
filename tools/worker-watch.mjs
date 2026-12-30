@@ -121,7 +121,7 @@ const CONTINUATION_ROWS = 12; // a `next_step` text wrapped over several rows
  * `next_step`, so the screen has a row that begins with `"next_step":` and then, within a few rows of wrapped text, the
  * closing `}` row (and a closing fence, if shown), with nothing but the terminal's footer after it. Mentioning `next_step`
  * in prose, a JSON without it, or a block that later output has scrolled away from the end does not count. */
-export function resultJsonAtEnd(text) {
+export function resultJsonAtEnd(text, footerRows = FOOTER_ROWS) {
   const rows = String(text ?? '').split('\n').map((row) => row.trimEnd());
   while (rows.length && !rows[rows.length - 1].trim()) rows.pop();
   let key = -1;
@@ -129,7 +129,7 @@ export function resultJsonAtEnd(text) {
   if (key < 0) return false;
   for (let i = key + 1; i < rows.length && i <= key + CONTINUATION_ROWS; i += 1) {
     if (!/^\s*\}\s*$/.test(rows[i])) continue;
-    return rows.length - 1 - i <= FOOTER_ROWS + 1; // the fence row, then the footer
+    return rows.length - 1 - i <= footerRows + (footerRows > 0 ? 1 : 0); // optional fence row, then the footer
   }
   return false;
 }
@@ -140,7 +140,8 @@ export function resultJsonAtEnd(text) {
 export function resultInTranscript(text) {
   const blocks = String(text ?? '').trimEnd().split(/\n\n(?=(?:User|Assistant): )/);
   const last = blocks[blocks.length - 1];
-  return last.startsWith('Assistant: ') && resultJsonAtEnd(last);
+  const body = last.replace(/(\n```)\s*$/, '');
+  return last.startsWith('Assistant: ') && resultJsonAtEnd(body, 0);
 }
 
 /** Map workspace id → { status: running|pending|stopped|gone, lines: [label state] }. */
@@ -290,7 +291,7 @@ export async function main(argv, { readSnapshot: read = readSnapshot, readIssue 
     failures = 0;
     if (report(latest.current, latest.closed)) return 0;
   }
-  error(`worker-watch: no workspace stopped${issues.length ? ' and no watched issue closed' : ''} in ${timeout}s`);
+  error(`worker-watch: no workspace stopped${issues.length ? ` and ${allClosed ? 'not every' : 'no'} watched issue closed` : ''} in ${timeout}s`);
   return 3;
 }
 

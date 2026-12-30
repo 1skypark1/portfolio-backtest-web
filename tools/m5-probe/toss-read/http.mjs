@@ -43,6 +43,7 @@ export async function guardedGet({ fetchImpl = fetch, config, request, token, ex
     headers[name] = value;
   }
   let res;
+  let text;
   try {
     res = await fetchImpl(target.url, {
       method: target.method,
@@ -50,9 +51,9 @@ export async function guardedGet({ fetchImpl = fetch, config, request, token, ex
       redirect: 'manual',
       signal: AbortSignal.timeout(timeoutMs),
     });
+    text = (await res.text()).slice(0, MAX_BODY);
   } catch (e) {
     throw new NetworkError(e?.cause?.code ?? e?.code ?? e?.name ?? 'unknown');
   }
-  const text = (await res.text()).slice(0, MAX_BODY);
   return { status: res.status, kind: classify(res.status), text, template: target.template };
 }
