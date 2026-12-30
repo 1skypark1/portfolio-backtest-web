@@ -15,7 +15,8 @@ export interface Again {
 
 /** The second line and the retry, under the title of whatever holds them. */
 export function UnreachedRest({ again: { reading, read } }: { again: Again }) {
-  // A read may never answer: once it is slow it can be asked again.
+  // A retry can replace a stalled request without reading ever becoming false.
+  const [attempt, setAttempt] = useState(0)
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (!reading) return
@@ -24,7 +25,7 @@ export function UnreachedRest({ again: { reading, read } }: { again: Again }) {
       window.clearTimeout(timer)
       setSlow(false)
     }
-  }, [reading])
+  }, [reading, attempt])
   const waiting = reading && !slow
 
   // The answer takes the whole card away: the focus its button had goes to the tab that is open.
@@ -50,6 +51,7 @@ export function UnreachedRest({ again: { reading, read } }: { again: Again }) {
         onClick={() => {
           if (waiting) return
           setSlow(false)
+          setAttempt((n) => n + 1)
           read()
         }}
         data-testid="unreached-retry"

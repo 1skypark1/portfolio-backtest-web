@@ -41,6 +41,25 @@ async function held(page: Page, pattern: string, method = 'GET') {
   }
 }
 
+test('each unanswered market retry gets its own timeout', async ({ page }) => {
+  await page.clock.install()
+  const line = await losable(page, 'market')
+  await open(page, freshGateway(), '#/market')
+  const retry = shown(page, 'unreached-retry')
+  await expect(retry).toBeVisible()
+  line.lost = false
+  const requests = await held(page, '**/data/market.json')
+  for (const attempt of [1, 2]) {
+    await retry.click()
+    await expect.poll(requests.count).toBe(attempt)
+    await expect(retry).toBeDisabled()
+    await page.clock.fastForward(8_100)
+    await expect(retry).toBeEnabled()
+  }
+  await requests.open()
+  await expect(retry).toHaveCount(0)
+})
+
 for (const viewport of [PHONE, WIDE]) {
   test.describe(`at ${viewport.width}: a tab first opened with no connection`, () => {
     test.use({ viewport })
