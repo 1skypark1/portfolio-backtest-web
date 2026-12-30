@@ -7,8 +7,7 @@ import { expect, test } from './fixtures'
 
 async function openResults(page: Page): Promise<void> {
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
   // Monthly rebalancing: over 40 rebalances, so the weights "?" says its longest text (the "횟수가 많아" sentence).
   const cond = page.locator('.panelbar [data-p="cond"]')

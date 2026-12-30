@@ -17,8 +17,7 @@ async function start(page: Page): Promise<void> {
   gw.account.positions = [base, { ...base, symbol: 'CCC', band: 'untracked', targetPct: 0, lowerPct: 0, upperPct: 0, weightPct: 0 }]
   await useGateway(page, gw)
   await page.goto('/#/lab')
-  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000, state: 'attached' })
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
 }

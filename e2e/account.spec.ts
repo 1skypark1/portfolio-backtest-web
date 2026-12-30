@@ -18,8 +18,7 @@ async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
   await useGateway(page, gw)
   await page.goto(`/${hash || '#/lab'}`)
   // The lab mounts only once its tab is opened, so an address of another tab is ready when its own screen is.
-  const ready = await page.waitForSelector('[data-testid="account"], [data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.waitForSelector('[data-testid="account"], [data-testid="display"]', { timeout: 20_000, state: 'attached' })
 }
 
 async function openTab(page: Page, id: 'home' | 'rebalance' | 'log'): Promise<void> {
