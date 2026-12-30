@@ -242,6 +242,11 @@ jobs:
                   print(" ".join(lane))
           PY
           )
+          # mapfile does not see a failure of the split: with no lane, no test would run and the step would pass.
+          if [ "${#py_lanes[@]}" -eq 0 ]; then
+            echo "::error::could not split the Python tests into shards"
+            exit 1
+          fi
           for idx in "${!py_lanes[@]}"; do
             log="$log_dir/$idx.log"
             titles+=("Python tests (shard $((idx + 1))/${#py_lanes[@]})")

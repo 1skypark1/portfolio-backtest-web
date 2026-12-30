@@ -45,7 +45,7 @@
 
 - **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 규칙 `develop: pull request`의 배포 키 예외와 환경 `land`의 비밀값 `LAND_DEPLOY_KEY`도 있어야 한다([저장소 설정](#저장소-설정-2026-12-17에-적용-develop-규칙은-2026-12-26과-27에-바꿈)). 2026-12-27 소유자 승인. 끄려면 변수를 지운다(`gh variable delete LAND_PUSH`). 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
 - **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다), `.github/workflows/`(이 길의 검사와 키를 이 길로 바꾸지 않는다), macOS 전용 코드가 든 Rust 파일(Linux에서는 컴파일되지 않는다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
-- **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돈다. Rust 시험과 e2e(다섯 조각)까지 모두 Linux에서 돌고, e2e는 한글 줄바꿈이 맞도록 Pretendard 글꼴을 깐다. macOS에서만 드러나는 실패는 보지 못한다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
+- **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돈다. Rust 시험과 e2e(여덟 조각)까지 모두 Linux에서 돌고, Rust 시험은 `test:rust`의 `cargo test` 대신 cargo-nextest 0.9.150과 따로 도는 doc 시험으로 돌며(fmt, clippy는 같다), e2e는 한글 줄바꿈이 맞도록 Pretendard 글꼴을 깐다. macOS에서만 드러나는 실패는 보지 못한다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
 - **순서:** 한 번에 하나이고 나머지는 차례를 기다린다(`queue: max`). 도는 사이 `ops/land.sh`가 `develop`을 옮기면 올리지 않는다. 그 실행의 job을 모두 다시 돌린다(`gh run rerun <id>`).
 - **병합 뒤:** `land/` 브랜치를 지운다. 배포 키로 올린 push라 `develop`의 CI가 저절로 돈다. 원본 체크아웃은 다음 `ops/land.sh`나 `ops/original-checkout.sh pull`이 맞춘다.
 - **충돌:** `develop`과 깨끗하게 합쳐지지 않으면 첫 job이 멈춘다. 브랜치에 `develop`을 합쳐 풀고 다시 올린다. `docs/history.md`는 누구나 맨 위에 더하므로 양쪽을 모두 남긴다(`.gitattributes`의 `merge=union`).

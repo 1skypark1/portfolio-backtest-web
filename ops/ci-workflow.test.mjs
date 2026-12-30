@@ -250,6 +250,11 @@ test('check:data, which CI cannot run, also runs the tests that need the real da
   assert.doesNotMatch(scripts.check, /gate-stamp/)
 })
 
+test('a split of the Python tests that fails does not pass with no test run', () => {
+  const guard = /mapfile -t py_lanes[\s\S]*?\n +PY\n +\)\n(?: +#[^\n]*\n)* +if \[ "\$\{#py_lanes\[@\]\}" -eq 0 \]; then\n +echo "::error::[^\n]*\n +exit 1\n +fi\n/
+  for (const [name, source] of [['ci.yml', ci], ['land.yml', landWf]]) assert.match(source, guard, name)
+})
+
 test('CI pins the tool versions that ops/ names', () => {
   const versions = read('tool-versions.sh')
   const gitleaks = versions.match(/^gitleaks_version=(\S+)$/m)[1]

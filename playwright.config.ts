@@ -26,8 +26,6 @@ const webServerCommand = skipBuild
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
-  // GitHub-hosted ubuntu-24.04 runners provide 4 vCPUs; Playwright defaults to half (2), leaving cores idle.
-  workers: process.env.CI ? 4 : undefined,
   ...(perf ? { grep: /@perf/ } : { grepInvert: /@perf/ }),
   // Writes the synthetic dataset the specs serve (e2e/fixtures.ts); the real data is never used.
   globalSetup: './e2e/global-setup.mjs',
