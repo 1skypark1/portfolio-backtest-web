@@ -49,10 +49,10 @@ export async function openPanel(page: import('@playwright/test').Page, key: 'com
 }
 
 /** Monthly rebalancing gives the weights help tip its longest explanation. */
-export async function monthlyResults(page: import('@playwright/test').Page, timeout?: number): Promise<void> {
+export async function monthlyResults(page: import('@playwright/test').Page): Promise<void> {
   await openPanel(page, 'cond')
   await page.getByTestId('rebalance-controls').locator('select').first().selectOption('monthly')
-  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout })
+  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 20_000 })
   await openPanel(page, 'res')
 }
 

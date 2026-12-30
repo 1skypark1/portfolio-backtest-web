@@ -29,7 +29,7 @@ export async function fillPlan(page: Page, asset = ASSET): Promise<void> {
   await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
 }
 
-/** Lets the test fail the next retirement search without interrupting the base forecast. */
+/** Returns a switch: once called, every later retirement search fails while the base forecast keeps running. */
 export async function stubSearchFailure(page: Page): Promise<() => Promise<void>> {
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage

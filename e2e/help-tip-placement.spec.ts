@@ -9,7 +9,7 @@ async function openResults(page: Page): Promise<void> {
   await page.goto('/#/lab')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-  await monthlyResults(page, 20_000)
+  await monthlyResults(page)
   await expect(page.getByTestId('dashboard')).toBeVisible()
 }
 
