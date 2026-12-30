@@ -59,7 +59,7 @@
 
 | 바꾼 것 | 도는 검사(`secrets`는 늘. PR의 CI는 여기서 `test:rust`와 e2e를 뺀 것만 돈다) |
 | --- | --- |
-| 문서만(`docs/`, `*.md`, `.claude/`) | 없음. 시험이 읽는 문서(`docs/CONTRACT.md`, `docs/harness/ci.md`, `README.md`)는 그 시험 |
+| 문서만(`docs/`, `*.md`, `.claude/`) | 없음. 시험이 읽는 문서(`docs/CONTRACT.md`, `docs/m6/toss-shape-extract.py`, `docs/harness/ci.md`, `README.md`)는 그 시험 |
 | 데이터·엔진 경로(`data_path`), 의존성과 도구 버전, CI 설정(`.github/`, `ops/paths.sh`, `ops/ci-scope.sh`), 지도가 모르는 경로 | 전부 |
 | `src/`(`data_path`에 드는 파일 제외) | 타입 검사, vitest, 공개 빌드, e2e, 도구 테스트 |
 | `e2e/` | 타입 검사, e2e, 도구 테스트 |

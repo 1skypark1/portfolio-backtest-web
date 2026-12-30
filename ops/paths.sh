@@ -2,7 +2,8 @@
 # Path classes shared by ops/land.sh, ops/ci-scope.sh (which CI checks a pull request runs), ops/gate-stamp.sh, ops/original-checkout.sh
 # and the `data-gate` workflow (.github/workflows/data-gate.yml) (friction log F31, #85). Sourced, not run.
 
-# Documents no check reads: docs/, *.md and .claude/, except docs/CONTRACT.md (pytest reads it), README.md (ops/push-guard.test.mjs checks its
+# Documents no check reads: docs/, *.md and .claude/, except docs/CONTRACT.md and
+# docs/m6/toss-shape-extract.py (pytest reads them), README.md (ops/push-guard.test.mjs checks its
 # license line, #79), docs/harness/ci.md (ops/ci-workflow.test.mjs checks that it names the checks),
 # .claude/settings.json (tools/refuse-pattern-kill.test.mjs and
 # tools/agy-hook.test.mjs) and .claude/hooks/ (the same tests run the hooks). A change of only these runs
@@ -10,7 +11,7 @@
 # code a check runs names a docs-only file, so a new read is added here (friction log F31, #37).
 docs_only_path() {
   case "$1" in
-    docs/CONTRACT.md|README.md|docs/harness/ci.md|.claude/settings.json|.claude/hooks/*) return 1 ;;
+    docs/CONTRACT.md|docs/m6/toss-shape-extract.py|README.md|docs/harness/ci.md|.claude/settings.json|.claude/hooks/*) return 1 ;;
     docs/*|*.md|.claude/*) return 0 ;;
     *) return 1 ;;
   esac
@@ -54,7 +55,7 @@ ci_checks() {
   local every='typecheck vitest build e2e rust pytest tools deny'
   # Documents a test reads.
   case "$1" in
-    docs/CONTRACT.md) echo 'pytest tools'; return 0 ;;
+    docs/CONTRACT.md|docs/m6/toss-shape-extract.py) echo 'pytest tools'; return 0 ;;
     docs/harness/ci.md|README.md) echo tools; return 0 ;;
   esac
   if docs_only_path "$1"; then return 0; fi
