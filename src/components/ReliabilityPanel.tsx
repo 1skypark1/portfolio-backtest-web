@@ -616,15 +616,23 @@ function ComparedNotices({ active, results, manifest }: { active: BacktestResult
 const SENSITIVITY_CHANNEL = 'sensitivity'
 
 /**
- * The sensitivity runs in the engine worker once the screen is settled; the last settled rows stay up while a newer
- * edit computes, and an answer for inputs that have since changed is dropped.
+ * The sensitivity runs in the engine worker once the screen is settled; while a newer input settles or computes, the
+ * previous run's rows are marked pending rather than shown as the new configuration's result. A `null` answer means a
+ * newer request superseded this one and leaves state untouched; only a rejection is shown as a failure.
  */
 const SENSITIVITY_DEBOUNCE_MS = 250
 
-function useSensitivity(): { rows: SensitivityRow[]; failed: boolean } {
+interface SensitivityState {
+  rows: SensitivityRow[]
+  failed: boolean
+  forKey: object | null
+}
+
+function useSensitivity(): { rows: SensitivityRow[]; failed: boolean; pending: boolean } {
   const { state } = useStore()
   const { view, data } = useRun()
-  const [sensitivity, setSensitivity] = useState<{ rows: SensitivityRow[]; failed: boolean }>({ rows: [], failed: false })
+  const inputKey = useMemo(() => ({}), [view, data.dataset, state.portfolios, state.settings])
+  const [sensitivity, setSensitivity] = useState<SensitivityState>({ rows: [], failed: false, forKey: null })
   useEffect(() => {
     if (view.isStale) return
     let current = true
@@ -636,13 +644,13 @@ function useSensitivity(): { rows: SensitivityRow[]; failed: boolean } {
       }
       computeSensitivity(compare, state.portfolios, view.results, options).then(
         (next) => {
-          if (!current) return
-          if (next) setSensitivity({ rows: next, failed: false })
-          else setSensitivity({ rows: [], failed: true })
+          // `null` means a newer request superseded this one, not that the calculation failed.
+          if (!current || next === null) return
+          setSensitivity({ rows: next, failed: false, forKey: inputKey })
         },
         // A hint is allowed to be missing, but must not impersonate "no SCHD" or keep stale rows.
         () => {
-          if (current) setSensitivity({ rows: [], failed: true })
+          if (current) setSensitivity({ rows: [], failed: true, forKey: inputKey })
         },
       )
     }, SENSITIVITY_DEBOUNCE_MS)
@@ -650,14 +658,23 @@ function useSensitivity(): { rows: SensitivityRow[]; failed: boolean } {
       current = false
       clearTimeout(timer)
     }
-  }, [view, data.dataset, state.portfolios, state.settings])
-  return sensitivity
+  }, [inputKey, view, data.dataset, state.portfolios, state.settings])
+  const pending = view.isStale || sensitivity.forKey !== inputKey
+  return { rows: pending ? [] : sensitivity.rows, failed: !pending && sensitivity.failed, pending }
 }
 
 function Sensitivity({ activeId }: { activeId: string }) {
-  const { rows, failed } = useSensitivity()
+  const { rows, failed, pending } = useSensitivity()
   const { money, data } = useRun()
   const split = useMemo(() => proxySplit(data.dataset.assets.SCHD?.segments ?? [], data.dataset.assets.SCHD_ALT_DVY?.segments ?? []), [data.dataset])
+  if (pending) {
+    return (
+      <div className="rel__block" data-testid="sensitivity-pending">
+        <h3 className="subsection-title">{SENSITIVITY_TITLE}</h3>
+        <p className="note" role="status">대체지표 민감도 비교를 계산하는 중입니다.</p>
+      </div>
+    )
+  }
   if (failed) {
     return (
       <div className="rel__block" data-testid="sensitivity-error">

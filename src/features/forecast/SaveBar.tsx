@@ -101,7 +101,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
         </p>
       ) : null}
       {importError ? (
-        <p className="note" data-testid="forecast-save-note" role="alert">
+        <p className="note" data-testid="forecast-import-error" role="alert">
           {importError}
         </p>
       ) : null}
