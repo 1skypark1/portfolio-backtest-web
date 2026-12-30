@@ -127,7 +127,7 @@ export type Action =
   | { type: 'toggleCollapsed'; id: string }
   | { type: 'savePreset'; id: string; presetId: string }
   | { type: 'deletePreset'; presetId: string }
-  | { type: 'importConfig'; config: AppConfig; message: string }
+  | { type: 'importConfig'; config: AppConfig; message: string; keepCustomPresets?: boolean }
   | { type: 'undoImport' }
   | { type: 'setNotice'; notice: Notice | null }
 

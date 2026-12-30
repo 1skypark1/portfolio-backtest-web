@@ -322,7 +322,9 @@ export function decodeShareHash(hash: string, knownAssets?: ReadonlySet<string>)
   const body = hash.startsWith('#') ? hash.slice(1) : hash
   if (!body.startsWith(HASH_KEY)) return null
   try {
-    return validateConfig(JSON.parse(fromBase64Url(body.slice(HASH_KEY.length))), knownAssets)
+    const value: unknown = JSON.parse(fromBase64Url(body.slice(HASH_KEY.length)))
+    // Share links never carry saved presets; drop any injected field before validation.
+    return validateConfig(isRecord(value) ? { ...value, customPresets: [] } : value, knownAssets)
   } catch {
     return { ok: false, errors: ['공유 링크를 읽지 못했습니다. 링크가 잘렸는지 확인하세요.'] }
   }
