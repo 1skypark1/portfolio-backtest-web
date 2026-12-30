@@ -23,7 +23,6 @@ def test_daily_compounding_differs_from_twice_the_annual_return():
     r_qqq = np.array([0.02, -0.02] * 126)
     annual_qqq = np.prod(1 + r_qqq) - 1
     annual_synthetic = np.prod(1 + qld_synthetic_returns(r_qqq, np.zeros(252), PARAMS)) - 1
-    assert annual_synthetic != pytest.approx(2 * annual_qqq, abs=0.01)
     assert annual_synthetic < 2 * annual_qqq - 0.05
     # In a steady rise compounding runs the other way, ahead of twice the annual return.
     r_up = np.full(252, 0.001)

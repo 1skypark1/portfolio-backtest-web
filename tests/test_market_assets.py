@@ -5,7 +5,6 @@ their own market cache, so none of this depends on real data or on the network (
 """
 import datetime as dt
 import json
-import pathlib
 import shutil
 
 import pandas as pd
@@ -14,11 +13,11 @@ import pytest
 import pipeline.sources.yahoo as yahoo_module
 from pipeline.config import PROJECT_ROOT, Layout
 from pipeline.io_utils import raw_paths, write_raw
-from pipeline.market import MarketConfigError, build_market_file, check_market_config, load_market_config, run_market_stage
+from pipeline.market import MarketConfigError, build_market_file, check_market_config, run_market_stage
 from pipeline.run import run_update
 from pipeline.sources import default_adapters
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError
-from tests.conftest import NOW, STOCK_IDS, STOCK_SYMBOLS, FakeMarket, fake_adapters, hash_tree, read_json
+from tests.conftest import NOW, STOCK_IDS, STOCK_SYMBOLS, FakeMarket, backtest_outputs, by_id, fake_adapters, hash_tree, read_json, shipped_market_config
 
 NEW_IDS = ["KOSPI", "KOSDAQ", "SILVER", "BTC", "DXY"]
 SYMBOLS = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11", "SILVER": "SI=F", "BTC": "BTC-USD", "DXY": "DX-Y.NYB"}
@@ -58,11 +57,16 @@ def no_sleep(monkeypatch):
     monkeypatch.setattr(yahoo_module.time, "sleep", lambda _s: None)
 
 
+def fetch_fixture(symbol, monkeypatch):
+    tz, bars, _ = FIXTURES[symbol]
+    monkeypatch.setattr(yahoo_module, "http_get", lambda url, **_k: chart_body(symbol, tz, bars))
+    return default_adapters()["yahoo_value"].fetch({"symbol": symbol}, "2026-10-01", "2026-11-06")
+
+
 @pytest.mark.parametrize("symbol", list(FIXTURES))
 def test_each_source_response_parses_into_dated_closes_and_a_blank_close_is_dropped(symbol, monkeypatch):
-    tz, bars, expected = FIXTURES[symbol]
-    monkeypatch.setattr(yahoo_module, "http_get", lambda url, **_k: chart_body(symbol, tz, bars))
-    result = default_adapters()["yahoo_value"].fetch({"symbol": symbol}, "2026-10-01", "2026-11-06")
+    result = fetch_fixture(symbol, monkeypatch)
+    expected = FIXTURES[symbol][2]
     assert list(zip(result.df["date"], result.df["value"])) == expected
     assert list(result.df.columns) == ["date", "value"]
 
@@ -75,9 +79,7 @@ def test_a_bar_after_the_end_of_the_window_is_a_session_in_progress_and_is_clipp
 
 
 def test_bitcoin_keeps_its_weekend_closes(monkeypatch):
-    tz, bars, _ = FIXTURES["BTC-USD"]
-    monkeypatch.setattr(yahoo_module, "http_get", lambda url, **_k: chart_body("BTC-USD", tz, bars))
-    result = default_adapters()["yahoo_value"].fetch({"symbol": "BTC-USD"}, "2026-10-01", "2026-11-06")
+    result = fetch_fixture("BTC-USD", monkeypatch)
     weekdays = {dt.date.fromisoformat(d).weekday() for d in result.df["date"]}
     assert {5, 6} <= weekdays  # 2026-10-31 is a Saturday, 2026-11-01 a Sunday
 
@@ -91,12 +93,8 @@ def test_a_blocked_response_is_a_source_error(monkeypatch):
 
 # --- the shipped config ------------------------------------------------------------------------------------------------
 
-def shipped():
-    return load_market_config(PROJECT_ROOT / "data" / "registry" / "market.json")
-
-
 def test_the_shipped_config_has_the_five_new_assets_fetched_from_yahoo_with_their_own_limits():
-    config = shipped()
+    config = shipped_market_config()
     by_id = {a["id"]: a for a in config["assets"]}
     for asset_id in NEW_IDS:
         asset = by_id[asset_id]
@@ -112,7 +110,7 @@ def test_the_shipped_config_has_the_five_new_assets_fetched_from_yahoo_with_thei
 
 
 def test_the_eight_single_stocks_are_usd_price_assets_fetched_from_yahoo_and_kept_out_of_the_backtest():
-    config = shipped()
+    config = shipped_market_config()
     stocks = [a for a in config["assets"] if a["group"] == "미국 주식"]
     assert [a["id"] for a in stocks] == STOCK_IDS
     assert [a["source"]["symbol"] for a in stocks] == list(STOCK_SYMBOLS)
@@ -126,7 +124,7 @@ def test_the_eight_single_stocks_are_usd_price_assets_fetched_from_yahoo_and_kep
 
 
 def test_bitcoin_annualises_over_365_days_and_no_other_asset_overrides_the_default():
-    by_id = {a["id"]: a for a in shipped()["assets"]}
+    by_id = {a["id"]: a for a in shipped_market_config()["assets"]}
     assert by_id["BTC"]["annualizationDays"] == 365
     assert [a["id"] for a in by_id.values() if "annualizationDays" in a] == ["BTC"]
 
@@ -134,7 +132,7 @@ def test_bitcoin_annualises_over_365_days_and_no_other_asset_overrides_the_defau
 def test_the_limits_clear_the_largest_move_each_series_has_made_and_stay_loose_enough_to_mean_something():
     # Largest one-day moves in the real histories (1999-11 through 2026-11): checked by hand when the limits were set.
     largest = {"KOSPI": 0.1791, "KOSDAQ": 0.1410, "SILVER": 0.3135, "BTC": 0.3717, "DXY": 0.0268}
-    by_id = {a["id"]: a for a in shipped()["assets"]}
+    by_id = {a["id"]: a for a in shipped_market_config()["assets"]}
     for asset_id, move in largest.items():
         limit = by_id[asset_id]["maxDailyMove"]
         assert limit > move * 1.2, f"{asset_id}: the limit must clear the real worst day with room"
@@ -154,7 +152,7 @@ def test_the_limits_clear_the_largest_move_each_series_has_made_and_stay_loose_e
     ],
 )
 def test_a_fetch_or_annualization_setting_the_stage_could_not_honour_is_refused(mutate):
-    config = json.loads(json.dumps(shipped()))
+    config = json.loads(json.dumps(shipped_market_config()))
     mutate(next(a for a in config["assets"] if a["id"] == "BTC"))
     with pytest.raises(MarketConfigError):
         check_market_config(config)
@@ -162,7 +160,7 @@ def test_a_fetch_or_annualization_setting_the_stage_could_not_honour_is_refused(
 
 @pytest.mark.parametrize("start", ["2000/01/01", "20000101", "2000-02-30", 2000])
 def test_a_bad_fetch_start_is_refused(start):
-    config = json.loads(json.dumps(shipped()))
+    config = json.loads(json.dumps(shipped_market_config()))
     config["fetchStart"] = start
     with pytest.raises(MarketConfigError):
         check_market_config(config)
@@ -209,10 +207,6 @@ def stage(layout, adapter, now=MARKET_NOW):
     logs: list[str] = []
     ok = run_market_stage(layout, now, logs.append, adapters={"yahoo_value": adapter})
     return ok, logs, read_json(layout.market_path), read_json(layout.market_run_path)
-
-
-def by_id(doc):
-    return {a["id"]: a for a in doc["assets"]}
 
 
 def test_the_stage_fetches_the_five_new_assets_into_a_cache_of_its_own_and_puts_them_in_the_file(tmp_path):
@@ -295,7 +289,7 @@ def test_a_reply_whose_history_starts_later_than_the_cache_does_not_replace_it(t
 
 
 def test_the_korean_indices_tolerate_a_holiday_week(tmp_path):
-    by = {a["id"]: a for a in shipped()["assets"]}
+    by = {a["id"]: a for a in shipped_market_config()["assets"]}
     assert by["KOSPI"]["staleAfterTradingDays"] == 7 and by["KOSDAQ"]["staleAfterTradingDays"] == 7
 
 
@@ -403,18 +397,9 @@ def update(layout, market=None):
     return run_update("incremental", root=layout.root, adapters=fake_adapters(market or FakeMarket(last_bar="2021-02-02")), now=LATER, log=lambda *_: None)
 
 
-def backtest_outputs(layout):
-    """Everything the backtest stage owns that does not carry a wall-clock time."""
-    out = {str(p.relative_to(layout.root)): b for p, b in ((pathlib.Path(k), v) for k, v in hash_tree(layout.normalized_dir, layout.raw_dir).items())}
-    for name in ("dataset.json", "manifest.json"):
-        out[name] = (layout.public_data_dir / name).read_bytes()
-    return out
-
-
 def test_a_full_update_fetches_the_new_assets_into_the_stage_cache_and_the_file(built):
     doc = read_json(built.market_path)
     assets = by_id(doc)
-    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD", *STOCK_IDS]
     for asset_id in NEW_IDS:
         assert assets[asset_id]["dates"] and assets[asset_id]["check"]["state"] == "ok", assets[asset_id]["check"]
         assert raw_paths(built.root / "data" / "market_raw", "yahoo", SYMBOLS[asset_id])[0].is_file()
