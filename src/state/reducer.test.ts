@@ -143,6 +143,38 @@ describe('import', () => {
     expect(undone.settings.periodPreset).toBe('from2000')
     expect(undone.notice).toBeNull()
   })
+
+  it('replaces customPresets on normal JSON import and restores them on undo', () => {
+    const mine = { id: 'mine', name: '내 것', assets: [{ id: 'SPY', weight: 100 }] }
+    const next = { id: 'json', name: 'JSON 것', assets: [{ id: 'QQQM', weight: 100 }] }
+    const before = { ...defaultState(), customPresets: [mine] }
+    const imported = reducer(before, {
+      type: 'importConfig',
+      message: 'JSON 불러옴',
+      config: { portfolios: before.portfolios, settings: before.settings, customPresets: [next] },
+    })
+    expect(imported.customPresets).toEqual([next])
+    const undone = reducer(imported, { type: 'undoImport' })
+    expect(undone.customPresets).toEqual([mine])
+  })
+
+  it('keeps existing customPresets when keepCustomPresets is true', () => {
+    const mine = { id: 'mine', name: '내 것', assets: [{ id: 'SPY', weight: 100 }] }
+    const untrusted = { id: 'other', name: '외부 것', assets: [{ id: 'QQQM', weight: 100 }] }
+    const before = { ...defaultState(), customPresets: [mine] }
+    const imported = reducer(before, {
+      type: 'importConfig',
+      message: '공유 불러옴',
+      config: { portfolios: [], settings: { ...before.settings, periodPreset: 'last1y' }, customPresets: [untrusted] },
+      keepCustomPresets: true,
+    })
+    expect(imported.portfolios).toEqual([])
+    expect(imported.customPresets).toEqual([mine])
+    expect(imported.notice?.canUndo).toBe(true)
+    const undone = reducer(imported, { type: 'undoImport' })
+    expect(undone.customPresets).toEqual([mine])
+    expect(undone.portfolios).toEqual(before.portfolios)
+  })
 })
 
 describe('my presets', () => {
