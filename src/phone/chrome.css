@@ -47,13 +47,13 @@
   stroke: none;
 }
 
-.app[data-phone='true'] :is(.acct, .plab__scroll, .pfut__scroll, .locked) {
+.app[data-phone='true'] :is(.acct, .plab__scroll, .pfut__scroll) {
   padding-bottom: var(--section);
 }
 
 /* One gap under the head, and under a warning line, on every tab that has the head's row (the home has none). */
 .app[data-phone='true'] :is(.plab__scroll, .pfut__scroll),
-.app[data-phone='true'] .shell:has(> .phead[data-own='false']) .view :is(.acct, .locked) {
+.app[data-phone='true'] .shell:has(> .phead[data-own='false']) .view .acct {
   padding-top: var(--gap);
 }
 
@@ -426,7 +426,8 @@
   background: var(--warning-wash);
 }
 
-.app[data-phone='true'] .data-update > .status-icon {
+.app[data-phone='true'] .data-update > .status-icon,
+.app[data-phone='true'] .run-status__row > .status-icon {
   box-sizing: border-box;
   width: 40px;
   height: 40px;
@@ -464,17 +465,6 @@
   grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2) var(--gap);
-}
-
-.app[data-phone='true'] .run-status__row > .status-icon {
-  box-sizing: border-box;
-  width: 40px;
-  height: 40px;
-  margin: 0;
-  padding: 9px;
-  border-radius: 50%;
-  background: var(--warning-fill);
-  color: #fff;
 }
 
 .app[data-phone='true'] .run-status__row > .status-icon--good {

@@ -184,7 +184,6 @@
 
 .quote--missing .quote__flags {
   color: var(--ink-3);
-  font-weight: 600;
 }
 
 @container app (min-width: 1200px) {

@@ -137,7 +137,8 @@ code {
   background: var(--rule);
 }
 
-.section-title {
+.section-title,
+.chart-frame__title {
   margin: 0;
   font-size: var(--text-lg);
   font-weight: 600;
@@ -1322,13 +1323,6 @@ code {
   margin-top: 0;
 }
 
-.chart-frame__title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  letter-spacing: -0.012em;
-}
-
 .chart-frame__tools {
   display: flex;
   flex-wrap: wrap;
@@ -1580,10 +1574,6 @@ code {
   .panel,
   .chart-frame {
     padding: var(--space-3);
-  }
-
-  .field-trio {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   /* Two rows on a phone: the preset picker gets the room it needs, and the buttons sit together under it. */

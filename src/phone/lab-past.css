@@ -55,7 +55,8 @@
   font-size: var(--t-sub);
 }
 
-.plab__conditions {
+.plab__conditions,
+.plab__dashnote {
   margin: 0;
   font-size: var(--t-cap);
   color: var(--ink-2);
@@ -110,12 +111,6 @@
   /* In rem as well, so that large text does not leave the plot too short for its axis words. */
   --plot-h: max(clamp(160px, 26svh, 220px), 10rem);
   min-width: 0;
-}
-
-.plab__dashnote {
-  margin: 0;
-  font-size: var(--t-cap);
-  color: var(--ink-2);
 }
 
 /* 「그래프 자세히」 and the dash note share the line under the chart; opened, the disclosure takes the whole width. */
@@ -355,6 +350,7 @@
 }
 
 .app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice']::before {
+  flex: none;
   width: 1.2em;
   height: 1.2em;
   background: none;
@@ -365,10 +361,6 @@
 .app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice'] {
   display: flex;
   flex-wrap: wrap;
-}
-
-.app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice']::before {
-  flex: none;
 }
 
 .app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice'] > [role='status'] {
@@ -774,7 +766,8 @@
   container-type: inline-size;
 }
 
-.plab__pick > .prow {
+.plab__pick > .prow,
+.plab__asked > .prow {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -815,11 +808,6 @@
   column-gap: var(--gap);
   min-width: 0;
   visibility: hidden;
-}
-
-.plab__asked > .prow {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .plab__confirm,

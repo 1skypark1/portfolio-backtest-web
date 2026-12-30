@@ -85,16 +85,13 @@ button.plist__row:focus-visible {
   font-weight: 600;
 }
 
-.plist__value {
-  margin-left: auto;
-}
-
 .plist__detail {
   font-size: var(--text-sm);
   color: var(--ink-2);
 }
 
 .plist__value {
+  margin-left: auto;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

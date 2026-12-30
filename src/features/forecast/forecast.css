@@ -21,7 +21,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.forecast-read__problem {
+.forecast-read__problem,
+.forecast-save__status {
   display: flex;
   gap: var(--space-2);
   margin: 0;
@@ -188,13 +189,6 @@
 .forecast-scenarios[data-stale='true'] .data-table,
 .forecast-scenarios[data-stale='true'] .chart-frame {
   opacity: 0.6;
-}
-
-.forecast-save__status {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
 }
 
 .forecast-save__confirm {
