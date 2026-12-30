@@ -73,8 +73,8 @@ pub fn kst_date_string(at: Millis) -> String {
 /// for here).
 pub fn ny_wall(d: TradingDate, hour: i64, min: i64) -> Millis {
     let local = day_number(d) * DAY_MS + hour * 3_600_000 + min * 60_000;
-    // the offset at noon of that day is the offset of the afternoon (the change is at 02:00)
-    let offset = ny_offset_ms(day_number(d) * DAY_MS + 12 * 3_600_000);
+    // Probe with EST (UTC-5) so hours before the 02:00 DST switch get the pre-switch offset and later hours get the post-switch offset.
+    let offset = ny_offset_ms(local + 5 * 3_600_000);
     Millis(local - offset)
 }
 
@@ -160,8 +160,16 @@ pub fn parse_rfc3339(s: &str) -> Option<Millis> {
     let offset_ms = match s.get(i..)? {
         "Z" => 0,
         tz if tz.len() == 6 && (tz.starts_with('+') || tz.starts_with('-')) && &tz[3..4] == ":" => {
+            if !tz[1..3].bytes().all(|c| c.is_ascii_digit())
+                || !tz[4..6].bytes().all(|c| c.is_ascii_digit())
+            {
+                return None;
+            }
             let oh: i64 = tz[1..3].parse().ok()?;
             let om: i64 = tz[4..6].parse().ok()?;
+            if oh > 23 || om > 59 {
+                return None;
+            }
             let sign = if tz.starts_with('-') { -1 } else { 1 };
             sign * (oh * 3_600_000 + om * 60_000)
         }
@@ -257,6 +265,22 @@ mod tests {
         assert!(parse_rfc3339("2026-11-05 14:30:00Z").is_none());
         assert!(parse_rfc3339("2026-11-05T14:30:00").is_none());
         assert!(parse_rfc3339("garbage").is_none());
+        // malformed or out-of-range timezone offsets
+        assert!(parse_rfc3339("2026-11-05T14:30:00++5:00").is_none());
+        assert!(parse_rfc3339("2026-11-05T14:30:00+-5:00").is_none());
+        assert!(parse_rfc3339("2026-11-05T14:30:00+05:-1").is_none());
+        assert!(parse_rfc3339("2026-11-05T14:30:00+24:00").is_none());
+        assert!(parse_rfc3339("2026-11-05T14:30:00+00:60").is_none());
+    }
+
+    #[test]
+    fn ny_wall_uses_the_offset_at_that_hour_on_dst_days() {
+        let spring = TradingDate::parse("2027-03-14").unwrap();
+        assert_eq!(ny_wall(spring, 0, 30), ms("2027-03-14T05:30:00.000Z"));
+        assert_eq!(ny_wall(spring, 12, 0), ms("2027-03-14T16:00:00.000Z"));
+        let fall = TradingDate::parse("2027-11-07").unwrap();
+        assert_eq!(ny_wall(fall, 0, 30), ms("2027-11-07T04:30:00.000Z"));
+        assert_eq!(ny_wall(fall, 12, 0), ms("2027-11-07T17:00:00.000Z"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Sessions, enrollment codes and the credential store (section 8.12 W3, 8.4 T3).
 //!
-//! The server keeps only the SHA-256 of a session token (W3), in `sessions.json` (0600) so a restart does not log the owner out.
+//! The server keeps only the SHA-256 of a session token (W3), in `sessions.json` (0600); every start revokes all sessions (`run.rs`), so a restart logs the owner out.
 //! A session is valid until its expiry, a `SESSIONS_REVOKED` event after it was made, or the revoking of the credential it
 //! came from. A step-up (a fresh passkey signature, T3) lives on the session for two minutes and is used once.
 //!

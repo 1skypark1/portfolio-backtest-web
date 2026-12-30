@@ -128,7 +128,10 @@ async fn main() {
         .map(|arg| arg.into_string().unwrap_or_else(|_| invalid_argument()));
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--dir" => dir = args.next().map(PathBuf::from),
+            "--dir" => match args.next() {
+                Some(path) if !path.is_empty() => dir = Some(PathBuf::from(path)),
+                _ => invalid_argument(),
+            },
             "--notify" => match alert_kind(args.next().as_deref()) {
                 Some(kind) => alert = Some(kind),
                 None => invalid_argument(),

@@ -339,10 +339,13 @@ async fn post_subscribe(
 ) -> Result<Response, ApiErr> {
     require_session(&app, &h)?;
     let text = std::str::from_utf8(&body).map_err(|_| bad("invalid_subscription"))?;
-    if app.webpush.subscribe(text) {
-        Ok(no_content())
-    } else {
-        Err(bad("invalid_subscription"))
+    match app.webpush.subscribe(text) {
+        Ok(()) => Ok(no_content()),
+        Err(crate::push::SubscribeError::Invalid) => Err(bad("invalid_subscription")),
+        Err(crate::push::SubscribeError::WriteFailed) => Err(ApiErr(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "push-write-failed",
+        )),
     }
 }
 
