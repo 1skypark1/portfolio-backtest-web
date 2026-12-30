@@ -277,4 +277,19 @@ test('keeper: an answer it does not know starts and stops nothing', () => {
   assert.equal(soon.known().state, 'starting')
 })
 
+test('keeper: install and uninstall preserve comments and other cron jobs that mention the script path', () => {
+  const f = fixture()
+  const libScript = '/usr/local/lib/pbl/pbl-keeper.sh'
+  const kept = [
+    `# installed ${libScript} by hand`,
+    `0 3 * * * root /usr/bin/stat ${libScript} >/dev/null 2>&1`,
+    `* * * * * root /usr/bin/env -i /bin/bash -p ${libScript}.bak run pblsvc >/dev/null 2>&1`,
+  ].join('\n') + '\n'
+  writeFileSync(f.crontab, kept)
+  assert.equal(f.call(['install', 'pblsvc']).status, 0)
+  assert.equal(readFileSync(f.crontab, 'utf8'), `${kept}${LINE}\n`)
+  assert.equal(f.call(['uninstall']).status, 0)
+  assert.equal(readFileSync(f.crontab, 'utf8'), kept)
+})
+
 })

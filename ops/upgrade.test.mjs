@@ -476,4 +476,31 @@ test('upgrade: cut off in the middle, it still goes back and says what state it 
   assert.match(ended(f, r, '❌'), /중간에 끊겼습니다\n[^]*설치된 앱: 그대로/)
   assert.doesNotMatch(f.calls(), /npm|install|bootout/)
 })
+
+test('upgrade: if re-holding the keeper fails after the wait times out, it refuses to start the service itself', async () => {
+  const f = fixture()
+  f.set('keeper-dead')
+  // Fail hold only after the keeper has been released once.
+  const keeper = join(f.lib, 'pbl-keeper.sh')
+  f.put(keeper, readFileSync(keeper, 'utf8').replace('hold) ', `hold) if grep -q 'keeper release' '${f.state}/calls'; then exit 1; fi; `))
+  const r = await f.run()
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(ended(f, r, '❌'), /지킴이를 다시 멈추지 못해 직접 시작하지 않았습니다/)
+  assert.doesNotMatch(f.calls(), /launchctl bootstrap/)
+})
+
+test('upgrade: a rejected second run preserves the earlier upgrade log', async () => {
+  const f = fixture()
+  mkdirSync(join(f.root, '.runtime/upgrade'), { recursive: true })
+  const logFile = join(f.root, '.runtime/upgrade/log.txt')
+  writeFileSync(logFile, 'previous upgrade log\n')
+  f.holdUpdate()
+  try {
+    const r = await f.run()
+    assert.equal(r.status, 1, r.stdout)
+    assert.equal(readFileSync(logFile, 'utf8'), 'previous upgrade log\n')
+  } finally {
+    f.freeUpdate()
+  }
+})
 })

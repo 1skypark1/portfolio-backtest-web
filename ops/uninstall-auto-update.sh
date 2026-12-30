@@ -49,6 +49,12 @@ EOF
 if [ ! -f "$plist" ]; then echo "  (not installed: no plist at that path)"; fi
 [ "$apply" -eq 1 ] || exit 0
 
-"$launchctl_cmd" bootout "$domain/$LABEL" >/dev/null 2>&1 || true
+bootout_err=""
+bootout_rc=0
+bootout_err="$("$launchctl_cmd" bootout "$domain/$LABEL" 2>&1)" || bootout_rc=$?
+# launchctl exits 3 (No such process) or 113 (Could not find service) when the job is already not loaded.
+if [ "$bootout_rc" -ne 0 ] && [ "$bootout_rc" -ne 3 ] && [ "$bootout_rc" -ne 113 ]; then
+  die "launchctl bootout failed (exit $bootout_rc)${bootout_err:+: $bootout_err}; $plist was kept"
+fi
 rm -f "$plist"
 echo "Done. $LABEL is removed."

@@ -496,7 +496,7 @@ echo "$*" >> "$STUB_LOG"
 case "$1 $2" in
   "workflow run") [ -z "\${STUB_RERUN_FAIL:-}" ] ;;
   "api --method") [ -z "\${STUB_POST_FAIL:-}" ] ;;
-  "api repos/"*"/pulls"*) printf '%s' "\${STUB_PRS:-}" ;;
+  "api repos/"*"/pulls"*) if [ -n "\${STUB_PRS_FAIL:-}" ]; then echo "HTTP 502" >&2; exit 1; fi; printf '%s' "\${STUB_PRS:-}" ;;
 esac
 `)
   chmodSync(join(bin, 'gh'), 0o755)
@@ -566,6 +566,10 @@ test('post-check-data-status: asks data-gate to judge each open pull request of 
   const warn = fresh({ STUB_PRS: '33\n', STUB_RERUN_FAIL: '1' })
   assert.equal(warn.status, 0)
   assert.match(warn.out, /warning: could not start data-gate for pull request #33/)
+  const lookupFail = fresh({ STUB_PRS_FAIL: '1' })
+  assert.equal(lookupFail.status, 0)
+  assert.match(lookupFail.out, /warning: could not look up open pull requests/)
+  assert.doesNotMatch(lookupFail.out, /no open pull request for this commit yet/)
 })
 
 test('post-check-data-status: a failed post fails the script', () => {

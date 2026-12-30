@@ -42,7 +42,10 @@ echo "post-check-data-status: check-data success on ${sha:0:12} (tree ${tree:0:1
 # The data-gate judged this commit before the status existed, so ask it again for each open pull request of the commit
 # (a workflow_dispatch of data-gate.yml with the pull request number; it reads the head commit through the API). No open
 # pull request yet is fine: the gate reads the status when the pull request opens. A failed request is only a warning.
-prs="$("$gh_cmd" api "repos/$slug/commits/$sha/pulls" --jq '.[] | select(.state == "open") | .number' 2>/dev/null || true)"
+if ! prs="$("$gh_cmd" api "repos/$slug/commits/$sha/pulls" --jq '.[] | select(.state == "open") | .number' 2>/dev/null)"; then
+  echo "post-check-data-status: warning: could not look up open pull requests for ${sha:0:12}; run data-gate by hand if one is open (Actions, data-gate, Run workflow)" >&2
+  exit 0
+fi
 if [ -z "$prs" ]; then
   echo "post-check-data-status: no open pull request for this commit yet; data-gate reads the status when it opens"
 fi
