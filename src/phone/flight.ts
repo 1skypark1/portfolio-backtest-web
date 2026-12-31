@@ -27,11 +27,17 @@ export interface Flight {
   sending: { id: number; slow: boolean } | null
   /** A halt the gateway took that no later status read has confirmed; `unread`: such a read failed. */
   halt: { id: number; unread: boolean } | null
-  /** The same for the cancel of a waiting target change, with the change it cancelled; `told`: an outcome says it already. */
-  cancel: { id: number; unread: boolean; change: ShownChange; told: boolean } | null
+  /**
+   * The same for the cancel of a waiting target change, with the change it cancelled. `slow`: no such read has answered or
+   * failed for long; `told`: an outcome says it already.
+   */
+  cancel: { id: number; unread: boolean; slow: boolean; change: ShownChange; told: boolean } | null
   /** Every change this session cancelled: none of them waits, whatever an older answer still says. */
   cancelled: readonly ShownChange[]
-  /** Moves when a cancel was taken, or refused because something else waits: the status and the target are then read again. */
+  /**
+   * Moves when a cancel was taken, or refused because another change waits or none does any more: the status and the target
+   * are then read again.
+   */
   changeAnswered: number
   /** Why the halt did not go through, until it is put away. `ended`: it was refused for want of a session. */
   failed: { id: number; message: string; ended: boolean } | null
@@ -56,6 +62,8 @@ export interface Outcome {
   text: string
   /** The day an accepted proposal takes effect: account data, so it is not shown without a session. */
   when?: string
+  /** A cancel refused for want of a session: `text` says to log in, which holds until a login is open again. */
+  ended?: boolean
 }
 
 const NOTHING: Flight = { sending: null, halt: null, cancel: null, cancelled: [], changeAnswered: 0, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false, hearing: false }
@@ -65,6 +73,8 @@ const open = new Map<number, { moot: boolean }>()
 let newest = 0
 /** The newest cancel that was sent: a failure counts only for that one. */
 let newestCancel: object | null = null
+/** What the gateway refused to cancel because it does not wait, and whether another change did: a later failure does not unsay it. */
+let refusals: readonly { change: ShownChange; waiting: boolean }[] = []
 /** Moves when a session ends: what a request of an ended one took does not go to the warning line of the next. */
 let epoch = 0
 /** What the live session sends a halt through (useMenuSession), and what the last one was sent through. */
@@ -165,10 +175,24 @@ const named = ({ targetHashPrefix, effectiveAt }: ShownChange): ShownChange => (
 function taken(shown: ShownChange, told: boolean): void {
   const change = named(shown)
   const id = nextOrdinal()
-  set({ cancel: { id, unread: false, change, told }, cancelled: [...flight.cancelled, change], changeAnswered: id })
+  set({ cancel: { id, unread: false, slow: false, change, told }, cancelled: [...flight.cancelled, change], changeAnswered: id })
+  later(() => {
+    if (flight.cancel?.id === id) set({ cancel: { ...flight.cancel, slow: true } })
+  })
 }
 
-export type CancelOutcome = { ok: true } | { ok: false; message: string; /** What waits is not what was shown: whether another change does. Null for any other failure. */ moved: { waiting: boolean } | null }
+export type CancelOutcome =
+  | { ok: true }
+  | {
+      ok: false
+      message: string
+      /** What waits is not what was shown: whether another change does. Null for any other failure. */
+      moved: { waiting: boolean } | null
+      /** It was refused for want of a session. */
+      ended?: boolean
+    }
+
+const notWaiting = (waiting: boolean): CancelOutcome & { ok: false } => ({ ok: false, message: changeMoved(waiting), moved: { waiting } })
 
 /** One request to cancel the change the screen showed, and only that one, with what its failure says. */
 async function cancelChange(gateway: Pick<Gateway, 'deletePendingTarget'>, shown: ShownChange): Promise<CancelOutcome> {
@@ -177,10 +201,9 @@ async function cancelChange(gateway: Pick<Gateway, 'deletePendingTarget'>, shown
     return { ok: true }
   } catch (error) {
     if (error instanceof GatewayError && (error.code === 'pending-changed' || error.code === 'nothing-pending')) {
-      const waiting = error.code === 'pending-changed'
-      return { ok: false, message: changeMoved(waiting), moved: { waiting } }
+      return notWaiting(error.code === 'pending-changed')
     }
-    return { ok: false, message: errorText(error), moved: null }
+    return { ok: false, message: errorText(error), moved: null, ...(error instanceof GatewayError && error.status === 401 ? { ended: true } : {}) }
   }
 }
 
@@ -195,10 +218,10 @@ export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'
   const mine = epoch
   const request = (newestCancel = {})
   const answered = begin('cancel', named(shown))
-  const out = await cancelChange(gateway, shown)
+  const answer = await cancelChange(gateway, shown)
   if (!answered()) return null
   const left = mine !== epoch || !onScreen()
-  if (out.ok) {
+  if (answer.ok) {
     // One taken answers for every one still on its way for the same change, and for what failed before it.
     set({
       asks: flight.asks.filter((a) => a.what !== 'cancel' || (a.change && !sameChange(a.change, shown))),
@@ -207,11 +230,18 @@ export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'
     // With no session there is nothing to remember it for: the next one reads anew.
     if (!flight.loggedOut) taken(shown, left)
     if (left) keepOutcome({ what: 'cancel', ok: true, text: '목표 변경을 취소했습니다.' })
-  } else {
-    if (out.moved) set({ changeAnswered: nextOrdinal() })
-    if (request !== newestCancel) return null
-    if (left) keepOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}` })
+    return left ? null : answer
   }
+  if (answer.moved) {
+    // Of an ended session there is nothing to remember, as above.
+    if (mine === epoch) refusals = [...refusals, { change: named(shown), waiting: answer.moved.waiting }]
+    set({ changeAnswered: nextOrdinal() })
+  }
+  if (request !== newestCancel) return null
+  // An earlier request already found that the change does not wait: that a later one was lost does not make it wait again.
+  const refusal = answer.moved ? undefined : refusals.find((one) => sameChange(one.change, shown))
+  const out = refusal ? notWaiting(refusal.waiting) : answer
+  if (left) keepOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}`, ...(out.ended ? { ended: true } : {}) })
   return left ? null : out
 }
 
@@ -228,11 +258,15 @@ export interface Waiting {
 /** Whether this session cancelled the change: it does not wait, whatever an older answer still says. */
 export const wasCancelled = ({ cancelled }: Pick<Flight, 'cancelled'>, change: ShownChange): boolean => cancelled.some((one) => sameChange(one, change))
 
-/**
- * A cancel on its way, or null. `slow`: every request is, so it can be sent again. `shown`: one of them is for the change
- * the screen shows.
- */
-export function cancelOnItsWay({ asks }: Pick<Flight, 'asks'>, onScreen: ShownChange | null): { slow: boolean; shown: boolean } | null {
+/** A cancel that has not answered. */
+export interface CancelOnItsWay {
+  /** Every request is, so it can be sent again. */
+  slow: boolean
+  /** One of them is for the change the screen shows. */
+  shown: boolean
+}
+
+export function cancelOnItsWay({ asks }: Pick<Flight, 'asks'>, onScreen: ShownChange | null): CancelOnItsWay | null {
   const cancels = asks.filter((a) => a.what === 'cancel')
   if (cancels.length === 0) return null
   return { slow: cancels.every((a) => a.slow), shown: cancels.some((a) => onScreen !== null && a.change !== undefined && sameChange(a.change, onScreen)) }
@@ -314,6 +348,7 @@ export function forgetFlight(): void {
   open.clear()
   newest = 0
   newestCancel = null
+  refusals = []
   sender = used = null
   timers.forEach(clearTimeout)
   timers.clear()
@@ -344,6 +379,7 @@ onStatusRead((sent, status) => {
 // stop mattering with it.
 onSessionEnd(() => {
   epoch += 1
+  refusals = []
   const { halt } = flight
   // A log out on its way has nothing left to end, so nothing more is said of it.
   const asks = flight.asks.filter((a) => a.what !== 'logout')

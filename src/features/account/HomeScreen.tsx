@@ -1,14 +1,14 @@
 // Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { focusIfLost, focusNowIfLost, useAfterDrawn } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
-import { cancelOnItsWay, requestCancel, requestHalt, waitingChange, wasCancelled, type Waiting } from '../../phone/flight'
+import { requestHalt, type CancelOnItsWay, type Waiting } from '../../phone/flight'
 import { useFlight } from '../../phone/useFlight'
+import { useTargetCancel } from '../../phone/useTargetCancel'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { askedAfter } from '../../api/reads'
-import { changeMoved } from './accountActions'
 import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenDetail } from './haltMessage'
 import { UNKNOWN, homeValues, priceKnown, weightKnown, weightVerdict, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
@@ -68,15 +68,27 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const session = useSession()
   const { status, gateway } = session
   // A halt on its way, and one the gateway took that the status on the screen does not have yet (flight.ts).
-  const flight = useFlight()
-  const { halt, sending } = flight
+  const { halt, sending } = useFlight()
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Why there is no plan is in the last check's log row (#190).
   const check = useResource((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), [status.ledger.headSeq])
-  // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past
-  // one, and after a cancel also when the status cannot be read.
-  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt, flight.changeAnswered])
+  const [problem, setProblem] = useState('')
+  const afterDrawn = useAfterDrawn()
+  const focusCard = (testId: 'target-cancel' | 'target-keep' | 'target-open'): void => afterDrawn(() => focusNowIfLost(`[data-testid="${testId}"]`))
+  // Whether this screen can still say how a cancel ended.
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+  const { target, read, waits, cancelling, cancelFor, setCancelFor, cancel } = useTargetCancel({
+    onScreen: () => here.current,
+    say: setProblem,
+    closed: (_why, next) => focusCard(next),
+  })
   const readAgain = (): void => {
     account.reload()
     plan.reload()
@@ -91,49 +103,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   useEffect(() => {
     if (halt || status.halted) setConfirmHalt(false)
   }, [halt, status.halted])
-  // The confirmation belongs to the waiting change it was opened for, which the cancel then names.
-  const [cancelFor, setCancelFor] = useState<TargetView | null>(null)
   const [targetOpen, setTargetOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState('')
-
-  const afterDrawn = useAfterDrawn()
-  const focusCard = (testId: 'target-cancel' | 'target-keep' | 'target-open'): void => afterDrawn(() => focusNowIfLost(`[data-testid="${testId}"]`))
-  /** What waits is not the change the confirmation was opened for: the confirmation closes and says so. */
-  const moved = (waiting: boolean): void => {
-    setCancelFor(null)
-    setProblem(changeMoved(waiting))
-    focusCard(waiting ? 'target-cancel' : 'target-open')
-  }
-  const read = target.state.status === 'ready' ? target.state.data : null
-  const waits = waitingChange(flight, status, read)
-  // A cancel on its way: nothing promises to keep the change it names meanwhile. A slow one can be sent again.
-  const cancelling = cancelOnItsWay(flight, waits?.view ?? null)
-  const cancelWaiting = cancelling !== null && !cancelling.slow
-  const gone = cancelFor !== null && wasCancelled(flight, cancelFor)
-  useEffect(() => {
-    if (cancelWaiting || !read || cancelFor === null || gone || (read.pending && sameChange(read.pending, cancelFor))) return
-    moved(read.pending !== null)
-    // Also when the wait ends: a change that was replaced under a cancel on its way is then said.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, cancelWaiting])
-  // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
-  // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusKept).
-  useLayoutEffect(() => {
-    if (!gone) return
-    setCancelFor(null)
-    setProblem('')
-    focusCard('target-open')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gone])
-  // Whether this screen can still say how a cancel ended.
-  const here = useRef(false)
-  useEffect(() => {
-    here.current = true
-    return () => {
-      here.current = false
-    }
-  }, [])
 
   // An expired session ends in `session` (the login screen takes over), so a failure shown here is any other one.
   const act = async (run: () => Promise<void>): Promise<void> => {
@@ -180,13 +151,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         setTargetOpen,
         // The same way as on the phone: what becomes of it is kept and said by `flight.ts`, wherever the owner goes.
         halt: () => requestHalt(gateway),
-        cancelTarget: async (shown) => {
-          setProblem('')
-          const out = await requestCancel(gateway, shown, () => here.current)
-          if (!out || out.ok) return
-          if (out.moved) moved(out.moved.waiting)
-          else setProblem(out.message)
-        },
+        cancelTarget: cancel,
         signOut: () => act(session.signOut),
         proposed: () => {
           // A read that fails keeps the screen: the window stays with what it says about the proposal.
@@ -217,8 +182,8 @@ export interface HomeViewProps {
   unread?: boolean
   /** The change that waits (flight.ts), or null when none does. */
   waits?: Waiting | null
-  /** A cancel on its way; `slow` once it may be sent again, `shown` when it is for the change on the screen. */
-  cancelling?: { slow: boolean; shown: boolean } | null
+  /** A cancel on its way. */
+  cancelling?: CancelOnItsWay | null
   /** `target` is being read again, or was asked for before the newest status read that failed: it is not current. */
   targetStale?: boolean
   now: Date
@@ -263,6 +228,9 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
   const haltable = !taken && !(status.halted && !unread)
   const waiting = sending !== null && !sending.slow
   const cancelWaits = cancelling !== null && !cancelling.slow
+  // Log out ends the session that a cancel needs: neither answer to the question is taken while it is on its way.
+  const keepHeld = ui.busy || (cancelling?.shown ?? false)
+  const confirmHeld = ui.busy || cancelWaits
 
   return (
     <div className="acct-stack" data-testid="home" {...kept}>
@@ -412,15 +380,15 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                     <div className="acct-actions acct-actions--stacked">
                       {/* Keeping stands where the press that asked was, so a second press there cancels nothing.
                           It promises nothing while the cancel is on its way. */}
-                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={cancelling?.shown ?? false} onClick={() => (cancelling?.shown ? undefined : on.setCancelFor(null))}>
+                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={keepHeld} onClick={() => (keepHeld ? undefined : on.setCancelFor(null))}>
                         그대로 두기
                       </button>
                       {/* Kept focusable while it waits, so that the focus is not lost with the press. */}
                       <button
                         type="button"
                         className="btn btn--strong acct-btn"
-                        aria-disabled={cancelWaits}
-                        onClick={() => (cancelWaits ? undefined : void on.cancelTarget(pendingView))}
+                        aria-disabled={confirmHeld}
+                        onClick={() => (confirmHeld ? undefined : void on.cancelTarget(pendingView))}
                         data-testid="target-cancel-confirm"
                       >
                         대기 중인 변경 취소

@@ -9,7 +9,6 @@ import { focusIfLost, focusLost, useAfterDrawn } from '../components/focus'
 import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
 import { SettingsBody } from '../components/shell/SettingsDialog'
-import { changeMoved } from '../features/account/accountActions'
 import { HALT_KNOWN_AFTER_LOGIN, HALT_QUESTION, HALT_SENDING_TEXT, HALT_UNKNOWN_UNREAD, HALTED_TITLE, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenText } from '../features/account/haltMessage'
 import { bpText, ruleText } from '../features/account/HomeScreen'
 import { codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
@@ -19,10 +18,10 @@ import { ContributionForm } from '../features/account/RebalanceScreen'
 import { SessionContext, useSession, type SessionValue } from '../features/account/session'
 import { TargetProposal, proposalHelp } from '../features/account/TargetDialog'
 import { ErrorBox, SlowRetry, errorText, useFocusKept } from '../features/account/ui'
-import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
-import { beginAsk, cancelOnItsWay, requestCancel, requestHalt, signOutMark, waitingChange, wasCancelled } from './flight'
+import { beginAsk, requestHalt, signOutMark } from './flight'
 import { useFlight } from './useFlight'
+import { useTargetCancel } from './useTargetCancel'
 import { StateHead } from './StateHead'
 import { FailureWords } from './PhoneHomeError'
 import { SettingsData } from './settingsData'
@@ -552,65 +551,31 @@ interface TargetProps {
 /** The target in force, a waiting change with its cancel, and the way to propose a new one. */
 function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   const session = useSession()
-  const { status, gateway } = session
-  const flight = useFlight()
-  // Read again whenever the ledger has moved, so the screen never shows a past change, and after a cancel also when the
-  // status cannot be read.
-  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt, flight.changeAnswered])
-  // The confirmation belongs to the waiting change it was opened for (the same case as #151).
-  const [confirmFor, setConfirmFor] = useState<TargetView | null>(null)
   const [problem, setProblem] = useState('')
   const box = useRef<HTMLDivElement>(null)
-  const data = target.state.status === 'ready' ? target.state.data : null
-  const waits = waitingChange(flight, status, data, { reading: target.reading })
-  const pending = waits?.view ?? null
-  // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can also be sent again.
-  const cancelling = cancelOnItsWay(flight, pending)
-  const waiting = cancelling !== null && !cancelling.slow
-  const confirm = pending !== null && confirmFor !== null && sameChange(pending, confirmFor)
-  const gone = confirmFor !== null && wasCancelled(flight, confirmFor)
   const afterDrawn = useAfterDrawn()
   const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
+  const { target, read: data, waits, cancelling, cancelWaits, cancelFor, setCancelFor, cancel } = useTargetCancel({
+    own: true,
+    // A screen that was left, or whose sheet was closed, cannot say how it ended: the lines do.
+    onScreen: () => Boolean(box.current?.getClientRects().length),
+    say: setProblem,
+    closed: (why, next) => {
+      if (why === 'refused') afterDrawn(() => focusOn(next))
+      else if (why === 'moved') focusIfLost(`[data-testid="${next}"]`)
+      // Only a focus that went with the card, or that the sheet put on its title when it did (useFocusHeld): an earlier
+      // press answering late leaves it on 닫기 or 뒤로.
+      else if (focusLost() || document.activeElement?.matches('.settings__title')) focusOn(next)
+    },
+  })
+  const pending = waits?.view ?? null
+  const confirm = pending !== null && cancelFor !== null && sameChange(pending, cancelFor)
 
   // A screen opened on a status read long ago reads it again.
   const readAgain = useEffectEvent(() => void session.refresh())
   useEffect(() => {
     readAgain()
   }, [])
-
-  // What is waiting is not what the confirmation was opened for: the confirmation closes and says so.
-  useEffect(() => {
-    if (waiting || !data || confirmFor === null || gone || (data.pending && sameChange(data.pending, confirmFor))) return
-    setConfirmFor(null)
-    setProblem(changeMoved(data.pending !== null))
-    focusIfLost(data.pending ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
-    // Also when the wait ends: a change that was replaced under a cancel on its way is then said.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, waiting])
-
-  // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
-  // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusHeld).
-  useLayoutEffect(() => {
-    if (!gone) return
-    setConfirmFor(null)
-    setProblem('')
-    // Only a focus that went with the card, or that the sheet put on its title when it did: an earlier press answering late
-    // leaves it on 닫기 or 뒤로.
-    if (focusLost() || document.activeElement?.matches('.settings__title')) focusOn('target-open')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gone])
-
-  const cancel = async (shown: TargetView): Promise<void> => {
-    setProblem('')
-    // A screen that was left, or whose sheet was closed, cannot say how it ended: the lines do.
-    const out = await requestCancel(gateway, shown, () => Boolean(box.current?.getClientRects().length))
-    if (!out || out.ok) return
-    setProblem(out.message)
-    const { moved } = out
-    if (!moved) return
-    setConfirmFor(null)
-    afterDrawn(() => focusOn(moved.waiting ? 'target-cancel' : 'target-open'))
-  }
 
   if (changing)
     return (
@@ -665,17 +630,17 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
                 className="pbtn"
                 key={confirm ? 'keep' : 'cancel'}
                 data-testid={confirm ? 'target-keep' : 'target-cancel'}
-                aria-disabled={confirm ? (cancelling?.shown ?? false) : waiting}
+                aria-disabled={confirm ? (cancelling?.shown ?? false) : cancelWaits}
                 onClick={() => {
-                  if (confirm ? cancelling?.shown : waiting) return
-                  setConfirmFor(confirm ? null : pending)
+                  if (confirm ? cancelling?.shown : cancelWaits) return
+                  setCancelFor(confirm ? null : pending)
                   focusOn(confirm ? 'target-cancel' : 'target-keep')
                 }}
               >
                 {confirm ? '그대로 두기' : '변경 취소…'}
               </button>
               {confirm ? (
-                <button type="button" className="pbtn pbtn--danger" aria-disabled={waiting} onClick={() => (waiting ? undefined : void cancel(pending))} data-testid="target-cancel-confirm">
+                <button type="button" className="pbtn pbtn--danger" aria-disabled={cancelWaits} onClick={() => (cancelWaits ? undefined : void cancel(pending))} data-testid="target-cancel-confirm">
                   대기 중인 변경 취소
                 </button>
               ) : null}

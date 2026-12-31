@@ -464,7 +464,7 @@ describe('the cancel of a waiting change', () => {
     gw.memory.session = false
     expect(await cancel(gw.gateway, gw.shown)).toBeNull()
     expect(gw.phase()).toEqual({ kind: 'anon', expired: true })
-    expect(readFlight().outcomes).toMatchObject([{ what: 'cancel', ok: false, text: '목표 변경을 취소하지 못했습니다. 로그인이 끝났습니다. 다시 로그인하세요.' }])
+    expect(readFlight().outcomes).toMatchObject([{ what: 'cancel', ok: false, text: '목표 변경을 취소하지 못했습니다. 로그인이 끝났습니다. 다시 로그인하세요.', ended: true }])
   })
 
   it('is not sent twice while only just sent, and again once slow; what the first says after the second was taken is nothing', async () => {
@@ -526,6 +526,55 @@ describe('the cancel of a waiting change', () => {
     held2.release()
     expect(await second).toEqual({ ok: true })
     expect(waits(gw)).toBeNull()
+  })
+
+  it.each([
+    ['another change waits', true],
+    ['nothing waits', false],
+  ])('a refusal because %s is still what is said when the newer request for the same change is lost', async (_name, waiting) => {
+    const gw = await open()
+    const held1 = gw.memory.holdNext('deletePendingTarget')
+    const first = cancel(gw.gateway, gw.shown)
+    vi.advanceTimersByTime(SLOW_MS)
+    const held2 = gw.memory.holdNext('deletePendingTarget')
+    const second = cancel(gw.gateway, gw.shown)
+    gw.memory.setTarget({ pending: waiting ? { ...gw.shown, effectiveAt: again(gw.shown) } : null })
+    held1.release()
+    expect(await first).toBeNull()
+    gw.memory.failNext('deletePendingTarget', lost())
+    held2.release()
+    expect(await second).toEqual({ ok: false, message: changeMoved(waiting), moved: { waiting } })
+  })
+
+  it('a refusal about one change is not what is said when the cancel of another is lost', async () => {
+    const gw = await open()
+    const next = { ...gw.shown, effectiveAt: again(gw.shown) }
+    gw.memory.setTarget({ pending: next })
+    expect(await cancel(gw.gateway, gw.shown)).toMatchObject({ moved: { waiting: true } })
+    gw.memory.failNext('deletePendingTarget', lost())
+    expect(await cancel(gw.gateway, next)).toMatchObject({ ok: false, moved: null, message: expect.stringContaining('Mac에 연결하지 못했습니다') })
+  })
+
+  it('one that was taken is slow once no status read sent after it has answered for long', async () => {
+    const gw = await open()
+    await cancel(gw.gateway, gw.shown)
+    const hold = gw.memory.holdNext('getStatus')
+    const reading = gw.session.load({ keep: true })
+    vi.advanceTimersByTime(SLOW_MS - 1)
+    expect(readFlight().cancel).toMatchObject({ slow: false, unread: false })
+    vi.advanceTimersByTime(1)
+    expect(readFlight().cancel).toMatchObject({ slow: true, unread: false })
+    hold.release()
+    await reading
+    expect(readFlight().cancel).toBeNull()
+  })
+
+  it('one that was read back in time is not brought back by the wait for it', async () => {
+    const gw = await open()
+    await cancel(gw.gateway, gw.shown)
+    await gw.session.load({ keep: true })
+    vi.advanceTimersByTime(SLOW_MS)
+    expect(readFlight().cancel).toBeNull()
   })
 
   it('a late answer about one change says nothing for a cancel of another', async () => {

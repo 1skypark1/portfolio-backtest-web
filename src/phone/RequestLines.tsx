@@ -12,6 +12,9 @@ import { dismissFailed, dismissOutcome, dismissSignOutFailed, resendHalt, type A
 import { useFlight } from './useFlight'
 import './request.css'
 
+/** The refusal once another login is open, as HALT_REFUSED_EARLIER. */
+const CANCEL_REFUSED_EARLIER = '앞선 로그인에서 보낸 변경 취소는 되지 않았습니다.'
+
 const ASKED: Record<Ask, string> = { logout: '로그아웃', cancel: '변경 취소', proposal: '목표 제안' }
 
 interface Line {
@@ -55,18 +58,22 @@ function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes,
     const text = loggedOut ? HALT_TAKEN_UNTIL_LOGIN : halt.unread || hearing ? haltTakenText(halt.unread) : HALT_TAKEN_OPEN_HOME
     lines.push({ key: 'halt', testId: 'halt-accepted', text })
   }
-  if (cancel?.unread && !cancel.told) lines.push({ key: 'cancel', testId: 'cancel-accepted', text: '목표 변경 취소 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.' })
+  // Not while the status is only being read: it answers at once as a rule, and the line would only flash.
+  if (cancel && !cancel.told && (cancel.unread || cancel.slow)) {
+    lines.push({ key: 'cancel', testId: 'cancel-accepted', text: `목표 변경 취소 요청은 받아들여졌습니다. ${cancel.unread ? '상태를 다시 읽지 못했습니다.' : '아직 상태를 읽지 못했습니다.'}` })
+  }
   for (const ask of asks) {
-    // A cancel that was sent again is waited for from its newest request.
+    // One line for every cancel that has no answer, from the newest: it names no change, so a cancel of another change is
+    // in it too.
     if (ask.change && asks.some((other) => other.change && other.id > ask.id)) continue
     if (ask.slow) lines.push({ key: `ask-${ask.id}`, testId: 'ask-slow', text: `${ASKED[ask.what]} 요청에 아직 답이 없습니다. 요청은 나중에 도착할 수 있습니다.` })
   }
   if (signOutFailed !== null) {
     lines.push({ key: 'signout', testId: 'signout-failed', wrong: true, text: `로그아웃하지 못했습니다. ${signOutFailed}`, actions: [{ label: '확인', onPress: dismissSignOutFailed }] })
   }
-  for (const { id, what, ok, text, when } of outcomes) {
+  for (const { id, what, ok, text, when, ended } of outcomes) {
     const from = when && !loggedOut ? ` ${kstLong(when)} (한국 시간)부터 적용됩니다.` : ''
-    lines.push({ key: `outcome-${id}`, testId: `said-${what}`, wrong: !ok, text: `${text}${from}`, actions: [{ label: '확인', onPress: () => dismissOutcome(id) }] })
+    lines.push({ key: `outcome-${id}`, testId: `said-${what}`, wrong: !ok, text: ended && !loggedOut ? CANCEL_REFUSED_EARLIER : `${text}${from}`, actions: [{ label: '확인', onPress: () => dismissOutcome(id) }] })
   }
   return lines
 }

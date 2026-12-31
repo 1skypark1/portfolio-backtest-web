@@ -1,6 +1,6 @@
 // What every screen with a session does about the requests that cannot be taken back (flight.ts), at any width: it reads
-// the status again as a halt is taken or refused, or a cancel is taken or finds that something else waits, so that the
-// screen says what became of it, and offers its gateway for a halt to be sent again.
+// the status again as a halt is taken or refused, or a cancel is taken or finds that another change waits or none does any
+// more, so that the screen says what became of it, and offers its gateway for a halt to be sent again.
 
 import { useEffect, useEffectEvent, useRef } from 'react'
 import type { Gateway } from '../api/gateway'
