@@ -2,10 +2,11 @@
 //!
 //! The reads happen without the core lock (they take seconds and the API must keep answering). Then, in one locked pass over the
 //! finished observation, each phase asks the check judgment ([`crate::judgment`]) what to record, commits its list in one
-//! ledger transaction and queues its notices, so a plan is always made from one consistent snapshot. What to read, what a
-//! failed read records, whether the observation is used and every ledger event of the check are decided by the judgment. The
-//! loop keeps the order of the reads and the phases, the plan-id randomness it hands the plan judgment, the check schedule
-//! ([`crate::schedule`]) and the flush of halts the ledger could not take earlier ([`Core::flush_system_halts`]).
+//! ledger transaction and queues its notices, so a plan is always made from one consistent snapshot. Whether reads are stopped
+//! (H3) is decided where the broker is opened ([`crate::reading`]). What to read, what a failed read records, whether the
+//! observation is used and every ledger event of the check are decided by the judgment. The loop keeps the order of the reads
+//! and the phases, the plan-id randomness it hands the plan judgment, the check schedule ([`crate::schedule`]) and the flush of
+//! halts the ledger could not take earlier ([`Core::flush_system_halts`]).
 use crate::broker::{Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
@@ -68,7 +69,8 @@ pub struct CheckReport {
     pub reconcile_deferred: bool,
     pub halted_by_check: Vec<Code>,
     /// The observation or what the reconcile decided is not surely in the ledger: refused, or its commit answered with an error. The
-    /// check does not count and is tried again.
+    /// check does not count, so the schedule makes a regular or post-close check again. It does not repeat the check of a resume
+    /// ([`CheckKind::Owner`]).
     pub unrecorded: bool,
     /// The observation is in the ledger and its anchor write failed. The check goes on and counts, but a resume does not take its
     /// reconcile (H4).

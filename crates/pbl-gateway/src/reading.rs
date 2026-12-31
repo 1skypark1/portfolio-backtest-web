@@ -1,6 +1,7 @@
 //! The one way to the broker. Three steps come before a read: reads are not stopped (H3), a broker is connected, and it holds
-//! a token. [`Gateway::open_reads`] makes them and gives the broker or the reason to refuse. The broker and the token are
-//! private to this module, so a new caller cannot reach the broker around the steps.
+//! a token. [`Gateway::open_reads`] makes them and gives the broker or the reason to refuse. The broker is private to
+//! this module, so a new caller cannot reach it around the steps. The token is given out alone ([`Gateway::token_control`]): a
+//! resume has it issued again (H5), and it reads nothing.
 
 use crate::broker::{Broker, ReadFail};
 use crate::engine::{Gateway, TokenControl};

@@ -100,8 +100,9 @@ pub struct Core {
     pub view: LedgerView,
     /// Halt codes raised while the ledger could not take the event (write failure, clock skew), and the halt of a failed read or of the
     /// plan phase that it refused ([`Core::hold_back_halts`]). They count as a halt in every gate until
-    /// [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember). Until then `held` remembers them for the
-    /// next start.
+    /// [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember), or until
+    /// [`Core::drop_halts_in_force`] drops those that the ledger has in force already. Until then `held` remembers them for the next
+    /// start.
     memory_halts: BTreeSet<Code>,
     /// Halt codes in force in the ledger whose write reported a failure, or that a restart found in the file as well, or that a
     /// `RESUME` was to lift whose write is under way or was refused. The next start may not find them in the ledger (L3), so they
@@ -312,7 +313,7 @@ impl Core {
         self.keep_held_halts();
     }
 
-    /// For a check that is tried again because the ledger did not take it: a halt that the ledger has in force already is not held back
+    /// For a check of the schedule that the ledger did not take: a halt that the ledger has in force already is not held back
     /// beside it, or a ledger that takes a `HALT` and not the check would record one more at each try. A start does the same with the
     /// halts in the file. Whatever of the halt in force is not sure stays in the file (`unsettled`).
     pub fn drop_halts_in_force(&mut self) {
