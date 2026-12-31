@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const scripts = ['original-checkout.sh', 'paths.sh', 'gate-stamp.sh', 'post-check-data-status.sh']
@@ -17,7 +17,7 @@ const python = join(project, '.venv', 'bin', 'python')
 
 /** An original checkout on develop (with the ops scripts committed), its origin on GitHub in name, and stubs on PATH. */
 function repo() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'original-checkout-')))
+  const root = realpathSync(tempDir('original-checkout-'))
   const bin = join(root, 'bin')
   const log = join(root, 'calls.log')
   const work = join(root, 'work')

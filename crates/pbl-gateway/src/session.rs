@@ -427,10 +427,24 @@ fn hex_to_hash(s: &str) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::tests_support::{TempDir, tempdir};
 
-    fn state() -> AuthState {
-        let dir = crate::settings::tests_support::tempdir("session");
-        AuthState::open(&dir)
+    struct State {
+        auth: AuthState,
+        _dir: TempDir,
+    }
+
+    impl std::ops::Deref for State {
+        type Target = AuthState;
+        fn deref(&self) -> &AuthState {
+            &self.auth
+        }
+    }
+
+    fn state() -> State {
+        let dir = tempdir("session");
+        let auth = AuthState::open(&dir);
+        State { auth, _dir: dir }
     }
 
     #[test]

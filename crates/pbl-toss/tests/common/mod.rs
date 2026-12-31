@@ -1,6 +1,9 @@
 //! Local HTTP stub for pbl-toss tests. Independent of pbl-toss-fake: a tiny handler-closure server.
 #![allow(dead_code)]
 
+#[path = "../../../pbl-gateway/tests/common/exit_cleanup.rs"]
+mod exit_cleanup;
+
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -169,6 +172,7 @@ pub fn temp_dir(tag: &str) -> std::path::PathBuf {
         std::thread::current().id()
     ));
     std::fs::create_dir_all(&p).unwrap();
+    exit_cleanup::remove_at_exit(&p);
     p
 }
 

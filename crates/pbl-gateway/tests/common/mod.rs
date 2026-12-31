@@ -2,6 +2,8 @@
 //! a real account, key or ledger; every value is synthetic.
 #![allow(dead_code)]
 
+mod exit_cleanup;
+
 use pbl_account::canon;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, Genesis};
@@ -43,6 +45,7 @@ pub fn tempdir(tag: &str) -> PathBuf {
         b.iter().map(|x| format!("{x:02x}")).collect::<String>()
     ));
     std::fs::create_dir_all(&p).unwrap();
+    exit_cleanup::remove_at_exit(&p);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

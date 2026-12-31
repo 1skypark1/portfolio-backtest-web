@@ -5,10 +5,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const hooksDir = fileURLToPath(new URL('../.githooks', import.meta.url))
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -22,7 +23,7 @@ const gitleaksPath = spawnSync('sh', ['-c', 'command -v gitleaks'], { encoding: 
  * is already on origin. The blocklist file does not exist until a test writes it.
  */
 function repo({ realGitleaks = false, withStub = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'push-guard-'))
+  const root = tempDir('push-guard-')
   const bin = join(root, 'bin')
   const log = join(root, 'calls.log')
   mkdirSync(bin)

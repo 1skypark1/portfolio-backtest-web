@@ -1050,23 +1050,25 @@ pub fn router(app: Arc<App>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::tests_support::{TempDir, tempdir};
 
-    fn tree() -> PathBuf {
-        let dir = crate::settings::tests_support::tempdir("static");
+    /// The served folder and, beside it, the one its symlink points out to.
+    fn tree() -> (TempDir, TempDir) {
+        let dir = tempdir("static");
         std::fs::write(dir.join("index.html"), "<html></html>").unwrap();
         std::fs::create_dir(dir.join("data")).unwrap();
         std::fs::write(dir.join("data/x.json"), "{}").unwrap();
         std::fs::write(dir.join(".secret"), "no").unwrap();
-        let outside = crate::settings::tests_support::tempdir("outside");
+        let outside = tempdir("outside");
         std::fs::write(outside.join("leak.txt"), "leak").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(outside.join("leak.txt"), dir.join("link.txt")).unwrap();
-        dir
+        (dir, outside)
     }
 
     #[test]
     fn static_paths_stay_under_the_root() {
-        let root = tree();
+        let (root, _outside) = tree();
         assert!(resolve_static(&root, "/").is_some());
         assert!(resolve_static(&root, "/index.html").is_some());
         assert!(resolve_static(&root, "/data/x.json").is_some());
@@ -1090,7 +1092,7 @@ mod tests {
 
     #[test]
     fn an_opened_file_must_match_the_resolved_path() {
-        let root = tree();
+        let (root, _outside) = tree();
         let path = root.join("data/x.json");
         let mut opened = File::open(&path).unwrap();
         let meta = opened.metadata().unwrap();

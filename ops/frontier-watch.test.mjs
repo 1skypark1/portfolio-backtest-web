@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const script = fileURLToPath(new URL('frontier-watch.sh', import.meta.url))
 
@@ -15,7 +15,7 @@ const script = fileURLToPath(new URL('frontier-watch.sh', import.meta.url))
  * `'fail'` for a gh error. The last round repeats. Every gh call is logged to `<root>/gh.log`.
  */
 function watch(rounds, args = ['12', '--interval', '0', '--timeout', '2']) {
-  const root = mkdtempSync(join(tmpdir(), 'frontier-watch-'))
+  const root = tempDir('frontier-watch-')
   const bin = join(root, 'bin')
   mkdirSync(bin)
   rounds.forEach((round, i) => {

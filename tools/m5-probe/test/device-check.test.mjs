@@ -2,12 +2,12 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp, validateOrigin, isAllowedPushEndpoint, classifyVerifyError, PUSH_BODY, PUSH_FIELDS, BIND_HOST } from '../device-check/server.mjs';
 import { makeIconPng } from '../device-check/icon.mjs';
+import { tempDir } from '../../../ops/test-temp.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'https://host-a.example-tailnet.ts.net';
@@ -293,7 +293,7 @@ test('observations are sanitized and reset clears state', async () => {
 });
 
 test('the state file is created owner-only and survives a restart', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'm5dc-'));
+  const dir = tempDir('m5dc-');
   const file = join(dir, '.state', 'state.json');
   const a = await boot({ app: { stateFile: file } });
   await a.call('POST', '/api/push/subscribe', { body: { subscription: SUB } });
@@ -305,7 +305,7 @@ test('the state file is created owner-only and survives a restart', async () => 
 });
 
 test('a corrupt or unreadable state file throws instead of being overwritten', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'm5dc-corrupt-'));
+  const dir = tempDir('m5dc-corrupt-');
   try {
     const file = join(dir, 'state.json');
     writeFileSync(file, '{not-json');
@@ -408,7 +408,7 @@ test('a ts.net host name inside stored events is masked in the summary', async (
 });
 
 test('a stored subscription that is not on a known push service is dropped before any send', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'm5dc-'));
+  const dir = tempDir('m5dc-');
   const file = join(dir, '.state', 'state.json');
   const a = await boot({ app: { stateFile: file } });
   await a.call('POST', '/api/push/subscribe', { body: { subscription: SUB } });

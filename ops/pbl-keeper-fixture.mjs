@@ -1,10 +1,10 @@
 // Shared test fixture for ops/pbl-keeper*.test.mjs.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 
 export const script = fileURLToPath(new URL('pbl-keeper.sh', import.meta.url))
@@ -17,13 +17,13 @@ export const RUNNING = printed('running', '\tpid = 4242\n\tlast exit code = (nev
 export const disabledList = (word) => `\n\tdisabled services = {\n\t\t"com.example.other" => disabled\n${word ? `\t\t"local.pbl.gateway" => ${word}\n` : ''}\t}\n`
 
 export function patchedKeeper(patch) {
-  const file = join(mkdtempSync(join(tmpdir(), 'pbl-keeper-short-')), 'pbl-keeper.sh')
+  const file = join(tempDir('pbl-keeper-short-'), 'pbl-keeper.sh')
   writeFileSync(file, patch(readFileSync(script, 'utf8')))
   return file
 }
 
 export function fixture({ from = script } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'pbl-keeper-'))
+  const root = tempDir('pbl-keeper-')
   const [bin, etc, state, stub, agents] = ['bin', 'etc', 'var/db/pbl-keeper', 'stub', 'home/Library/LaunchAgents'].map((d) => join(root, d))
   for (const d of [bin, etc, state, stub, agents]) mkdirSync(d, { recursive: true })
   const plist = join(agents, 'local.pbl.gateway.plist')

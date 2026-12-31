@@ -33,6 +33,8 @@ async fn main() {
         std::process::exit(2);
     };
     let dir = storage_folder();
+    // also removes the folder when a step below panics before the service stops
+    let _cleanup = RemoveOnDrop(dir.clone());
     let settings = serde_json::json!({
         "origin": format!("https://{HOST}"),
         "rpId": HOST,
@@ -102,7 +104,14 @@ async fn main() {
     .await
     .expect("input loop");
     running.shutdown().await;
-    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn say(line: &str) {

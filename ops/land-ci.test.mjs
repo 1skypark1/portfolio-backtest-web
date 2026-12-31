@@ -3,18 +3,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commitIn, gitIn } from './git-fixture.mjs'
 import { JOBS, problems } from './land-judge.mjs'
+import { tempDir } from './test-temp.mjs'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const workflow = readFileSync(here('../.github/workflows/land.yml'), 'utf8')
 
 function repo() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'land-ci-')))
+  const root = realpathSync(tempDir('land-ci-'))
   const origin = join(root, 'origin.git')
   const env = {
     ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
@@ -179,7 +179,7 @@ test('the judge stops a landing on anything but the planned result', () => {
 })
 
 test('the judge run as a program fails on a bad result and speaks on a good one, also behind a symlink', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'land-judge-'))
+  const dir = tempDir('land-judge-')
   symlinkSync(here('.'), join(dir, 'ops'))
   for (const path of [here('land-judge.mjs'), join(dir, 'ops/land-judge.mjs')]) {
     const run = (needs) => spawnSync(process.execPath, [path], { encoding: 'utf8', env: { ...process.env, NEEDS: JSON.stringify(needs) } })

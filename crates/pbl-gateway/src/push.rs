@@ -232,6 +232,7 @@ where
 mod tests {
     use super::*;
     use crate::keys::MemoryKeyStore;
+    use crate::settings::tests_support::tempdir;
 
     /// A key store that fails the test on any write and on the broker credentials.
     struct ReadOnly(MemoryKeyStore);
@@ -249,13 +250,6 @@ mod tests {
         fn save_vapid(&self, _: &[u8]) -> Result<(), crate::keys::KeyError> {
             panic!("no key is written")
         }
-    }
-
-    fn folder(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pbl-send-once-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 
     /// `push.json` with two subscriptions; any P-256 point serves as the browser's key.
@@ -293,7 +287,7 @@ mod tests {
 
     #[test]
     fn it_sends_to_every_subscription_and_writes_nothing() {
-        let dir = folder("sends");
+        let dir = tempdir("send-once-sends");
         let before = subscribed(&dir);
         // a settings file the gateway would refuse does not stop the alert
         std::fs::write(dir.join("settings.json"), "{not json").unwrap();
@@ -310,12 +304,11 @@ mod tests {
         assert_eq!(asked.len(), 2);
         assert_eq!(std::fs::read(dir.join("push.json")).unwrap(), before);
         assert_eq!(names(&dir), ["push.json", "settings.json"]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn without_a_key_or_a_subscription_it_sends_nothing_and_makes_neither() {
-        let dir = folder("nothing");
+        let dir = tempdir("send-once-nothing");
         let never = |_: &Sender, _: &Subscription| -> Result<(), NotifyError> { panic!("sent") };
         assert!(!send_once(&dir, &keys_with_vapid(), &mut { never }));
         assert!(names(&dir).is_empty());
@@ -323,17 +316,16 @@ mod tests {
         let no_key = ReadOnly(MemoryKeyStore::default());
         assert!(!send_once(&dir, &no_key, &mut { never }));
         assert_eq!(names(&dir), ["push.json"]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn at_the_limit_a_push_that_was_taken_counts_and_one_that_hangs_does_not() {
-        let dir = folder("limit");
+        let dir = tempdir("send-once-limit");
         subscribed(&dir);
         let run = |hangs: &'static str, limit: u64| {
             send_within(
                 Duration::from_secs(limit),
-                dir.clone(),
+                dir.to_path_buf(),
                 keys_with_vapid(),
                 move |_, sub| {
                     if sub.endpoint.contains(hangs) {
@@ -349,23 +341,21 @@ mod tests {
         assert!(!run("gone", 1));
         // nothing hangs
         assert!(run("nobody", 60));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_send_that_reaches_nobody_is_a_failure() {
-        let dir = folder("fails");
+        let dir = tempdir("send-once-fails");
         subscribed(&dir);
         let sent = send_once(&dir, &keys_with_vapid(), &mut |_, _| {
             Err(NotifyError::Transport)
         });
         assert!(!sent);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn subscribe_returns_write_failed_and_keeps_memory_unchanged_when_persist_fails() {
-        let dir = folder("persist-fails");
+        let dir = tempdir("send-once-persist-fails");
         let private = VapidKey::generate_private_bytes().unwrap();
         let point = VapidKey::from_private_bytes(&private, DEFAULT_SUBJECT)
             .unwrap()
@@ -378,6 +368,5 @@ mod tests {
         let wp = WebPush::open(&dir);
         assert_eq!(wp.subscribe(&sub), Err(SubscribeError::WriteFailed));
         assert_eq!(wp.count(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

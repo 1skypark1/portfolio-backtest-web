@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const script = fileURLToPath(new URL('upgrade.sh', import.meta.url))
 const MILLIS = Date.parse('2000-01-03T14:30:00.000Z')
@@ -14,7 +14,7 @@ const STATUS = { halted: false, haltCodes: [], chainOk: true, headSeq: 1, headHa
 const status = (over = {}) => JSON.stringify({ ...STATUS, ...over }, null, 2)
 
 function fixture({ keeper = true, oldTag = false } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'pbl-upgrade-')))
+  const base = realpathSync(tempDir('pbl-upgrade-'))
   const [root, bin, lib, state] = ['repo', 'bin', 'lib', 'state'].map((d) => join(base, d))
   for (const d of [join(root, 'ops'), bin, lib, state]) mkdirSync(d, { recursive: true })
   const put = (path, text) => { writeFileSync(path, text); chmodSync(path, 0o755) }

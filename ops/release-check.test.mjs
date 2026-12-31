@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gitIn } from './git-fixture.mjs'
+import { removeAtExit, tempDir } from './test-temp.mjs'
 
 const script = fileURLToPath(new URL('release-check.sh', import.meta.url))
 const versionsScript = fileURLToPath(new URL('tool-versions.sh', import.meta.url))
@@ -16,7 +16,7 @@ const pinned = (name) => versionsSource.match(new RegExp(`^${name}=(\\S+)$`, 'm'
 
 /** A repo with the script in ops/, a tag `v1` on a pushed commit and one later commit. */
 function repo() {
-  const root = mkdtempSync(join(tmpdir(), 'release-check-'))
+  const root = tempDir('release-check-')
   const bin = join(root, 'bin')
   const log = join(root, 'calls.log')
   mkdirSync(bin)
@@ -56,8 +56,14 @@ if [ "$*" = "run build:public" ] && [ -n "\${STUB_LEAVES_DATA:-}" ]; then mkdir 
   writeFileSync(join(work, 'a'), 'later\n')
   git(work, 'commit', '-q', '-am', 'later')
   git(work, 'push', '-q', 'origin', 'main')
-  const check = (args, extra = {}) =>
-    spawnSync('bash', [join(work, 'ops', 'release-check.sh'), ...args], { cwd: work, encoding: 'utf8', env: { ...env, ...extra } })
+  const check = (args, extra = {}) => {
+    const r = spawnSync('bash', [join(work, 'ops', 'release-check.sh'), ...args], { cwd: work, encoding: 'utf8', env: { ...env, ...extra } })
+    // a failed run keeps its work directory, in /tmp
+    const kept = keptDir(r.stderr)
+    // only the script's own mktemp pattern: this is a recursive delete of a path read from its output
+    if (kept && /^(\/private)?\/tmp\/pbl-rel\.[A-Za-z0-9]+$/.test(kept)) removeAtExit(kept)
+    return r
+  }
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [])
   const read = (name) => readFileSync(join(root, name), 'utf8').trim().split('\n')
   return { work, origin, git, check, calls, cloneEnv: () => read('env.log'), cloneRefs: () => read('env.log.refs') }
@@ -70,7 +76,6 @@ test('shell syntax is valid and shellcheck is clean', () => {
 })
 
 const keptDir = (stderr) => stderr.match(/the work directory is kept: (\S+)/)?.[1]
-const drop = (stderr) => rmSync(keptDir(stderr), { recursive: true, force: true })
 
 test('it makes a fresh clone of the tag, scans it, runs every step there and removes it', () => {
   const r = repo()
@@ -120,7 +125,6 @@ test('a check that rewrites a tracked file fails the release check', () => {
   assert.equal(p.status, 1)
   assert.match(p.stderr, / M a\n/)
   assert.match(p.stderr, /FAILED at 'no tracked file changed by the checks'/)
-  drop(p.stderr)
 })
 
 test('a tag that exists only on origin is fetched and checked', () => {
@@ -137,7 +141,6 @@ test('a failing step stops the check with status 1 and keeps the clone, checked 
   assert.match(p.stderr, /FAILED at 'npm run test:e2e' \(status 2\) for v1/)
   assert.ok(!r.calls().some((c) => c.startsWith('cargo deny') || c.startsWith('npm run build:public')))
   assert.equal(readFileSync(join(keptDir(p.stderr), 'repo', 'a'), 'utf8'), 'tagged\n')
-  drop(p.stderr)
 })
 
 test('a secret in the history stops the check before anything is installed or built', () => {
@@ -145,7 +148,6 @@ test('a secret in the history stops the check before anything is installed or bu
   const p = r.check(['v1'], { STUB_FAIL: 'gitleaks git' })
   assert.equal(p.status, 1)
   assert.equal(r.calls().length, 1)
-  drop(p.stderr)
 })
 
 test('data left in the public build fails the check', () => {
@@ -153,7 +155,6 @@ test('data left in the public build fails the check', () => {
   const p = r.check(['v1'], { STUB_LEAVES_DATA: '1' })
   assert.equal(p.status, 1)
   assert.match(p.stderr, /FAILED at 'no dist\/data after the public build'/)
-  drop(p.stderr)
 })
 
 test('an unknown ref, a missing argument or another tool version runs nothing', () => {

@@ -305,9 +305,7 @@ pub(crate) fn check_storage_with_reason(dir: &Path) -> Result<PathBuf, ConfigRef
 
 #[cfg(test)]
 pub(crate) mod tests_support {
-    pub(crate) fn tempdir(tag: &str) -> std::path::PathBuf {
-        super::tests::tempdir(tag)
-    }
+    pub(crate) use super::tests::{TempDir, tempdir};
 }
 
 #[cfg(test)]
@@ -407,7 +405,29 @@ mod tests {
         assert_eq!(check_storage(&inner), Err(Code::ConfigInvalid));
     }
 
-    pub(crate) fn tempdir(tag: &str) -> PathBuf {
+    /// A test folder that is removed when it goes out of scope, after a pass and after a panic.
+    pub(crate) struct TempDir(PathBuf);
+
+    impl std::ops::Deref for TempDir {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for TempDir {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    pub(crate) fn tempdir(tag: &str) -> TempDir {
         let mut b = [0u8; 8];
         getrandom::fill(&mut b).unwrap();
         let p = std::env::temp_dir().join(format!(
@@ -415,6 +435,6 @@ mod tests {
             b.iter().map(|x| format!("{x:02x}")).collect::<String>()
         ));
         std::fs::create_dir_all(&p).unwrap();
-        p.canonicalize().unwrap()
+        TempDir(p.canonicalize().unwrap())
     }
 }

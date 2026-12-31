@@ -6,10 +6,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const read = (p) => readFileSync(here(p), 'utf8')
@@ -289,7 +289,7 @@ const HEAD = 'b'.repeat(40)
 
 /** A temp dir with ops/paths.sh and a stub gh that answers the API calls the job makes and logs every call. */
 function gateRun({ files, row = '', env = {}, stub = {} }) {
-  const dir = mkdtempSync(join(tmpdir(), 'data-gate-'))
+  const dir = tempDir('data-gate-')
   mkdirSync(join(dir, 'ops'))
   mkdirSync(join(dir, 'bin'))
   copyFileSync(pathsScript, join(dir, 'ops/paths.sh'))
@@ -473,7 +473,7 @@ test('data-gate is a status posted by its own pull_request_target workflow, the 
 
 /** An original checkout (a repo whose origin is a GitHub URL) with the script copied in, one commit, and a stub gh. */
 function statusRepo() {
-  const root = mkdtempSync(join(tmpdir(), 'post-status-'))
+  const root = tempDir('post-status-')
   const bin = join(root, 'bin')
   const repo = join(root, 'repo')
   mkdirSync(bin)

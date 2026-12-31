@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertAllowed, validateEndpoint, validateBaseUrl, validateHeaderName, GuardError } from '../toss-read/guard.mjs';
@@ -10,6 +9,7 @@ import { parseConfig } from '../toss-read/config.mjs';
 import { summarize, revealField } from '../toss-read/redact.mjs';
 import { candidatesFromSpec } from '../toss-read/spec.mjs';
 import { main } from '../toss-read/cli.mjs';
+import { tempDir } from '../../../ops/test-temp.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Obviously fake, low-entropy stand-ins. None of these is a real credential.
@@ -36,7 +36,7 @@ const env = () => ({ TOSS_ACCESS_TOKEN: TOKEN, FAKE_HEADER_ENV: HDRVAL, FAKE_ACC
 function harness(responder) {
   const calls = [];
   const lines = [];
-  const outDir = mkdtempSync(join(tmpdir(), 'm5probe-'));
+  const outDir = tempDir('m5probe-');
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
     return responder(url, init, calls.length);
@@ -56,7 +56,7 @@ const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 async function withConfigFile(fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'm5cfg-'));
+  const dir = tempDir('m5cfg-');
   const path = join(dir, 'config.json');
   (await import('node:fs')).writeFileSync(path, JSON.stringify(rawConfig()));
   return fn(path);

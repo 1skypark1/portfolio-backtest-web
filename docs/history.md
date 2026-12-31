@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-31 · 시험이 임시 폴더를 남기지 않는다
+
+- ops 시험, `tools/m5-probe`의 `toss-read`, `pbl-gateway`·`pbl-toss` 시험이 `$TMPDIR`에 만든 폴더를 지우지 않아 Mac에 쌓였다. 이제 성공과 실패 모두 지운다.
+- node 시험은 [`ops/test-temp.mjs`](../ops/test-temp.mjs)의 `tempDir`를 쓴다. Rust 통합 시험은 [`exit_cleanup.rs`](../crates/pbl-gateway/tests/common/exit_cleanup.rs)가 시험 바이너리 종료 때 지우고, `forbid(unsafe_code)`인 라이브러리의 단위 시험은 `Drop` 가드를 쓴다. 새 시험도 이 셋 가운데 하나를 쓴다.
+- 강제로 끝낸(SIGKILL, 시간 초과, abort) 실행은 폴더를 남긴다.
+
 ## 2026-12-30 · `m6-install-15` 설치
 
 - 릴리스 전 확인을 통과한 `m6-install-15`(`5927bdbe`)를 소유자가 `ops/upgrade.sh`로 설치했다. 설치 확인 다섯 항목 PASS, 거래 정지 아님, 장부 정상, 대사 이상 없음. `main`을 이 태그로 옮겼다.

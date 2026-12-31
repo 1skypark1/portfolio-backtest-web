@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const opsDir = fileURLToPath(new URL('.', import.meta.url))
 const install = join(opsDir, 'install.sh')
@@ -44,7 +44,7 @@ test('the plist template is valid once filled and has no leftover placeholder', 
   assert.match(t, /<key>SockType<\/key>\s*<string>stream<\/string>/)
 })
 
-function fixture(root = mkdtempSync(join(tmpdir(), 'pbl-ops-')), binDir = 'bin') {
+function fixture(root = tempDir('pbl-ops-'), binDir = 'bin') {
   const bin = join(root, binDir)
   const dist = join(root, 'dist')
   mkdirSync(bin, { recursive: true })
@@ -288,14 +288,14 @@ test('install: a keeper that is already there is held while the files change, an
 test('install: --source installs another checkout, with the keeper that is beside this script', () => {
   const old = freshnessFixture()
   // A tag from before the keeper: its own ops folder, without one.
-  const source = mkdtempSync(join(tmpdir(), 'pbl-ops-old-'))
+  const source = tempDir('pbl-ops-old-')
   spawnSync('git', ['init', '--quiet', source])
   mkdirSync(join(source, 'ops'))
   cpSync(old.bin, join(source, 'target/release'), { recursive: true })
   cpSync(old.dist, join(source, 'dist'), { recursive: true })
   writeFileSync(join(source, 'ops/settings.example.json'), '{"old":true}\n')
   writeFileSync(join(source, 'ops/pbl-gateway.plist.tmpl'), '<!-- old --><string>__BIN__</string>\n')
-  const elsewhere = mkdtempSync(join(tmpdir(), 'pbl-ops-copy-'))
+  const elsewhere = tempDir('pbl-ops-copy-')
   for (const n of ['install.sh', 'pbl-keeper.sh']) cpSync(join(opsDir, n), join(elsewhere, n))
   const r = sh(join(elsewhere, 'install.sh'), ['--service-user', 'pblsvc', '--test-root', old.target, '--source', source, '--yes'])
   assert.equal(r.status, 0, r.stderr)
@@ -350,7 +350,7 @@ test('install: refuses bad input before changing anything', () => {
 const rebuildRust = 'cargo clean --release --target-dir target -p pbl-gateway -p pbl && cargo build --release --locked --target-dir target -p pbl-gateway -p pbl'
 
 function freshnessFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'pbl-ops-checkout-'))
+  const root = tempDir('pbl-ops-checkout-')
   const git = spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' })
   assert.equal(git.status, 0, git.stderr)
   symlinkSync(opsDir, join(root, 'ops'), 'dir')
@@ -447,7 +447,7 @@ const NETSTAT_OLD = 'Active Internet connections (including servers)\nProto Recv
 
 // Runs the canary with fixed listener data: the folder and Tailscale checks are left out, ifconfig lists no address.
 async function canaryWith({ netstat, ps = {}, lsof = '' }) {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-net-'))
+  const dir = tempDir('pbl-net-')
   const env = {
     PBL_CANARY_TAILSCALE: '',
     PBL_CANARY_NETSTAT: stubCommand(dir, 'netstat', netstat),
@@ -521,7 +521,7 @@ function runCanary(args, env = {}) {
 }
 
 test('canary: a world-readable folder fails; a closed, stub-free run has no secrets in its output', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-canary-'))
+  const dir = tempDir('pbl-canary-')
   writeFileSync(join(dir, 'settings.json'), '{}')
   const open = await runCanary(['--service-user', 'pblsvc', '--dir', dir, '--port', '1'])
   assert.equal(open.code, 1)
@@ -531,7 +531,7 @@ test('canary: a world-readable folder fails; a closed, stub-free run has no secr
 })
 
 test('canary: Funnel on fails, Funnel off with a loopback proxy passes, no addresses are printed', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pbl-ts-'))
+  const dir = tempDir('pbl-ts-')
   const off = stubCommand(dir, 'tailscale', JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'host.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } } } } }, null, 2))
   const a = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: off })
   assert.match(a.out, /PASS {2}Funnel is off/)

@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const scopeScript = fileURLToPath(new URL('ci-scope.sh', import.meta.url))
 const pathsSource = readFileSync(new URL('paths.sh', import.meta.url), 'utf8')
@@ -21,7 +21,7 @@ const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example
 /** A repo whose HEAD merges a branch that changes `files` into `develop`, as GitHub's pull request checkout does.
  * `base` is the content of ops/paths.sh on the base branch (null: none). */
 function pullRequest(files, { base = pathsSource, prepare } = {}) {
-  const repo = mkdtempSync(join(tmpdir(), 'ci-scope-'))
+  const repo = tempDir('ci-scope-')
   const git = (...args) => {
     const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env })
     assert.equal(r.status, 0, r.stderr)
@@ -164,7 +164,7 @@ test('the map still names the checks of this Mac, for ops/land.sh, and a name no
 })
 
 test('a git failure fails the step instead of choosing nothing', () => {
-  const r = spawnSync('bash', [scopeScript, 'pull_request'], { cwd: mkdtempSync(join(tmpdir(), 'no-repo-')), encoding: 'utf8', env })
+  const r = spawnSync('bash', [scopeScript, 'pull_request'], { cwd: tempDir('no-repo-'), encoding: 'utf8', env })
   assert.notEqual(r.status, 0)
   assert.equal(r.stdout, '')
   assert.equal(spawnSync('bash', [scopeScript], { encoding: 'utf8', env }).status, 2, 'an event name is required')

@@ -3,16 +3,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const hooksDir = fileURLToPath(new URL('../.githooks', import.meta.url))
 
 /** A work clone with a bare origin and both hooks on. develop is on origin; claude/a is one commit ahead of it. */
 function repo() {
-  const root = mkdtempSync(join(tmpdir(), 'git-hooks-'))
+  const root = tempDir('git-hooks-')
   const bin = join(root, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'gitleaks'), '#!/bin/sh\nexit 0\n')

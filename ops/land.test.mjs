@@ -4,16 +4,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commitIn, gitIn } from './git-fixture.mjs'
+import { tempDir } from './test-temp.mjs'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 
 function repo() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'land-')))
+  const root = realpathSync(tempDir('land-'))
   const [bin, origin, original, work] = ['bin', 'origin.git', 'original', 'work'].map((d) => join(root, d))
   const log = join(root, 'calls.log')
   const script = (path, body) => { writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`); chmodSync(path, 0o755) }

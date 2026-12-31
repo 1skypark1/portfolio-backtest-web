@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './test-temp.mjs'
 
 const opsDir = fileURLToPath(new URL('.', import.meta.url))
 const runner = join(opsDir, 'auto-update-run.sh')
@@ -16,7 +16,7 @@ const uninstall = join(opsDir, 'uninstall-auto-update.sh')
 const sh = (script, args, opts = {}) => spawnSync('bash', [script, ...args], { encoding: 'utf8', ...opts })
 
 function tmp() {
-  return mkdtempSync(join(tmpdir(), 'pbl-autoupd-'))
+  return tempDir('pbl-autoupd-')
 }
 function stub(path, body) {
   writeFileSync(path, `#!/bin/sh\n${body}\n`)
