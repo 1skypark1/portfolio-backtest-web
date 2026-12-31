@@ -14,6 +14,7 @@ import { PlainScreen, ReadFailure } from './PhoneHomeError'
 import { forecastHeld, openTabsText, subscribeForecastHeld, type Held } from './openTabs'
 import { MENU_BUTTON, MENU_CLOSED, PhoneMenu } from './PhoneMenu'
 import { KnownHaltCard } from './KnownHalt'
+import { waitingChange } from './flight'
 import { useFlight } from './useFlight'
 import { useKept } from './useKept'
 import { useMenuSession } from './useMenuSession'
@@ -123,9 +124,8 @@ function PhoneAccount({ tab, onOpenTab, held }: Omit<Props, 'phone'>) {
 
 function Home({ round, openText, onOpenTarget, onOpenMenu }: { round: string; openText: string | null; onOpenTarget(): void; onOpenMenu(): void }) {
   const { status, unread, reading, gateway, refresh } = useSession()
-  // Until a status read sent after an accepted cancel is in, the waiting change on the screen is from before it.
-  const { cancel } = useFlight()
-  const waiting = cancel ? null : status.targetPending
+  // The same judgment as on the other screens (flight.ts); this one reads no target that would name the change.
+  const waits = waitingChange(useFlight(), status, null)
   const account = useKept(
     (signal, gw) => gw.getAccount(signal),
     round,
@@ -140,7 +140,7 @@ function Home({ round, openText, onOpenTarget, onOpenMenu }: { round: string; op
   const check = useKept((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), round)
   return (
     <PhoneHomeView
-      status={{ ...status, targetPending: waiting }}
+      status={{ ...status, targetPending: waits && { effectiveAt: waits.from } }}
       account={account.state}
       plan={plan.state}
       checkCode={check.state.status === 'ready' && !check.unread ? checkCodeOf(check.state.data) : null}

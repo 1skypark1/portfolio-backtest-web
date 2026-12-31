@@ -6,13 +6,25 @@ import { markAsked, nextOrdinal, statusRead } from '../api/reads'
 import { sessionOver } from '../api/sessionEnd'
 import { changeMoved } from '../features/account/accountActions'
 import { examples } from '../test-support/gatewayExamples'
-import { beginAsk, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordCancelled, recordOutcome, requestCancel, requestHalt, settleAsks, signOutMark, waitingChange } from './flight'
+import { beginAsk, cancelOnItsWay, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordOutcome, requestCancel, requestHalt, signOutMark, waitingChange, wasCancelled } from './flight'
 
 /** A gateway whose halts answer when, and in the order, the test says. */
 const held = () => {
   const sent: { take(): void; refuse(error: unknown): void }[] = []
   const gateway = {
     postHalt: () =>
+      new Promise<void>((resolve, reject) => {
+        sent.push({ take: () => resolve(), refuse: reject })
+      }),
+  }
+  return { gateway, sent }
+}
+
+/** A gateway whose cancels answer when, and in the order, the test says. */
+const heldCancels = () => {
+  const sent: { take(): void; refuse(error: unknown): void }[] = []
+  const gateway = {
+    deletePendingTarget: () =>
       new Promise<void>((resolve, reject) => {
         sent.push({ take: () => resolve(), refuse: reject })
       }),
@@ -198,7 +210,7 @@ describe('a halt made on the phone', () => {
     const done = requestHalt(gw.gateway)
     gw.sent[0]!.take()
     await done
-    recordCancelled(CHANGE)
+    await requestCancel({ deletePendingTarget: async () => {} }, CHANGE, () => true)
     expect(readFlight().halt).not.toBeNull()
     expect(readFlight().cancel?.change).toEqual(CHANGE)
     // A cancel is about the account that was open: it goes with the session. The halt stays.
@@ -212,12 +224,17 @@ describe('the other requests the menu waits for', () => {
   beforeEach(resetFlightWithFakeTimers)
   afterEach(vi.useRealTimers)
 
-  it('forgets the older ones of a kind once one of them has done the thing', () => {
-    const first = beginAsk('cancel')
+  it('forgets the older ones of a kind once one of them has done the thing', async () => {
+    const gw = heldCancels()
+    const first = requestCancel(gw.gateway, CHANGE, () => true)
     beginAsk('proposal')
-    settleAsks('cancel')
+    vi.advanceTimersByTime(SLOW_MS)
+    const second = requestCancel(gw.gateway, CHANGE, () => true)
+    gw.sent[1]!.take()
+    await second
     expect(readFlight().asks.map((a) => a.what)).toEqual(['proposal'])
-    first()
+    gw.sent[0]!.refuse(lost())
+    expect(await first).toBeNull()
     expect(readFlight().asks.map((a) => a.what)).toEqual(['proposal'])
   })
 
@@ -232,10 +249,11 @@ describe('the other requests the menu waits for', () => {
     expect(readFlight()).toMatchObject({ signOutFailed: null, asks: [] })
   })
 
-  it('are counted one by one, each slow from its own start', () => {
+  it('are counted one by one, each slow from its own start', async () => {
+    const gw = heldCancels()
     const logout = beginAsk('logout')
     vi.advanceTimersByTime(SLOW_MS / 2)
-    const cancel = beginAsk('cancel')
+    const cancel = requestCancel(gw.gateway, CHANGE, () => true)
     vi.advanceTimersByTime(SLOW_MS / 2)
     expect(readFlight().asks.map((a) => [a.what, a.slow])).toEqual([
       ['logout', true],
@@ -243,7 +261,8 @@ describe('the other requests the menu waits for', () => {
     ])
     logout()
     expect(readFlight().asks.map((a) => a.what)).toEqual(['cancel'])
-    cancel()
+    gw.sent[0]!.take()
+    await cancel
     expect(readFlight().asks).toEqual([])
   })
 })
@@ -277,27 +296,50 @@ describe('whether there is a login', () => {
 describe('how a request that was left ended', () => {
   beforeEach(() => forgetFlight())
 
-  it('is kept through the end of a session until it is put away', () => {
-    recordOutcome({ what: 'cancel', ok: false, text: 'a' })
+  const gone = () => false
+  const refused = { deletePendingTarget: () => Promise.reject(lost()) }
+  const taken = { deletePendingTarget: () => Promise.resolve() }
+
+  it('is kept through the end of a session until it is put away', async () => {
+    await requestCancel(refused, CHANGE, gone)
+    const said = readFlight().outcomes
+    expect(said).toMatchObject([{ what: 'cancel', ok: false }])
     sessionOver()
-    expect(readFlight().outcomes.map((o) => o.text)).toEqual(['a'])
-    dismissOutcome(readFlight().outcomes[0]!.id)
+    expect(readFlight().outcomes).toEqual(said)
+    dismissOutcome(said[0]!.id)
     expect(readFlight().outcomes).toEqual([])
   })
 
-  it('a success puts away the earlier failures of its kind, and no other line', () => {
-    recordOutcome({ what: 'cancel', ok: false, text: 'a' })
+  it('a success puts away the earlier failures of its kind, and no other line', async () => {
+    await requestCancel(refused, CHANGE, gone)
     recordOutcome({ what: 'proposal', ok: false, text: 'b' })
-    recordOutcome({ what: 'cancel', ok: true, text: 'c' })
-    expect(readFlight().outcomes.map((o) => o.text)).toEqual(['b', 'c'])
+    await requestCancel(taken, CHANGE, gone)
+    expect(readFlight().outcomes.map((o) => o.text)).toEqual(['b', '목표 변경을 취소했습니다.'])
   })
 
-  it('an answer counts unless another request has done the thing', () => {
-    const first = beginAsk('cancel')
-    const second = beginAsk('cancel')
-    expect(second()).toBe(true)
-    settleAsks('cancel')
-    expect(first()).toBe(false)
+  it('an answer counts unless another request has done the thing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const gw = heldCancels()
+    const first = requestCancel(gw.gateway, CHANGE, gone)
+    vi.advanceTimersByTime(SLOW_MS)
+    const second = requestCancel(gw.gateway, CHANGE, gone)
+    gw.sent[1]!.take()
+    await second
+    gw.sent[0]!.refuse(lost())
+    await first
+    expect(readFlight().outcomes.map((o) => o.text)).toEqual(['목표 변경을 취소했습니다.'])
+    vi.useRealTimers()
+  })
+
+  it('a cancel is neither started nor ended from outside the module', () => {
+    // For the typecheck: nothing here runs.
+    const outside = () => {
+      // @ts-expect-error a cancel starts only through requestCancel
+      beginAsk('cancel')
+      // @ts-expect-error and only the module says how one ended
+      recordOutcome({ what: 'cancel', ok: true, text: '' })
+    }
+    expect(outside).toBeTypeOf('function')
   })
 })
 
@@ -351,6 +393,50 @@ describe('the cancel of a waiting change', () => {
     expect(waits(gw)).toMatchObject({ from: next.effectiveAt, view: null })
   })
 
+  describe('on the screen of the target, which reads it as it opens', () => {
+    const on = (gw: Open, target: TargetState | null, reading: boolean) => waitingChange(readFlight(), gw.status(), target, { reading })
+    const none = (gw: Open) => ({ ...gw.target, pending: null })
+    /** The status of this session, saying that nothing waits. */
+    const statusSaysNone = async (gw: Open) => {
+      gw.memory.setStatus({ targetPending: null })
+      await gw.session.load()
+    }
+
+    it('takes what the target says over a status read after it, while the target is read again too', async () => {
+      const gw = await open()
+      await statusSaysNone(gw)
+      expect(on(gw, gw.target, false)).toMatchObject({ from: gw.shown.effectiveAt, view: gw.shown })
+      expect(on(gw, gw.target, true)).toMatchObject({ from: gw.shown.effectiveAt, view: gw.shown })
+    })
+
+    it.each(['before', 'after'])('a target asked for %s the status that says nothing waits holds, until it is being read again', async (when) => {
+      const gw = await open()
+      // Asked for before the status on the screen, or after it (`gw.target` was).
+      const target = when === 'after' ? markAsked(none(gw), nextOrdinal()) : none(gw)
+      if (when === 'before') {
+        markAsked(target, nextOrdinal())
+        await gw.session.load()
+      }
+      expect(on(gw, target, false)).toBeNull()
+      expect(on(gw, target, true)).toMatchObject({ from: gw.status().targetPending!.effectiveAt, view: null })
+    })
+
+    it('says what the status says until there is a target', async () => {
+      const gw = await open()
+      expect(on(gw, null, true)).toMatchObject({ from: gw.status().targetPending!.effectiveAt, view: null })
+      await statusSaysNone(gw)
+      expect(on(gw, null, true)).toBeNull()
+    })
+
+    it('does not fill in from a status from before an accepted cancel', async () => {
+      const gw = await open()
+      await cancel(gw.gateway, gw.shown)
+      expect(on(gw, gw.target, false)).toBeNull()
+      expect(on(gw, gw.target, true)).toBeNull()
+      expect(on(gw, null, true)).toBeNull()
+    })
+  })
+
   it.each([
     ['another change', true],
     ['none any more', false],
@@ -398,6 +484,27 @@ describe('the cancel of a waiting change', () => {
     // The gateway refuses it: nothing waits any more.
     expect(await early).toBeNull()
     expect(readFlight()).toMatchObject({ outcomes: [], cancel: {} })
+  })
+
+  it('a screen reads one answer: whether a cancel is on its way, is slow, and names the change on it', async () => {
+    const gw = await open()
+    const other = { ...gw.shown, effectiveAt: again(gw.shown) }
+    expect(cancelOnItsWay(readFlight(), gw.shown)).toBeNull()
+    beginAsk('logout')
+    expect(cancelOnItsWay(readFlight(), gw.shown)).toBeNull()
+    const hold = gw.memory.holdNext('deletePendingTarget')
+    const done = cancel(gw.gateway, gw.shown)
+    expect(cancelOnItsWay(readFlight(), gw.shown)).toEqual({ slow: false, shown: true })
+    expect(cancelOnItsWay(readFlight(), other)).toEqual({ slow: false, shown: false })
+    expect(cancelOnItsWay(readFlight(), null)).toEqual({ slow: false, shown: false })
+    vi.advanceTimersByTime(SLOW_MS)
+    expect(cancelOnItsWay(readFlight(), gw.shown)).toEqual({ slow: true, shown: true })
+    expect(wasCancelled(readFlight(), gw.shown)).toBe(false)
+    hold.release()
+    await done
+    expect(cancelOnItsWay(readFlight(), gw.shown)).toBeNull()
+    expect(wasCancelled(readFlight(), gw.shown)).toBe(true)
+    expect(wasCancelled(readFlight(), other)).toBe(false)
   })
 
   it('a failure counts only for the newest, and a success for any', async () => {

@@ -8,7 +8,8 @@
 //
 // The cancel of a waiting target change goes the same way (`requestCancel`), and what was cancelled is remembered here for
 // the session, so that no older answer brings it back: `waitingChange` says which change waits. How a cancel or a proposal
-// ended is kept too when the screen that asked for it was left, until it is read once.
+// ended is kept too when the screen that asked for it was left, until it is read once. The screens only ask, confirm and
+// lay out: the order of a cancel is all in here.
 
 import { GatewayError, sameChange, type Gateway, type ShownChange, type Status, type TargetState, type TargetView } from '../api/gateway'
 import { SLOW_MS, errorText } from '../api/gatewaySession'
@@ -158,10 +159,6 @@ export function offerHaltSender(gateway: Pick<Gateway, 'postHalt'>): () => void 
   }
 }
 
-export function recordCancelled(change: ShownChange): void {
-  taken(change, false)
-}
-
 /** Only what names a change is kept, never what it holds. */
 const named = ({ targetHashPrefix, effectiveAt }: ShownChange): ShownChange => ({ targetHashPrefix, effectiveAt })
 
@@ -181,7 +178,7 @@ export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'
   if (flight.asks.some((a) => a.what === 'cancel' && !a.slow)) return null
   const mine = epoch
   const request = (newestCancel = {})
-  const answered = beginAsk('cancel', named(shown))
+  const answered = begin('cancel', named(shown))
   const out = await cancelChange(gateway, shown)
   if (!answered()) return null
   const left = mine !== epoch || !onScreen()
@@ -193,11 +190,11 @@ export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'
     })
     // With no session there is nothing to remember it for: the next one reads anew.
     if (!flight.loggedOut) taken(shown, left)
-    if (left) recordOutcome({ what: 'cancel', ok: true, text: '목표 변경을 취소했습니다.' })
+    if (left) keepOutcome({ what: 'cancel', ok: true, text: '목표 변경을 취소했습니다.' })
   } else {
     if (out.moved) set({ changeAnswered: nextOrdinal() })
     if (request !== newestCancel) return null
-    if (left) recordOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}` })
+    if (left) keepOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}` })
   }
   return left ? null : out
 }
@@ -212,25 +209,39 @@ export interface Waiting {
   later: boolean
 }
 
+/** Whether this session cancelled the change: it does not wait, whatever an older answer still says. */
+export const wasCancelled = ({ cancelled }: Pick<Flight, 'cancelled'>, change: ShownChange): boolean => cancelled.some((one) => sameChange(one, change))
+
+/**
+ * A cancel on its way, or null. `slow`: every request is, so it can be sent again. `shown`: one of them is for the change
+ * the screen shows.
+ */
+export function cancelOnItsWay({ asks }: Pick<Flight, 'asks'>, onScreen: ShownChange | null): { slow: boolean; shown: boolean } | null {
+  const cancels = asks.filter((a) => a.what === 'cancel')
+  if (cancels.length === 0) return null
+  return { slow: cancels.every((a) => a.slow), shown: cancels.some((a) => onScreen !== null && a.change !== undefined && sameChange(a.change, onScreen)) }
+}
+
 /**
  * Which change waits now. The status says that one does and the target what it is; a target asked for later also says
  * whether one does (#189). A change that was cancelled does not wait, and a status from before the cancel says nothing.
  * The same contents proposed again are another change.
+ *
+ * `own` is given by the screen of the target itself (the phone's 목표 비중), which reads the target as it opens: there the
+ * target says what waits whichever was asked first, and the status only fills in while the target is being read.
  */
-export function waitingChange({ cancel, cancelled }: Pick<Flight, 'cancel' | 'cancelled'>, status: Status, target: TargetState | null): Waiting | null {
+export function waitingChange(flight: Pick<Flight, 'cancel' | 'cancelled'>, status: Status, target: TargetState | null, own?: { reading: boolean }): Waiting | null {
   const pending = target?.pending ?? null
-  const view = pending && !cancelled.some((change) => sameChange(change, pending)) ? pending : null
-  if (target && askedAfter(target, status)) return view && { from: view.effectiveAt, view, later: true }
-  const from = status.targetPending?.effectiveAt
-  if (from === undefined || cancel) return null
-  return { from: view?.effectiveAt ?? from, view, later: false }
+  const view = pending && !wasCancelled(flight, pending) ? pending : null
+  const later = target !== null && askedAfter(target, status)
+  if (target && (own ? !own.reading : later)) return view && { from: view.effectiveAt, view, later }
+  const said = flight.cancel ? undefined : status.targetPending?.effectiveAt
+  // Elsewhere the status alone says whether one waits; the target's own screen keeps what it has read.
+  const from = own || said !== undefined ? (view?.effectiveAt ?? said) : undefined
+  return from === undefined ? null : { from, view, later: false }
 }
 
-/**
- * One of the other requests was sent; the returned function says that it answered, and whether that answer still counts
- * (not when the thing was done by another request, or the session it was to end is over).
- */
-export function beginAsk(what: Ask, change?: ShownChange): () => boolean {
+function begin(what: Ask, change?: ShownChange): () => boolean {
   const id = nextOrdinal()
   set({ asks: [...flight.asks, { id, what, slow: false, change }], ...(what === 'logout' ? { signOutFailed: null } : {}) })
   const stop = later(() => set({ asks: flight.asks.map((a) => (a.id === id ? { ...a, slow: true } : a)) }))
@@ -242,19 +253,27 @@ export function beginAsk(what: Ask, change?: ShownChange): () => boolean {
   }
 }
 
+/**
+ * A log out or a proposal was sent; the returned function says that it answered, and whether that answer still counts (not
+ * when the session it was to end is over). A cancel starts only through `requestCancel`.
+ */
+export function beginAsk(what: Exclude<Ask, 'cancel'>): () => boolean {
+  return begin(what)
+}
+
 /** Keeps how a request ended, for a screen that was left. A success puts away the earlier failures of its kind. */
-export function recordOutcome(outcome: Omit<Outcome, 'id'>): void {
+function keepOutcome(outcome: Omit<Outcome, 'id'>): void {
   const kept = outcome.ok ? flight.outcomes.filter((o) => o.what !== outcome.what || o.ok) : flight.outcomes
   set({ outcomes: [...kept, { ...outcome, id: nextOrdinal() }] })
 }
 
-export function dismissOutcome(id: number): void {
-  set({ outcomes: flight.outcomes.filter((o) => o.id !== id) })
+/** How a proposal ended whose window was left. How a cancel ended is kept by `requestCancel` itself. */
+export function recordOutcome(outcome: Omit<Outcome, 'id' | 'what'> & { what: 'proposal' }): void {
+  keepOutcome(outcome)
 }
 
-/** The thing was done: the requests for it that have not answered are moot, and nothing more is said of them. */
-export function settleAsks(what: Ask): void {
-  if (flight.asks.some((a) => a.what === what)) set({ asks: flight.asks.filter((a) => a.what !== what) })
+export function dismissOutcome(id: number): void {
+  set({ outcomes: flight.outcomes.filter((o) => o.id !== id) })
 }
 
 /** For a log out on its way: its failure counts only while the session it was to end is still there. */
@@ -310,6 +329,7 @@ onStatusRead((sent, status) => {
 onSessionEnd(() => {
   epoch += 1
   const { halt } = flight
-  set({ loggedOut: true, cancel: null, cancelled: [], signOutFailed: null, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
-  settleAsks('logout')
+  // A log out on its way has nothing left to end, so nothing more is said of it.
+  const asks = flight.asks.filter((a) => a.what !== 'logout')
+  set({ loggedOut: true, cancel: null, cancelled: [], signOutFailed: null, asks, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
 })

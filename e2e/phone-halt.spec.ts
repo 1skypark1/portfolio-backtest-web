@@ -311,6 +311,46 @@ test('a cancel that is slow can be sent again, and what the first says late is n
   await expect(page.getByTestId('action-error')).toHaveCount(0)
 })
 
+test('a question asked again about a cancel on its way closes once the first answer says it was taken (#234)', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
+  await page.clock.fastForward(8_000)
+  await closeButton(page).click()
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-cancel').click()
+  await expect.poll(() => focused(page)).toBe('target-keep')
+  await cancels.take(0)
+  await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+  await expect(page.getByTestId('target-pending')).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('target-open')
+})
+
+test('a cancel refused for want of a session says so over the log-in screen (#234)', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
+  gw.session = false
+  await cancels.refuse(0)
+  await expect(page.getByTestId('login')).toBeVisible()
+  await expect(page.getByTestId('said-cancel')).toContainText('목표 변경을 취소하지 못했습니다. 로그인이 끝났습니다')
+})
+
+test('a cancel taken after its sheet was left is said in one line when the status cannot be read (#234)', async ({ page }) => {
+  const gw = freshGateway()
+  const cancels = await leaveASentCancel(page, gw, '')
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  const reads = callsTo(gw, 'GET', '/api/v1/status').length
+  await cancels.take(0)
+  await expect(page.getByTestId('said-cancel')).toContainText('목표 변경을 취소했습니다')
+  await expect.poll(() => callsTo(gw, 'GET', '/api/v1/status').length).toBeGreaterThan(reads)
+  await expect(page.getByTestId('home-target-pending')).toHaveCount(0)
+  await page.waitForTimeout(300)
+  await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+})
+
 test('a cancelled change does not stay waiting when neither the status nor the target can be read again', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)

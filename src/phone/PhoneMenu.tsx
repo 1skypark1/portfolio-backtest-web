@@ -3,13 +3,13 @@
 // whose content changes: a screen opened from the list takes its place, with back, the title and close at the top.
 
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
-import { sameChange, type Gateway, type GatewayError, type ShownChange, type Status, type TargetView } from '../api/gateway'
+import { sameChange, type Gateway, type GatewayError, type Status, type TargetView } from '../api/gateway'
 import { Bracketed } from '../components/Bracketed'
-import { focusIfLost } from '../components/focus'
+import { focusIfLost, useAfterDrawn } from '../components/focus'
 import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
 import { SettingsBody } from '../components/shell/SettingsDialog'
-import { cancelChange, changeMoved } from '../features/account/accountActions'
+import { changeMoved } from '../features/account/accountActions'
 import { HALT_KNOWN_AFTER_LOGIN, HALT_QUESTION, HALT_SENDING_TEXT, HALT_UNKNOWN_UNREAD, HALTED_TITLE, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenText } from '../features/account/haltMessage'
 import { bpText, ruleText } from '../features/account/HomeScreen'
 import { codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
@@ -21,7 +21,7 @@ import { TargetProposal, proposalHelp } from '../features/account/TargetDialog'
 import { ErrorBox, SlowRetry, errorText, useFocusKept } from '../features/account/ui'
 import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
-import { beginAsk, recordCancelled, recordOutcome, requestHalt, settleAsks, signOutMark } from './flight'
+import { beginAsk, cancelOnItsWay, requestCancel, requestHalt, signOutMark, waitingChange, wasCancelled } from './flight'
 import { useFlight } from './useFlight'
 import { StateHead } from './StateHead'
 import { FailureWords } from './PhoneHomeError'
@@ -553,28 +553,24 @@ interface TargetProps {
 function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   const session = useSession()
   const { status, gateway } = session
-  // Read again whenever the ledger has moved, so the screen never shows a past change.
-  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
+  const flight = useFlight()
+  // Read again whenever the ledger has moved, so the screen never shows a past change, and after a cancel also when the
+  // status cannot be read.
+  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt, flight.changeAnswered])
   // The confirmation belongs to the waiting change it was opened for (the same case as #151).
   const [confirmFor, setConfirmFor] = useState<TargetView | null>(null)
   const [problem, setProblem] = useState('')
   const box = useRef<HTMLDivElement>(null)
-  const flight = useFlight()
-  // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can also be sent again.
-  const cancels = flight.asks.filter((ask) => ask.what === 'cancel')
-  const sending = cancels.length > 0
-  const waiting = cancels.some((ask) => !ask.slow)
-  // A change the gateway took the cancel of is not waiting, whatever an older answer still says.
-  const [cancelled, setCancelled] = useState<ShownChange | null>(null)
-  const taken = [cancelled, flight.cancel?.change].filter((change) => change != null)
   const data = target.state.status === 'ready' ? target.state.data : null
-  const read = data?.pending ?? null
-  const pending: TargetView | null = read && !taken.some((change) => sameChange(read, change)) ? read : null
-  // The status on the screen is from before an accepted cancel until a read sent after it is in: it says nothing here.
-  const fromStatus = flight.cancel ? undefined : status.targetPending?.effectiveAt
-  // The target just read says what waits; the status says it only until there is such an answer.
-  const effectiveAt = data && !target.reading ? pending?.effectiveAt : (pending?.effectiveAt ?? fromStatus)
+  const waits = waitingChange(flight, status, data, { reading: target.reading })
+  const pending = waits?.view ?? null
+  // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can also be sent again.
+  const cancelling = cancelOnItsWay(flight, pending)
+  const sending = cancelling !== null
+  const waiting = cancelling !== null && !cancelling.slow
   const confirm = pending !== null && confirmFor !== null && sameChange(pending, confirmFor)
+  const gone = confirmFor !== null && wasCancelled(flight, confirmFor)
+  const afterDrawn = useAfterDrawn()
   const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
 
   // A screen opened on a status read long ago reads it again.
@@ -585,41 +581,33 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
 
   // What is waiting is not what the confirmation was opened for: the confirmation closes and says so.
   useEffect(() => {
-    if (waiting || !data || confirmFor === null || (data.pending && sameChange(data.pending, confirmFor))) return
+    if (waiting || !data || confirmFor === null || gone || (data.pending && sameChange(data.pending, confirmFor))) return
     setConfirmFor(null)
     setProblem(changeMoved(data.pending !== null))
     focusIfLost(data.pending ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
-  const cancel = async (shown: TargetView): Promise<void> => {
-    const answered = beginAsk('cancel')
+  // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
+  // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusHeld).
+  useLayoutEffect(() => {
+    if (!gone) return
+    setConfirmFor(null)
     setProblem('')
-    const out = await cancelChange(gateway, shown)
-    // Sent again while the first had not answered: once one is taken, what the other says is nothing.
-    if (!answered()) return
-    // A screen that was left cannot say how it ended: the lines do.
-    const left = !box.current || box.current.getClientRects().length === 0
-    if (out.ok) {
-      settleAsks('cancel')
-      recordCancelled(shown)
-      if (left) recordOutcome({ what: 'cancel', ok: true, text: '목표 변경을 취소했습니다.' })
-      setCancelled(shown)
-      setConfirmFor(null)
-      focusOn('target-open')
-      // A read that fails keeps the screen: what was taken is said over it.
-      await session.refresh()
-      target.reload()
-    } else {
-      if (left) recordOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}` })
-      setProblem(out.message)
-      if (out.moved) {
-        setConfirmFor(null)
-        focusOn(out.moved.waiting ? 'target-cancel' : 'target-open')
-        await session.refresh()
-        target.reload()
-      }
-    }
+    focusOn('target-open')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone])
+
+  const cancel = async (shown: TargetView): Promise<void> => {
+    setProblem('')
+    // A screen that was left, or whose sheet was closed, cannot say how it ended: the lines do.
+    const out = await requestCancel(gateway, shown, () => Boolean(box.current?.getClientRects().length))
+    if (!out || out.ok) return
+    setProblem(out.message)
+    const { moved } = out
+    if (!moved) return
+    setConfirmFor(null)
+    afterDrawn(() => focusOn(moved.waiting ? 'target-cancel' : 'target-open'))
   }
 
   if (changing)
@@ -659,11 +647,11 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
           <p className="acct-muted">아직 목표가 없습니다.</p>
         )
       ) : null}
-      {effectiveAt !== undefined ? (
+      {waits ? (
         <div className="phmenu__card phmenu__pending" data-testid="target-pending">
           <p className="phmenu__label">대기 중</p>
           <p>
-            목표 변경이 대기 중입니다. <span className="acct-when">{kstLong(effectiveAt)}</span> <span className="acct-when">(한국 시간)</span>부터 적용됩니다.
+            목표 변경이 대기 중입니다. <span className="acct-when">{kstLong(waits.from)}</span> <span className="acct-when">(한국 시간)</span>부터 적용됩니다.
           </p>
           {pending ? <TargetTable view={pending} /> : null}
           {pending === null ? null : (

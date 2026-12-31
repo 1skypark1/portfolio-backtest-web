@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { focusIfLost, focusNowIfLost, useAfterDrawn } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
-import { requestCancel, requestHalt, waitingChange, type Waiting } from '../../phone/flight'
+import { cancelOnItsWay, requestCancel, requestHalt, waitingChange, wasCancelled, type Waiting } from '../../phone/flight'
 import { useFlight } from '../../phone/useFlight'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { askedAfter } from '../../api/reads'
@@ -69,9 +69,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const { status, gateway } = session
   // A halt on its way, and one the gateway took that the status on the screen does not have yet (flight.ts).
   const flight = useFlight()
-  const { halt, sending, cancelled } = flight
-  // A cancel on its way: nothing promises to keep the change it names meanwhile. A slow one can be sent again.
-  const cancels = flight.asks.filter((ask) => ask.what === 'cancel')
+  const { halt, sending } = flight
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Why there is no plan is in the last check's log row (#190).
@@ -109,22 +107,23 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   }
   const read = target.state.status === 'ready' ? target.state.data : null
   const waits = waitingChange(flight, status, read)
-  const cancelling = cancels.length > 0 ? { slow: cancels.every((ask) => ask.slow), shown: cancels.some((ask) => !ask.change || (waits?.view && sameChange(ask.change, waits.view))) } : null
-  const isCancelled = (change: TargetView): boolean => cancelled.some((one) => sameChange(one, change))
+  // A cancel on its way: nothing promises to keep the change it names meanwhile. A slow one can be sent again.
+  const cancelling = cancelOnItsWay(flight, waits?.view ?? null)
+  const gone = cancelFor !== null && wasCancelled(flight, cancelFor)
   useEffect(() => {
-    if ((cancelling && !cancelling.slow) || !read || cancelFor === null || isCancelled(cancelFor) || (read.pending && sameChange(read.pending, cancelFor))) return
+    if ((cancelling && !cancelling.slow) || !read || cancelFor === null || gone || (read.pending && sameChange(read.pending, cancelFor))) return
     moved(read.pending !== null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read])
   // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
   // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusKept).
   useLayoutEffect(() => {
-    if (cancelFor === null || !isCancelled(cancelFor)) return
+    if (!gone) return
     setCancelFor(null)
     setProblem('')
     focusCard('target-open')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cancelled])
+  }, [gone])
   // Whether this screen can still say how a cancel ended.
   const here = useRef(false)
   useEffect(() => {
