@@ -160,6 +160,9 @@ MemHaltAfter(c) ==
   IF memHalt \/ (c = "lost" /\ Variant # "failed-write-no-halt") THEN {TRUE}
   ELSE IF c = "unanchored" THEN {TRUE} \cup (IF halted THEN {FALSE} ELSE {})
   ELSE {FALSE}
+(* A check that the ledger did not take is tried again, and at its end it drops the memory halts that the ledger has in force already
+   (Core::drop_halts_in_force, #232), also one that another write raised meanwhile. *)
+MemHaltAfterCheck(c) == MemHaltAfter(c) \cup (IF c # "ok" /\ halted THEN {FALSE} ELSE {})
 
 AnotherWriteFails ==  \* any other commit that fails: CHECK, plan events, the owner's other actions
   /\ Faults /\ ~memHalt /\ memHalt' = TRUE
@@ -214,14 +217,14 @@ CheckReadsHoldingsAgain ==  \* broker.holding_quantities and the comparison of j
      ELSE EndCheck                                                               \* SNAPSHOT_INCONSISTENT
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, ghosts>>
 
-CheckWritesSnapshot ==  \* process takes the core lock and commits SNAPSHOT
+CheckWritesSnapshot ==  \* process takes the core lock and commits SNAPSHOT. "unanchored" is two answers here: with only the anchor
+                        \* missing the check goes on (#232), and with a commit that answered with an error it ends
   /\ pc = "observed"
   /\ \E c \in Commits :
        /\ lastSnap' = IF InForce(c) THEN obs ELSE lastSnap
-       /\ memHalt' \in MemHaltAfter(c)
-       /\ IF c = "ok"
-          THEN pc' = "reconcile" /\ UNCHANGED <<obs, seenFill, seenClosed, secondRowFill, deferred>>
-          ELSE EndCheck
+       /\ memHalt' \in MemHaltAfterCheck(c)
+       /\ \/ InForce(c) /\ pc' = "reconcile" /\ UNCHANGED <<obs, seenFill, seenClosed, secondRowFill, deferred>>
+          \/ c # "ok" /\ EndCheck
   /\ UNCHANGED <<firstSeen, broker, order, base, lastOk, blocked, halted, ackDue, ghosts>>
 
 (* order::observed_state *)
@@ -318,7 +321,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                         ELSE listedFill
        IN /\ deferred' = waiting
           /\ firstSeen' \in NextFirstSeen(first)
-          /\ memHalt' \in MemHaltAfter(c)
+          /\ memHalt' \in MemHaltAfterCheck(c)
           /\ IF ~InForce(c)
              THEN UNCHANGED <<ledger, ghosts>>
              ELSE /\ orderFill' = newFill
