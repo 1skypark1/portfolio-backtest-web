@@ -8,7 +8,7 @@
 //! ([`crate::schedule`]) and the flush of halts the ledger could not take earlier ([`Core::flush_system_halts`]).
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
-use crate::core::{CommitError, Core};
+use crate::core::Core;
 use crate::judgment::{
     ChangeWait, FillWaits, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped,
     check_record, closes_to_ask, fill_waits_at_start, judge_observation, judge_plan,
@@ -440,7 +440,7 @@ impl Gateway {
         if let Err(e) = core.commit(at, &stamped.record()) {
             report.halted_by_check = core.memory_halt_codes();
             // not held back in memory when only the anchor failed and the ledger has this halt already
-            if let CommitError::Failed(code) = e
+            if let Some(code) = e.failure_code()
                 && !report.halted_by_check.contains(&code)
             {
                 report.halted_by_check.push(code);
@@ -583,33 +583,23 @@ fn log_halt(codes: &[Code]) {
 }
 
 /// Commits the list of a failed read or of the plan phase, which may raise a system halt: each halt is logged before the commit. One
-/// that the ledger refuses is held back beside the ledger's own, so it is in force although nothing is written: the reads stop (H3),
-/// and a restart keeps it (L3).
+/// that the ledger refuses is in force all the same ([`Core::commit_all`] holds it back), so the reads stop (H3), and a restart keeps
+/// it (L3).
 fn commit_judged(core: &mut Core, now: Millis, events: &[Event]) -> bool {
-    let halts = events.iter().filter_map(|ev| match ev {
-        Event::Halt(h) => Some(h),
-        _ => None,
-    });
-    for h in halts.clone() {
-        log_halt(&h.codes);
-    }
-    let in_force = commit_list(core, now, events);
-    if !in_force {
-        for h in halts.filter(|h| h.order_ids.is_none()) {
-            core.hold_back_halts(&h.codes);
+    for ev in events {
+        if let Event::Halt(h) = ev {
+            log_halt(&h.codes);
         }
     }
-    in_force
+    commit_list(core, now, events)
 }
 
-/// Commits one judgment's list in one ledger transaction (section 8.11 L3). Returns whether the list is in force: committed,
-/// or committed with only the anchor write failing. A list that is not in the ledger is a memory halt with the ledger's code. A halt
-/// in the list is not held back here: the reconcile's names orders, and its `RECONCILE` was refused with it, so the next check judges
-/// the same again.
+/// Commits one judgment's list in one ledger transaction (section 8.11 L3). Returns whether the list is in force: recorded, or in
+/// the ledger although the write reported a failure ([`crate::core::CommitError::in_view`]).
 fn commit_list(core: &mut Core, now: Millis, events: &[Event]) -> bool {
     if events.is_empty() {
         return true;
     }
-    let head = core.view.head_seq;
-    core.commit_all(now, events).is_ok() || core.view.head_seq != head
+    core.commit_all(now, events)
+        .map_or_else(|e| e.in_view(), |_| true)
 }

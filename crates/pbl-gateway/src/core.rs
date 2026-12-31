@@ -30,13 +30,48 @@ impl StartError {
     }
 }
 
-#[derive(Debug)]
+/// What a commit answers when the list is not surely recorded. `Ok` is the one answer that means durably recorded: committed and
+/// anchored (L3, O2). Each other case leaves a different ledger behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitError {
-    /// The write failed; the process is halted in memory with this code until it can be written (L3, L6).
-    Failed(Code),
+    /// The list is committed and only its anchor write failed: the next start finds it (L3, L5). The write failure is a halt.
+    Unanchored,
+    /// The commit answered with an error, with this halt code, although the list is in the ledger file. It is not sure until a
+    /// later commit succeeds (L5, #196).
+    Unsure(Code),
+    /// The ledger does not show the list: nothing of it is recorded as far as this process can tell.
+    Rejected(Rejection),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// The ledger refused the write; the process is halted in memory with this code until it can be written (L3, L6).
+    Ledger(Code),
+    /// An event of the list does not encode.
     Encode,
     /// A `RESUME` was not written, because the halts it lifts could not be put in the file for the next start (L3).
     HaltsNotKept,
+}
+
+impl CommitError {
+    /// The list is in the ledger file and the view has folded it, so it is in force. It says nothing about durability.
+    pub fn in_view(&self) -> bool {
+        match self {
+            CommitError::Unanchored | CommitError::Unsure(_) => true,
+            CommitError::Rejected(_) => false,
+        }
+    }
+
+    /// The halt code of the ledger failure behind this answer, if there was one.
+    pub fn failure_code(&self) -> Option<Code> {
+        match self {
+            CommitError::Unanchored => Some(Code::LedgerWriteFailed),
+            CommitError::Unsure(code) | CommitError::Rejected(Rejection::Ledger(code)) => {
+                Some(*code)
+            }
+            CommitError::Rejected(Rejection::Encode | Rejection::HaltsNotKept) => None,
+        }
+    }
 }
 
 pub fn ledger_error_code(e: &LedgerError) -> Code {
@@ -144,22 +179,22 @@ impl Core {
         self.ledger.verify().is_ok()
     }
 
-    /// Append one event; see [`Core::commit_all`] for what an `Err` leaves behind.
+    /// Append one event; see [`Core::commit_all`] for what each answer leaves behind.
     pub fn commit(&mut self, now: Millis, ev: &Event) -> Result<u64, CommitError> {
         let seqs = self.commit_all(now, std::slice::from_ref(ev))?;
         Ok(seqs[0])
     }
 
     /// Append one decision's events (a check judgment's or an owner action's), in order, in one ledger transaction (section
-    /// 8.11 L3), and fold them into the view once that transaction is committed. Returns their `seq`s. An event that does not
-    /// encode is `Encode` and nothing is written. On `Failed` the error code is in [`Core::all_halt_codes`] and either
-    /// nothing was recorded and the view is unchanged, or the whole list was committed anyway (only the anchor write failed,
-    /// or the commit reported an error after its frame reached the disk); then the view folds the list too, as the next start
-    /// would, so a committed `HALT` and its `orderIds` are in force even after [`Core::flush_system_halts`] clears the memory
-    /// halt.
+    /// 8.11 L3), and fold them into the view once that transaction is committed. Returns their `seq`s, which says that the list is
+    /// durably recorded. Every other answer is a [`CommitError`]. A ledger failure's code is in [`Core::all_halt_codes`]. With
+    /// `Unanchored` and `Unsure` the whole list is in the ledger and the view folds it, as the next start would, so a committed
+    /// `HALT` and its `orderIds` are in force even after [`Core::flush_system_halts`] clears the memory halt. With `Rejected`
+    /// the view is unchanged, and a system halt of the list that names no orders is held back in memory
+    /// ([`Core::hold_back_halts`]). The owner's halt is not: its refusal is the answer.
     ///
     /// A `RESUME` lifts its halts only when it is surely committed (L3). They are in the file before it is written, or it is not
-    /// written (`HaltsNotKept`). When its commit reports a failure they stay in force, whatever the ledger says now or at the next
+    /// written (`Rejected(HaltsNotKept)`). When its commit reports a failure they stay in force, whatever the ledger says now or at the next
     /// start: in the view when the `RESUME` is not in the ledger, and in memory when it is, until the next flush writes them again.
     pub fn commit_all(&mut self, now: Millis, evs: &[Event]) -> Result<Vec<u64>, CommitError> {
         let unsettled_before = self.unsettled.clone();
@@ -168,7 +203,7 @@ impl Core {
         let answer = if lifted.is_empty() || self.keep_held_halts() {
             self.append_and_fold(now, evs)
         } else {
-            Err(CommitError::HaltsNotKept)
+            Err(CommitError::Rejected(Rejection::HaltsNotKept))
         };
         // The RESUME was not tried, or it is committed and only its anchor failed: the file need not hold what it lifts.
         if matches!(answer, Err(_) | Ok((_, Err(LedgerError::AnchorFailed(_))))) {
@@ -192,8 +227,19 @@ impl Core {
                     .extend(halts.flatten().filter(|c| can_be_held(**c)));
             }
             self.raise_write_failure(code, stored);
-            Err(CommitError::Failed(code))
+            Err(match e {
+                LedgerError::AnchorFailed(_) if stored => CommitError::Unanchored,
+                _ if stored => CommitError::Unsure(code),
+                _ => CommitError::Rejected(Rejection::Ledger(code)),
+            })
         });
+        if matches!(result, Err(CommitError::Rejected(_))) {
+            let halts = evs.iter().filter_map(|ev| match ev {
+                Event::Halt(h) if h.by == HaltBy::System && h.order_ids.is_none() => Some(&h.codes),
+                _ => None,
+            });
+            self.hold_back_halts(&halts.flatten().copied().collect::<Vec<_>>());
+        }
         self.keep_held_halts();
         result
     }
@@ -218,7 +264,7 @@ impl Core {
             .iter()
             .map(|ev| ev.to_parts())
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| CommitError::Encode)?;
+            .map_err(|_| CommitError::Rejected(Rejection::Encode))?;
         let new: Vec<NewEvent<'_>> = parts
             .iter()
             .map(|(kind, v, payload)| NewEvent {
@@ -252,9 +298,9 @@ impl Core {
         }
     }
 
-    /// Keeps halts that the ledger refused in force in memory, like the failure that [`Core::commit_all`] raised for them. Not for
-    /// a halt that names orders: [`Core::flush_system_halts`] writes the codes alone, and without its orders such a halt cannot be
-    /// lifted (L8, O10).
+    /// Keeps halts that the ledger refused in force in memory, like the failure raised for them. [`Core::commit_all`] does this
+    /// for the system halts it rejects; not for a halt that names orders, as [`Core::flush_system_halts`] writes the codes alone,
+    /// and without its orders such a halt cannot be lifted (L8, O10).
     pub fn hold_back_halts(&mut self, codes: &[Code]) {
         self.memory_halts.extend(codes);
         self.keep_held_halts();

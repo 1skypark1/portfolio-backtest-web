@@ -6,7 +6,7 @@
 //! and the ledger takes an earlier time for a clock that ran back (L6).
 
 use crate::broker::ReadFail;
-use crate::core::{CommitError, Core};
+use crate::core::{CommitError, Core, Rejection};
 use crate::engine::{CheckReport, Gateway};
 use crate::judgment::{ack_window, note_listed_fill};
 use crate::schedule::CheckKind;
@@ -68,11 +68,13 @@ fn commit_action(core: &mut Core, now: Millis, events: &[Event]) -> Result<(), R
     core.commit_all(now, events)
         .map(|_| ())
         .map_err(|e| match e {
-            CommitError::HaltsNotKept => Refusal {
+            CommitError::Rejected(Rejection::HaltsNotKept) => Refusal {
                 code: None,
                 reason: "halts-file-write-failed",
             },
-            CommitError::Failed(_) | CommitError::Encode => Refusal {
+            CommitError::Unanchored
+            | CommitError::Unsure(_)
+            | CommitError::Rejected(Rejection::Ledger(_) | Rejection::Encode) => Refusal {
                 code: Some(Code::LedgerWriteFailed),
                 reason: "ledger-write-failed",
             },

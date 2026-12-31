@@ -2,12 +2,14 @@
 //! view only after that commit. Mid-batch insert failures and process kills are covered by the ledger crate's own tests.
 
 mod common;
+#[path = "common/sqlite_fault.rs"]
+mod sqlite_fault;
 
 use common::{T0, create_ledger, tempdir};
 use pbl_account::code::Code;
-use pbl_account::event::{CheckEvent, Event, Halt, HaltBy};
+use pbl_account::event::{CheckEvent, Event, Halt, HaltBy, Resume};
 use pbl_account::time::Millis;
-use pbl_gateway::core::{CommitError, Core};
+use pbl_gateway::core::{CommitError, Core, Rejection};
 
 fn judgment() -> Vec<Event> {
     vec![
@@ -69,10 +71,11 @@ fn a_list_the_ledger_refuses_writes_nothing_folds_nothing_and_halts_in_memory() 
     let e = core
         .commit_all(Millis(253_402_300_800_000), &judgment())
         .unwrap_err();
-    assert!(
-        matches!(e, CommitError::Failed(Code::LedgerWriteFailed)),
-        "got {e:?}"
+    assert_eq!(
+        e,
+        CommitError::Rejected(Rejection::Ledger(Code::LedgerWriteFailed))
     );
+    assert!(!e.in_view());
     assert_eq!(core.tip(), tip);
     assert_eq!(core.view.head_seq, 1);
     assert!(!core.view.halted());
@@ -94,10 +97,8 @@ fn an_anchor_failure_after_the_commit_folds_the_committed_list_and_halts_with_le
     let e = core
         .commit_all(Millis(T0 + 1_000), &judgment())
         .unwrap_err();
-    assert!(
-        matches!(e, CommitError::Failed(Code::LedgerWriteFailed)),
-        "got {e:?}"
-    );
+    assert_eq!(e, CommitError::Unanchored);
+    assert!(e.in_view());
     assert_eq!(core.tip().0, 4);
     assert_eq!(core.view.head_seq, 4);
     assert_eq!(core.view.halt_codes(), vec![Code::UnknownOrder]);
@@ -127,6 +128,79 @@ fn an_anchor_failure_after_the_commit_folds_the_committed_list_and_halts_with_le
         replayed, live_codes,
         "the live view is what a restart folds"
     );
+}
+
+/// L5, #196: the commit answered with an error although its frame reached the file. That is not the same as an anchor failure:
+/// the list is not sure until a later commit succeeds.
+#[test]
+fn a_commit_that_reports_an_error_although_the_list_is_in_the_file_answers_unsure() {
+    sqlite_fault::install();
+    let mut core = opened("commit-unsure");
+    let e = sqlite_fault::with("CHECK", sqlite_fault::Fault::Landed, || {
+        core.commit_all(Millis(T0 + 1_000), &judgment())
+    })
+    .unwrap_err();
+    assert_eq!(e, CommitError::Unsure(Code::LedgerWriteFailed));
+    assert!(e.in_view());
+    assert_eq!(core.view.head_seq, 4);
+    assert_eq!(core.memory_halt_codes(), vec![Code::LedgerWriteFailed]);
+}
+
+fn halt(by: HaltBy, order_ids: Option<Vec<String>>, code: Code) -> Event {
+    Event::Halt(Halt {
+        codes: vec![code],
+        by,
+        order_ids,
+    })
+}
+
+/// L3: a system halt that the ledger refuses is in force although nothing is written. A halt that names orders is not held back
+/// (L8, O10), and neither is the owner's, which is answered with the refusal.
+#[test]
+fn a_refused_system_halt_is_held_back_and_a_halt_with_orders_or_of_the_owner_is_not() {
+    let beyond = Millis(253_402_300_800_000);
+    for (ev, held) in [
+        (halt(HaltBy::System, None, Code::IpNotAllowed), true),
+        (
+            halt(
+                HaltBy::System,
+                Some(vec!["synthetic-order-1".into()]),
+                Code::UnknownOrder,
+            ),
+            false,
+        ),
+        (halt(HaltBy::OwnerPhone, None, Code::OwnerHalt), false),
+        (halt(HaltBy::OwnerMac, None, Code::OwnerHalt), false),
+    ] {
+        let mut core = opened("commit-held");
+        assert!(core.commit(beyond, &ev).is_err());
+        let mut want = vec![Code::LedgerWriteFailed];
+        if let Event::Halt(h) = &ev
+            && held
+        {
+            want.extend(&h.codes);
+        }
+        want.sort();
+        assert_eq!(core.memory_halt_codes(), want, "{ev:?}");
+    }
+}
+
+/// A `RESUME` whose halts cannot be put in the file is not written, and the answer says why.
+#[test]
+fn a_resume_without_the_halts_file_is_rejected_with_that_reason() {
+    let mut core = opened("commit-no-file");
+    core.commit(
+        Millis(T0 + 1),
+        &halt(HaltBy::System, None, Code::IpNotAllowed),
+    )
+    .unwrap();
+    std::fs::create_dir(core.dir().join("ledger.halts.tmp")).unwrap();
+    let resume = Event::Resume(Resume {
+        codes: vec![Code::IpNotAllowed],
+    });
+    let e = core.commit(Millis(T0 + 2), &resume).unwrap_err();
+    assert_eq!(e, CommitError::Rejected(Rejection::HaltsNotKept));
+    assert_eq!(core.view.head_seq, 2);
 }
 
 #[test]
