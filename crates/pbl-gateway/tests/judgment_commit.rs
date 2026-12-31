@@ -18,7 +18,7 @@ use pbl_account::snapshot::{
 };
 use pbl_account::time::Millis;
 use pbl_gateway::broker::{FillInfo, OrderLists};
-use pbl_gateway::core::{CommitError, Core};
+use pbl_gateway::core::{CommitError, Core, Rejection};
 use pbl_gateway::judgment::{ReconcileJudgmentInput, closes_to_ask, judge_reconcile};
 use pbl_gateway::nytime;
 use std::collections::BTreeMap;
@@ -219,7 +219,7 @@ fn a_manual_match_judgment_the_ledger_refuses_leaves_nothing_of_it() {
         .commit_all(Millis(253_402_300_800_000), &events)
         .unwrap_err();
     assert!(
-        matches!(e, CommitError::Failed(Code::LedgerWriteFailed)),
+        e == CommitError::Rejected(Rejection::Ledger(Code::LedgerWriteFailed)),
         "{e:?}"
     );
     assert_eq!(core.tip(), tip);
