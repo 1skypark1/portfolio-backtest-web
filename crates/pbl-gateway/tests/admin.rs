@@ -2,6 +2,8 @@
 //! replay (D5, P1).
 
 mod common;
+#[path = "common/sqlite_fault.rs"]
+mod sqlite_fault;
 
 use common::*;
 use pbl_account::admin::{Request, Response, Secret};
@@ -531,4 +533,162 @@ async fn approving_a_revoked_credential_again_is_refused() {
     );
     assert_eq!(s.w.h.count("PASSKEY_ENROLLED"), 1, "only the first one");
     assert!(!can_login(&s, "cred-1").await);
+}
+
+/// The four answers a ledger commit can give (section 8.11 L3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Write {
+    Recorded,
+    Unanchored,
+    Unsure,
+    Refused,
+}
+
+const WRITES: [Write; 4] = [
+    Write::Recorded,
+    Write::Unanchored,
+    Write::Unsure,
+    Write::Refused,
+];
+
+impl Write {
+    /// Runs `f`, whose commit of the event `kind` ends this way. The anchor stays blocked afterwards.
+    fn during<T>(self, h: &Harness, kind: &'static str, f: impl FnOnce() -> T) -> T {
+        match self {
+            Write::Recorded => f(),
+            Write::Unanchored => {
+                block_anchor(h);
+                f()
+            }
+            Write::Unsure => sqlite_fault::with(kind, sqlite_fault::Fault::Landed, f),
+            Write::Refused => sqlite_fault::with(kind, sqlite_fault::Fault::Refused, f),
+        }
+    }
+
+    fn halts(self) -> Vec<Code> {
+        match self {
+            Write::Recorded => vec![],
+            _ => vec![Code::LedgerWriteFailed],
+        }
+    }
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Runtime::new().unwrap()
+}
+
+/// Starts the real service on the folder of a gateway whose runtime is gone, and returns whether `id` is active there. The anchor
+/// can be written again: a start that cannot bring a late anchor up to date is refused.
+fn active_after_a_start(dir: &std::path::Path, now_ms: i64, id: &str) -> bool {
+    let _ = std::fs::remove_dir(dir.join("ledger.anchor.tmp"));
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net","bind":"127.0.0.1:0"}"#,
+    )
+    .unwrap();
+    runtime().block_on(async {
+        // the threads of the earlier gateway let go of its locks a moment later
+        for _ in 0..100 {
+            let started = pbl_gateway::run::start(pbl_gateway::run::Options {
+                dir: dir.to_path_buf(),
+                keys: Arc::new(pbl_gateway::keys::MemoryKeyStore::default()),
+                clock: Arc::new(pbl_gateway::clock::ManualGwClock::new(now_ms)),
+                broker_factory: None,
+                sockets: handed_socket(),
+            })
+            .await;
+            match started {
+                Ok(running) => {
+                    let active = running.app.auth.is_active(id);
+                    running.stop();
+                    return active;
+                }
+                Err(Code::LedgerWriteFailed | Code::TokenLockHeld) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await
+                }
+                Err(c) => panic!("the next start was refused: {c:?}"),
+            }
+        }
+        panic!("the locks of the earlier gateway were never released");
+    })
+}
+
+/// Registers `cred-1` on the phone and approves its fingerprint while the ledger write ends as `write` says.
+async fn register_and_approve(s: &Sock, write: Write) -> Response {
+    let Response::EnrollCode { code, .. } = s.call(Request::PasskeyEnrollCode {}).await else {
+        panic!()
+    };
+    assert_eq!(phone_registers(s, code.expose(), "cred-1").await, 204);
+    write.during(&s.w.h, "PASSKEY_ENROLLED", || {
+        admin::approve_enrollment(&s.w.app, "d9b9-0742-146d-c286")
+    })
+}
+
+/// W3a: an approval that the ledger committed is in force, also when only the anchor failed (L3). One that is not surely
+/// recorded is not, now or after a restart. Every failed write halts.
+#[test]
+fn an_approval_is_in_force_only_when_the_ledger_committed_it() {
+    sqlite_fault::install();
+    for write in WRITES {
+        let committed = matches!(write, Write::Recorded | Write::Unanchored);
+        let (dir, now) = runtime().block_on(async {
+            let s = start_admin(fixed()).await;
+            let answer = register_and_approve(&s, write).await;
+            if committed {
+                assert_eq!(answer, Response::Ok {}, "{write:?}");
+            } else {
+                assert!(
+                    matches!(&answer, Response::Refused { code: Some(Code::LedgerWriteFailed), reason }
+                        if reason == "ledger-write-failed"),
+                    "{write:?}: {answer:?}"
+                );
+            }
+            assert_eq!(can_login(&s, "cred-1").await, committed, "{write:?}");
+            assert_eq!(s.w.h.halt_codes(), write.halts(), "{write:?}");
+            (s.w.h.dir.clone(), s.w.h.clock_ms())
+        });
+        assert_eq!(
+            active_after_a_start(&dir, now + 1_000, "cred-1"),
+            committed,
+            "{write:?}, after a restart"
+        );
+    }
+}
+
+/// A revocation holds whatever the ledger answers: at once, against a new approval of the same credential, and after a restart.
+#[test]
+fn a_revoked_passkey_stays_unusable_whatever_the_ledger_answers() {
+    sqlite_fault::install();
+    for write in WRITES {
+        let (dir, now) = runtime().block_on(async {
+            let s = start_admin(fixed()).await;
+            let cookie = s.w.login().await;
+            let socket = Admin {
+                app: s.w.app.clone(),
+                keys: s.keys.clone(),
+            };
+            let answer = write.during(&s.w.h, "PASSKEY_REVOKED", || {
+                socket.handle(Request::PasskeyRevoke {
+                    credential_id: "cred-1".into(),
+                })
+            });
+            assert_eq!(answer == Response::Ok {}, write == Write::Recorded, "{write:?}");
+            assert_eq!(s.w.h.halt_codes(), write.halts(), "{write:?}");
+            let status = s.w.req("GET", "/api/v1/status", Some(&cookie), None).await;
+            assert_eq!(status.status, 401, "{write:?}");
+            assert!(!can_login(&s, "cred-1").await, "{write:?}");
+
+            let again = register_and_approve(&s, Write::Recorded).await;
+            assert!(
+                matches!(&again, Response::Refused { reason, .. } if reason == "credential-revoked"),
+                "{write:?}: {again:?}"
+            );
+            assert!(!can_login(&s, "cred-1").await, "{write:?}");
+            (s.w.h.dir.clone(), s.w.h.clock_ms())
+        });
+        assert!(
+            !active_after_a_start(&dir, now + 1_000, "cred-1"),
+            "{write:?}, after a restart"
+        );
+    }
 }

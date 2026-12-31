@@ -4,6 +4,7 @@
 //! Who may connect is decided twice: the folder is 0700 and the socket 0600, and every connection's peer user id must be the
 //! one that owns the folder. Every request is answered with one line and the connection closes.
 
+use crate::core::CommitError;
 use crate::engine::Gateway;
 use crate::http::App;
 use crate::shadow;
@@ -47,7 +48,8 @@ fn from_refusal(r: crate::ops::Refusal) -> Response {
 }
 
 /// Activates the passkey waiting for approval when `fingerprint` is the one the owner was shown (SEC2). The ledger records it
-/// before it can be used; a revoked credential is not brought back.
+/// before it can be used; a revoked credential is not brought back. An approval of which only the anchor failed is committed (L3),
+/// so it is in force and the halt tells of the failure. One that is unsure or rejected is refused and activates nothing.
 pub fn approve_enrollment(app: &App, fingerprint: &str) -> Response {
     // the expiry is judged at the time of the request, not after a wait for the core lock
     let asked_at = app.gw.clock.now();
@@ -61,16 +63,17 @@ pub fn approve_enrollment(app: &App, fingerprint: &str) -> Response {
     {
         let mut core = app.gw.core.lock().unwrap();
         let now = app.gw.clock.now(); // under the lock, like the actions in `ops`
-        if core
-            .commit(
-                now,
-                &Event::PasskeyEnrolled(CredentialRef {
-                    credential_id: cred.id.clone(),
-                }),
-            )
-            .is_err()
-        {
-            return refused(Some(Code::LedgerWriteFailed), "ledger-write-failed");
+        let recorded = core.commit(
+            now,
+            &Event::PasskeyEnrolled(CredentialRef {
+                credential_id: cred.id.clone(),
+            }),
+        );
+        match recorded {
+            Ok(_) | Err(CommitError::Unanchored) => {}
+            Err(CommitError::Unsure(_) | CommitError::Rejected(_)) => {
+                return refused(Some(Code::LedgerWriteFailed), "ledger-write-failed");
+            }
         }
     }
     app.auth.add_cred(cred);

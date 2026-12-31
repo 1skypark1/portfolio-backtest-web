@@ -2,6 +2,8 @@
 //! No test here gives the service broker keys: with keys it would call the real broker host.
 
 mod common;
+#[path = "common/sqlite_fault.rs"]
+mod sqlite_fault;
 
 use common::*;
 use pbl_account::code::Code;
@@ -627,6 +629,62 @@ async fn every_start_revokes_all_sessions_and_writes_it_down() {
     assert_eq!(second.app.auth.session_count(), 0);
     assert_eq!(revoked(&second), 2);
     second.stop();
+}
+
+/// W3: the start log says that the revocation of the sessions is not written only when the ledger does not have it. The test runs
+/// itself again as a child for each answer of the commit, to read its stderr.
+#[test]
+fn the_start_log_says_not_written_only_when_the_revocation_is_not_in_the_ledger() {
+    const NAME: &str =
+        "the_start_log_says_not_written_only_when_the_revocation_is_not_in_the_ledger";
+    const CHILD: &str = "PBL_TEST_START_LOG_CHILD";
+    let Ok(write) = std::env::var(CHILD) else {
+        for (write, not_written) in [
+            ("recorded", false),
+            ("unanchored", false),
+            ("unsure", false),
+            ("refused", true),
+        ] {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([NAME, "--exact", "--nocapture"])
+                .env(CHILD, write)
+                .output()
+                .unwrap();
+            let text = [out.stdout, out.stderr].concat();
+            let text = String::from_utf8_lossy(&text);
+            assert!(out.status.success(), "{write}: {text}");
+            assert!(text.contains("START NO_KEYS"), "{write}: {text}");
+            assert_eq!(
+                text.contains("START SESSIONS_REVOKED_NOT_WRITTEN"),
+                not_written,
+                "{write}: {text}"
+            );
+        }
+        return;
+    };
+    sqlite_fault::install();
+    let dir = ready("log");
+    // one thread, so that the fault is armed on the thread that starts the service
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let start = || rt.block_on(run::start(opts(&dir))).expect("start");
+    let running = match write.as_str() {
+        "unanchored" => {
+            std::fs::create_dir(dir.join("ledger.anchor.tmp")).unwrap();
+            start()
+        }
+        "unsure" => sqlite_fault::with("SESSIONS_REVOKED", sqlite_fault::Fault::Landed, start),
+        "refused" => sqlite_fault::with("SESSIONS_REVOKED", sqlite_fault::Fault::Refused, start),
+        _ => start(),
+    };
+    {
+        let core = running.gw.core.lock().unwrap();
+        assert_eq!(core.view.sessions_revoked_at.is_some(), write != "refused");
+        assert_eq!(core.is_halted(), write != "recorded");
+    }
+    running.stop();
 }
 
 /// Starts on a folder a gateway was just stopped on. `stop` aborts the tasks; the token lock (held through the admin task)
