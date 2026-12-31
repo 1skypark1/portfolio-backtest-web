@@ -312,7 +312,8 @@ async fn h3_owner_reads_stop_with_the_halt() {
     let r = tokio::task::spawn_blocking(move || gw.ack_order("x"))
         .await
         .unwrap();
-    assert_eq!(r.unwrap_err().reason, "reads-stopped");
+    // there is nothing to ack, which is said before the broker is opened; nothing is read either way
+    assert_eq!(r.unwrap_err().reason, "nothing-to-ack");
     assert_eq!(h.ctl.requests().len(), before);
 }
 
@@ -358,7 +359,7 @@ async fn a_revocation_on_the_chain_holds_after_a_restart_even_if_the_file_lost_i
 #[tokio::test(flavor = "multi_thread")]
 async fn without_keys_the_beat_writes_no_noise() {
     let h = start(fixed()).await;
-    *h.gw.broker.write().unwrap() = None;
+    h.gw.disconnect_broker();
     for _ in 0..20 {
         let gw = h.gw.clone();
         tokio::task::spawn_blocking(move || gw.tick())

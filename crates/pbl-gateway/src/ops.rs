@@ -9,6 +9,7 @@ use crate::broker::ReadFail;
 use crate::core::{CommitError, Core, Rejection};
 use crate::engine::{CheckReport, Gateway};
 use crate::judgment::{ack_window, note_listed_fill};
+use crate::reading::ReadStops;
 use crate::schedule::CheckKind;
 use crate::view::PendingTarget;
 use pbl_account::code::Code;
@@ -229,9 +230,6 @@ impl Gateway {
         // one reader/writer of the order state at a time: a check that read its lists before this rebase must not commit after it
         let _gate = self.check_gate.lock().unwrap();
         let now = self.clock.now();
-        if let Some(c) = self.reads_stopped() {
-            return refuse(Some(c), "reads-stopped");
-        }
         let (targets, rec, window) = {
             let core = self.core.lock().unwrap();
             let targets = core.view.halt.ack_targets(order_id);
@@ -244,18 +242,11 @@ impl Gateway {
         if targets.is_empty() {
             return refuse(None, "nothing-to-ack");
         }
-        let Some(broker) = self.broker.read().unwrap().clone() else {
-            return refuse(Some(Code::BrokerUnavailable), "no-broker");
-        };
+        let broker = self.open_reads().map_err(|d| d.refusal("read-failed"))?;
         let read_failed = |f: ReadFail| Refusal {
             code: Some(f.code()),
             reason: "read-failed",
         };
-        // like a check: before the first one after a start the broker client holds no token
-        let token = self.token.lock().unwrap().clone();
-        if let Some(t) = token {
-            t.authenticate().map_err(read_failed)?;
-        }
         let lists = broker
             .orders(&window.from_kst, &window.to_kst, &*self.clock)
             .map_err(read_failed)?;
@@ -370,16 +361,15 @@ impl Gateway {
             resume_check(&core.view.halt, codes, &all_true).map_err(map_refusal)?;
         }
         // H5: one new token, and only with the owner's confirmation
-        if codes.contains(&Code::AuthInvalid) {
-            let token = self.token.lock().unwrap().clone();
-            if let Some(t) = token {
-                t.reissue_after_auth_invalid().map_err(|c| Refusal {
-                    code: Some(c),
-                    reason: "reissue-failed",
-                })?;
-            }
+        if codes.contains(&Code::AuthInvalid)
+            && let Some(t) = self.token_control()
+        {
+            t.reissue_after_auth_invalid().map_err(|c| Refusal {
+                code: Some(c),
+                reason: "reissue-failed",
+            })?;
         }
-        let report = self.run_check_inner(CheckKind::Owner, true);
+        let report = self.run_check_inner(CheckKind::Owner, ReadStops::PassForResume);
         if report.skipped {
             return refuse(
                 report

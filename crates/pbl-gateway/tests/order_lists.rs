@@ -52,7 +52,8 @@ async fn connected() -> Harness {
 
 /// `Broker::orders` over the days around `T0`.
 async fn read_lists(h: &Harness) -> OrderLists {
-    let broker = h.gw.broker.read().unwrap().clone().unwrap();
+    // a token is asked over blocking HTTP
+    let broker = tokio::task::block_in_place(|| h.gw.open_reads()).unwrap();
     let clock = h.clock.clone();
     tokio::task::spawn_blocking(move || broker.orders("2026-11-01", "2026-11-06", &*clock))
         .await

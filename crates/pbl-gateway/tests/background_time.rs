@@ -219,7 +219,7 @@ async fn a_check_that_makes_no_read_announces_the_halt_it_wrote() {
             let mut core = h.gw.core.lock().unwrap();
             core.commit(Millis(T0), &Event::Halt(halt)).unwrap();
         } else {
-            *h.gw.broker.write().unwrap() = None;
+            h.gw.disconnect_broker();
         }
         hold_back_a_halt(&mut h.gw.core.lock().unwrap());
 

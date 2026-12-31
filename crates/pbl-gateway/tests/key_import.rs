@@ -80,10 +80,7 @@ async fn a_second_import_stores_the_new_keys_and_asks_for_a_restart() {
     let seen = Arc::new(Mutex::new(Vec::new()));
 
     let running = start_service(&dir, keys.clone(), fake.base_url(), seen.clone()).await;
-    assert!(
-        running.gw.broker.read().unwrap().is_none(),
-        "no keys, no client"
-    );
+    assert!(!running.gw.broker_connected(), "no keys, no client");
 
     // a build that fails does not give the token lock away: this process still holds it and the next import can succeed
     let r = admin::call(&dir, &import("id-broken", "x")).await.unwrap();
@@ -92,7 +89,7 @@ async fn a_second_import_stores_the_new_keys_and_asks_for_a_restart() {
         TokenLock::acquire(&dir.join("token.lock")).is_err(),
         "still held by the service"
     );
-    assert!(running.gw.broker.read().unwrap().is_none());
+    assert!(!running.gw.broker_connected());
     seen.lock().unwrap().clear();
 
     // the first import brings the client up at once
@@ -100,7 +97,7 @@ async fn a_second_import_stores_the_new_keys_and_asks_for_a_restart() {
         .await
         .unwrap();
     assert_eq!(r, Response::Ok {});
-    assert!(running.gw.broker.read().unwrap().is_some());
+    assert!(running.gw.broker_connected());
     assert_eq!(keys.load_toss().unwrap().unwrap().0, "id-one");
 
     // a later import (the yearly renewal): stored, not applied, and the answer says a restart is needed
@@ -130,7 +127,7 @@ async fn a_second_import_stores_the_new_keys_and_asks_for_a_restart() {
     // the restart builds the client from the stored keys
     running.shutdown().await;
     let running = start_service(&dir, keys.clone(), fake.base_url(), seen.clone()).await;
-    assert!(running.gw.broker.read().unwrap().is_some());
+    assert!(running.gw.broker_connected());
     assert_eq!(seen.lock().unwrap().as_slice(), ["id-one", "id-two"]);
     running.shutdown().await;
     assert_eq!(fake.control().post_order_count(), 0);

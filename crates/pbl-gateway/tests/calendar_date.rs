@@ -624,7 +624,8 @@ async fn a_holiday_answered_with_the_next_business_day_is_learned_once() {
 // The fake's calendar through the real client (row 1), and the shape check (row 16)
 
 fn api(h: &Harness) -> std::sync::Arc<pbl_gateway::broker::Broker> {
-    h.gw.broker.read().unwrap().clone().unwrap()
+    // a token is asked over blocking HTTP
+    tokio::task::block_in_place(|| h.gw.open_reads()).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -6,7 +6,7 @@
 //! failed read records, whether the observation is used and every ledger event of the check are decided by the judgment. The
 //! loop keeps the order of the reads and the phases, the plan-id randomness it hands the plan judgment, the check schedule
 //! ([`crate::schedule`]) and the flush of halts the ledger could not take earlier ([`Core::flush_system_halts`]).
-use crate::broker::{Broker, Observation, OrderLists, ReadFail};
+use crate::broker::{Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
@@ -15,6 +15,7 @@ use crate::judgment::{
     judge_read_failure, judge_reads, judge_reconcile, judge_settlement, judge_target, may_notify,
 };
 use crate::push::PushOut;
+use crate::reading::{BrokerLink, ReadDenied, ReadStops};
 use crate::schedule::{CheckKind, SchedState, Timing};
 use crate::settings::Settings;
 use pbl_account::code::Code;
@@ -26,7 +27,7 @@ use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
 pub trait TokenControl: Send + Sync {
@@ -77,8 +78,7 @@ pub struct Gateway {
     /// reads it first without that lock, as a halt can get the lock before a resume that waits for it. In memory: a restart ends
     /// the resume too.
     pub(crate) owner_halt_requests: AtomicU64,
-    pub broker: RwLock<Option<Arc<Broker>>>,
-    pub token: Mutex<Option<Arc<dyn TokenControl>>>,
+    pub(crate) link: BrokerLink,
     pub clock: Arc<dyn GwClock>,
     pub settings: Settings,
     pub push: Arc<dyn PushOut>,
@@ -115,8 +115,7 @@ impl Gateway {
         Gateway {
             core: Mutex::new(core),
             owner_halt_requests: AtomicU64::new(0),
-            broker: RwLock::new(None),
-            token: Mutex::new(None),
+            link: BrokerLink::default(),
             clock,
             settings,
             push,
@@ -162,11 +161,6 @@ impl Gateway {
             }
         }
         self.send_notifications(notify);
-    }
-
-    pub fn set_broker(&self, broker: Arc<Broker>, token: Option<Arc<dyn TokenControl>>) {
-        *self.broker.write().unwrap() = Some(broker);
-        *self.token.lock().unwrap() = token;
     }
 
     pub fn timing(&self, cfg: &Config) -> Timing {
@@ -250,12 +244,11 @@ impl Gateway {
 
     /// One check. Never panics on a broker answer; every outcome ends in ledger events (or, when reads are stopped, nothing).
     pub fn run_check(&self, kind: CheckKind) -> CheckReport {
-        self.run_check_inner(kind, false)
+        self.run_check_inner(kind, ReadStops::Obey)
     }
 
-    /// `ignore_stops` is for the owner's resume: after `IP_NOT_ALLOWED` or `AUTH_INVALID` the read that proves the cause is gone
-    /// is the one read H3 otherwise forbids.
-    pub(crate) fn run_check_inner(&self, kind: CheckKind, ignore_stops: bool) -> CheckReport {
+    /// `stops` says whether a halt that stops the reads stops this check ([`ReadStops`]).
+    pub(crate) fn run_check_inner(&self, kind: CheckKind, stops: ReadStops) -> CheckReport {
         let _gate = self.check_gate.lock().unwrap();
         let mut notify = Vec::new();
 
@@ -269,24 +262,27 @@ impl Gateway {
             let reads = judge_reads(&core.view, &core.all_halt_codes(), &waits, now);
             (now, reads)
         };
-        if reads.stopped && !ignore_stops {
-            self.send_notifications(notify);
-            return CheckReport {
-                skipped: true,
-                ..Default::default()
-            };
-        }
-        let broker = self.broker.read().unwrap().clone();
-        let Some(broker) = broker else {
-            // no keys yet: nothing can be read. Not an error and not worth a durable CHECK every beat; the scheduler is told
-            // so it asks again in five minutes
-            self.sched.lock().unwrap().record(kind, now, None, false);
-            self.send_notifications(notify);
-            return CheckReport {
-                codes: vec![Code::BrokerUnavailable],
-                skipped: true,
-                ..Default::default()
-            };
+        let opened = match self.open_reads_with(stops) {
+            Ok(b) => Ok(b),
+            Err(ReadDenied::Stopped(_)) => {
+                self.send_notifications(notify);
+                return CheckReport {
+                    skipped: true,
+                    ..Default::default()
+                };
+            }
+            Err(ReadDenied::NotConnected) => {
+                // no keys yet: nothing can be read. Not an error and not worth a durable CHECK every beat; the scheduler is
+                // told so it asks again in five minutes
+                self.sched.lock().unwrap().record(kind, now, None, false);
+                self.send_notifications(notify);
+                return CheckReport {
+                    codes: vec![Code::BrokerUnavailable],
+                    skipped: true,
+                    ..Default::default()
+                };
+            }
+            Err(ReadDenied::NoToken(f)) => Err(f),
         };
 
         // `ok` is true only for a check that read the broker to the end and was processed
@@ -302,15 +298,15 @@ impl Gateway {
             s.record(kind, now, date, ok);
         };
 
-        let token = self.token.lock().unwrap().clone();
-        if let Some(t) = token
-            && let Err(f) = t.authenticate()
-        {
-            sched_note(None, None, None, false, false);
-            let report = self.fail_check(f, &mut notify);
-            self.send_notifications(notify);
-            return report;
-        }
+        let broker = match opened {
+            Ok(b) => b,
+            Err(f) => {
+                sched_note(None, None, None, false, false);
+                let report = self.fail_check(f, &mut notify);
+                self.send_notifications(notify);
+                return report;
+            }
+        };
         let obs = match broker.observe(now, &reads.symbols, &*self.clock) {
             Ok(o) => o,
             Err(f) => {
