@@ -26,7 +26,7 @@ use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
@@ -100,6 +100,8 @@ pub struct Gateway {
     /// baseline does not have over. The wait of a fill that is in the baseline already is lost (the limits of R7), except for the
     /// fills of the first reconcile ([`fill_waits_at_start`]).
     pub(crate) fill_waits: Mutex<FillWaits>,
+    /// The ledger refused the `NOTIFY_SENT` of an attention notice, so the notice has not gone out ([`Gateway::queue_notify`]).
+    notice_owed: AtomicBool,
 }
 
 pub fn random<const N: usize>() -> [u8; N] {
@@ -130,6 +132,7 @@ impl Gateway {
             unexplained_waits: Mutex::new(BTreeMap::new()),
             late_orders: Mutex::new(BTreeMap::new()),
             fill_waits: Mutex::new(fill_waits),
+            notice_owed: AtomicBool::new(false),
         }
     }
 
@@ -200,7 +203,9 @@ impl Gateway {
             .unwrap_or_else(|| self.settings.plan_config())
     }
 
-    /// Queues a notification if N4 allows it, after recording the `NOTIFY_SENT` (the record comes first).
+    /// Queues a notification if N4 allows it, after recording the `NOTIFY_SENT` (the record comes first). One that the ledger refused
+    /// is still owed, and the next beat or check tries it again: the halt it was for can be in the ledger already, and then no later
+    /// flush announces it (H6).
     pub(crate) fn queue_notify(
         &self,
         core: &mut Core,
@@ -208,6 +213,7 @@ impl Gateway {
         kind: Notify,
         now: Millis,
     ) {
+        let mut owed = false;
         if may_notify(&core.view, kind, now) {
             let ev = Event::NotifySent(NotifySent {
                 k: kind.key().to_string(),
@@ -215,7 +221,19 @@ impl Gateway {
             // in the ledger it blocks the next notice (N4), also when its anchor failed, so this one has to go out
             if commit_list(core, now, &[ev]) {
                 out.push(kind);
+            } else {
+                owed = true;
             }
+        }
+        if kind == Notify::Attention {
+            self.notice_owed.store(owed, Ordering::Relaxed); // read and written under the core lock
+        }
+    }
+
+    /// Writes the halts that were held back, and announces them when they are finally written (H6), or a notice that is still owed.
+    fn flush_and_announce(&self, core: &mut Core, out: &mut Vec<Notify>, now: Millis) {
+        if core.flush_system_halts(now) || self.notice_owed.load(Ordering::Relaxed) {
+            self.queue_notify(core, out, Notify::Attention, now);
         }
     }
 
@@ -234,10 +252,7 @@ impl Gateway {
         let now = {
             let mut core = self.core.lock().unwrap();
             let now = self.clock.now(); // under the lock, like the actions in `ops`
-            if core.flush_system_halts(now) {
-                // H6: a halt that was held back by the ledger is announced when it is finally written
-                self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
-            }
+            self.flush_and_announce(&mut core, &mut notify, now);
             now
         };
         self.send_notifications(notify);
@@ -261,9 +276,7 @@ impl Gateway {
         let (now, reads) = {
             let mut core = self.core.lock().unwrap();
             let now = self.clock.now(); // under the lock, like the actions in `ops`
-            if core.flush_system_halts(now) {
-                self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
-            }
+            self.flush_and_announce(&mut core, &mut notify, now);
             let waits = self.fill_waits.lock().unwrap();
             let reads = judge_reads(&core.view, &core.all_halt_codes(), &waits, now);
             (now, reads)
@@ -385,7 +398,8 @@ impl Gateway {
                 lists,
                 &mut notify,
             );
-            if report.unrecorded {
+            // the check of a resume is not tried again, and a halt of its own has to outlive the `RESUME`
+            if report.unrecorded && kind != CheckKind::Owner {
                 core.drop_halts_in_force();
             }
             report

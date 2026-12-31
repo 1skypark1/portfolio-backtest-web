@@ -17,6 +17,8 @@ pub enum Fault {
     Landed,
     /// Like `Landed`, and the read that follows fails too: the writer cannot tell where the ledger ends.
     LandedUnread,
+    /// Like `Landed`, and the next transaction with this text on one of its pages is refused.
+    LandedThenRefused(&'static str),
     /// Nothing fails. The call is made when the whole transaction is in the file and the commit has not returned.
     Meanwhile(Box<dyn Fn()>),
 }
@@ -125,6 +127,11 @@ unsafe extern "C" fn after_commit(
             *f = None;
             ffi::SQLITE_IOERR
         }
+        Some(Fault::LandedThenRefused(next)) => {
+            MARK.set(next);
+            *f = Some(Fault::Refused);
+            ffi::SQLITE_IOERR
+        }
         _ => ffi::SQLITE_OK,
     })
 }
@@ -203,6 +210,14 @@ pub fn with<T>(mark: &'static str, fault: Fault, f: impl FnOnce() -> T) -> T {
 pub fn refusing_all<T>(f: impl FnOnce() -> T) -> T {
     REFUSE_ALL.set(true);
     let out = f();
+    REFUSE_ALL.set(false);
+    out
+}
+
+/// Runs `f`, and from the transaction with `mark` in it on, which is recorded, every write fails: the disk had room for that one.
+pub fn refusing_after<T>(mark: &'static str, f: impl FnOnce() -> T) -> T {
+    let full = Fault::Meanwhile(Box::new(|| REFUSE_ALL.set(true)));
+    let out = with(mark, full, f);
     REFUSE_ALL.set(false);
     out
 }

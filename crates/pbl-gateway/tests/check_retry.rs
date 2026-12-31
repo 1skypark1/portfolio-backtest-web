@@ -10,7 +10,7 @@ mod sqlite_fault;
 
 use common::*;
 use pbl_account::code::Code;
-use pbl_account::event::HaltBy;
+use pbl_account::event::{Event, Halt, HaltBy};
 use pbl_gateway::clock::GwClock;
 use pbl_gateway::engine::Gateway;
 use pbl_gateway::schedule::CheckKind;
@@ -227,6 +227,27 @@ async fn retries_whose_observation_is_refused_record_the_halt_once() {
     assert_eq!(attentions(&h), 1);
 }
 
+/// H6: the ledger takes the `HALT` that was held back, and then neither its `NOTIFY_SENT` nor the next try. The notice is still owed:
+/// it goes out with the first beat that can record it, and the halt is not recorded again for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_notice_that_the_ledger_refused_after_its_halt_goes_out_later() {
+    let h = at_the_post_close_look().await;
+    assert_eq!(beat(&h, all_refused).await, Some(CheckKind::PostClose));
+    h.advance(RETRY);
+    let only_the_halt = |gw: &Gateway| sqlite_fault::refusing_after("HALT", || gw.tick());
+    assert_eq!(beat(&h, only_the_halt).await, Some(CheckKind::PostClose));
+    assert_eq!((halts(&h), attentions(&h)), (1, 0));
+
+    for _ in 0..3 {
+        h.advance(15_000);
+        assert_eq!(beat(&h, plain).await, None);
+        assert_eq!((halts(&h), attentions(&h)), (1, 1));
+    }
+    let run = run_until(&h, DAY_END, plain).await;
+    assert_eq!(run, [(POST_CLOSE + 2 * RETRY, CheckKind::PostClose)]);
+    assert_eq!((halts(&h), attentions(&h)), (1, 1));
+}
+
 /// The observation is in the ledger and only its anchor is not, so the check goes on and is the day's look: nothing is tried again,
 /// and nothing piles up while the anchor fails.
 #[tokio::test(flavor = "multi_thread")]
@@ -275,6 +296,37 @@ async fn a_resume_whose_check_met_a_failing_anchor_is_refused() {
     assert_eq!(refused.unwrap_err().reason, "reconcile-not-ok");
     assert_eq!(h.count("RESUME"), 0);
     assert!(h.halt_codes().contains(&Code::OwnerHalt));
+}
+
+/// The check of a resume is not one that the schedule tries again. A write that it lost halts after the `RESUME`, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_does_not_lift_the_halt_of_a_write_that_its_own_check_lost() {
+    let h = reconciled().await;
+    let failed = Event::Halt(Halt {
+        codes: vec![Code::LedgerWriteFailed],
+        by: HaltBy::System,
+        order_ids: None,
+    });
+    let now = h.clock.now();
+    h.gw.core.lock().unwrap().commit(now, &failed).unwrap();
+    let id = an_order_for_the_reconcile(&h);
+    h.advance(MIN);
+
+    // the reconcile is in the ledger although its commit reported an error, and a write after it is refused
+    let gw = h.gw.clone();
+    let resumed = tokio::task::spawn_blocking(move || {
+        sqlite_fault::with(id, Fault::LandedThenRefused("CHECK"), || {
+            gw.resume(&[Code::LedgerWriteFailed], false)
+        })
+    })
+    .await
+    .unwrap();
+
+    assert!(resumed.unwrap().unrecorded);
+    assert_eq!(h.count("RESUME"), 1);
+    assert_eq!(h.halt_codes(), [Code::LedgerWriteFailed]);
+    h.gw.tick();
+    assert_eq!(halts(&h), 2);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
