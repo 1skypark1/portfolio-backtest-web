@@ -8,6 +8,7 @@ use pbl_account::code::Code;
 use pbl_account::money::Decimal;
 use pbl_account::order::ListKind;
 use pbl_gateway::broker::OrderLists;
+use pbl_gateway::reading::ReadStops;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::{OrderSpec, Scenario};
 
@@ -52,7 +53,8 @@ async fn connected() -> Harness {
 
 /// `Broker::orders` over the days around `T0`.
 async fn read_lists(h: &Harness) -> OrderLists {
-    let broker = h.gw.broker.read().unwrap().clone().unwrap();
+    // a token is asked over blocking HTTP
+    let broker = tokio::task::block_in_place(|| h.gw.open_reads(ReadStops::Obey)).unwrap();
     let clock = h.clock.clone();
     tokio::task::spawn_blocking(move || broker.orders("2026-11-01", "2026-11-06", &*clock))
         .await

@@ -6,6 +6,7 @@
 
 use crate::engine::Gateway;
 use crate::http::App;
+use crate::reading::ReadStops;
 use crate::shadow;
 use pbl_account::admin::{
     AckItem, MAX_FRAME, PasskeyItem, PendingPasskey, Request, Response, Secret, StatusRedacted,
@@ -110,18 +111,9 @@ impl Admin {
         to: pbl_account::time::TradingDate,
     ) -> Result<Vec<shadow::TradingDay>, Response> {
         let gw = &self.app.gw;
-        if let Some(c) = gw.reads_stopped() {
-            return Err(refused(Some(c), "reads-stopped"));
-        }
-        let Some(broker) = gw.broker.read().unwrap().clone() else {
-            return Err(refused(Some(Code::BrokerUnavailable), "no-broker"));
-        };
-        let token = gw.token.lock().unwrap().clone();
-        if let Some(t) = token
-            && let Err(f) = t.authenticate()
-        {
-            return Err(refused(Some(f.code()), "calendar-unreadable"));
-        }
+        let broker = gw
+            .open_reads(ReadStops::Obey)
+            .map_err(|d| from_refusal(d.refusal("calendar-unreadable")))?;
         let cal = |date: &str| {
             broker
                 .api()
@@ -261,18 +253,10 @@ impl Admin {
                 }
             }
             Request::TossShapeCheck {} => {
-                let Some(broker) = gw.broker.read().unwrap().clone() else {
-                    return refused(Some(Code::BrokerUnavailable), "no-broker");
+                let broker = match gw.open_reads(ReadStops::Obey) {
+                    Ok(b) => b,
+                    Err(d) => return from_refusal(d.refusal("read-failed")),
                 };
-                if let Some(c) = gw.reads_stopped() {
-                    return refused(Some(c), "reads-stopped");
-                }
-                let token = gw.token.lock().unwrap().clone();
-                if let Some(t) = token
-                    && let Err(f) = t.authenticate()
-                {
-                    return refused(Some(f.code()), "read-failed");
-                }
                 let symbol = {
                     let core = gw.core.lock().unwrap();
                     core.view

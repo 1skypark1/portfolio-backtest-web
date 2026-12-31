@@ -298,8 +298,8 @@ async fn resume_with(run: ReissueFn) -> (Harness, Result<CheckReport, Refusal>) 
     f02_stage(&h.ctl);
     h.check(CheckKind::Regular).await;
     assert_eq!(h.halt_codes(), WITH_AUTH);
-    let real = h.gw.token.lock().unwrap().clone().unwrap();
-    *h.gw.token.lock().unwrap() = Some(Arc::new(AtReissue {
+    let real = h.gw.token_control().unwrap();
+    h.gw.set_token(Arc::new(AtReissue {
         real,
         gw: Arc::downgrade(&h.gw),
         ctl: h.ctl.clone(),

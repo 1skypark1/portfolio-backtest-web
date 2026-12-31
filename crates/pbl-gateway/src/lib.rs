@@ -22,6 +22,7 @@ pub mod life_plan;
 pub mod nytime;
 pub mod ops;
 pub mod push;
+pub mod reading;
 pub mod run;
 pub mod schedule;
 pub mod session;
