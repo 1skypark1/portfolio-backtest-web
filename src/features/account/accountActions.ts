@@ -34,7 +34,7 @@ export const changeMoved = (waiting: boolean): string =>
 export type CancelOutcome = { ok: true } | { ok: false; message: string; /** What waits is not what was shown: whether another change does. Null for any other failure. */ moved: { waiting: boolean } | null }
 
 /** Cancels the waiting change the screen showed, and only that one. */
-export async function cancelChange(gateway: Gateway, shown: ShownChange): Promise<CancelOutcome> {
+export async function cancelChange(gateway: Pick<Gateway, 'deletePendingTarget'>, shown: ShownChange): Promise<CancelOutcome> {
   try {
     await gateway.deletePendingTarget(shown)
     return { ok: true }

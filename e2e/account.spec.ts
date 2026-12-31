@@ -6,6 +6,8 @@ import type { Page, Route } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, openGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
+import { cancelBeforeStatusError } from './fixtures/account/cancel'
+import { held } from './fixtures/account/held'
 import { examples } from './fixtures/account/examples.mjs'
 import { drawLate, expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
@@ -390,6 +392,112 @@ test.describe('home', () => {
     await expect(page.getByTestId('target-pending')).not.toContainText('마지막으로 읽은 값')
     await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 바뀌었습니다')
     await expect(page.getByTestId('target-cancel')).toBeFocused()
+  })
+
+  for (const width of [768, 1280]) {
+    test(`a taken cancel whose status cannot be read keeps the home and says that it was taken, at ${width} (#233)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      const gw = freshGateway()
+      await start(page, gw)
+      await goTab(page, 'home')
+      await cancelBeforeStatusError(page, gw)
+      await expect(page.getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
+      await expect(page.getByTestId('home')).toBeVisible()
+      await expect(page.getByTestId('target-pending')).toHaveCount(0)
+      await expect(page.getByTestId('target-open')).toBeFocused()
+      // Read again, the status takes the line away.
+      gw.force.clear()
+      await page.getByTestId('status-retry').click()
+      await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+      await expect(page.getByTestId('target-pending')).toHaveCount(0)
+    })
+  }
+
+  /** The cancel is asked for and sent, and has no answer. */
+  async function sendHeldCancel(page: Page) {
+    const cancels = await held(page, '**/api/v1/target/pending?*', 'DELETE')
+    await page.getByTestId('target-cancel').click()
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect.poll(cancels.count).toBe(1)
+    return cancels
+  }
+
+  test('a target asked for before the cancel and answered after it does not bring the change back (#233)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await goTab(page, 'home')
+    await expect(page.getByTestId('target-pending')).toBeVisible()
+    const before = JSON.stringify(gw.target)
+    const targets = await held(page, '**/api/v1/target')
+    await cancelBeforeStatusError(page, gw)
+    await expect(page.getByTestId('cancel-accepted')).toBeVisible()
+    await expect.poll(targets.count).toBeGreaterThan(0)
+    await targets.answer(targets.count() - 1, before)
+    await page.waitForTimeout(300)
+    await expect(page.getByTestId('target-pending')).toHaveCount(0)
+  })
+
+  test('a slow cancel can be sent again, and what the first says late is nothing (#233)', async ({ page }) => {
+    await page.clock.install()
+    const gw = freshGateway()
+    await start(page, gw)
+    await goTab(page, 'home')
+    const cancels = await sendHeldCancel(page)
+    const confirm = page.getByTestId('target-cancel-confirm')
+    await expect(confirm).toHaveAttribute('aria-disabled', 'true')
+    await page.clock.fastForward(8_000)
+    await expect(page.getByTestId('ask-slow')).toContainText('변경 취소 요청에 아직 답이 없습니다')
+    await expect(page.getByTestId('target-keep')).toHaveAttribute('aria-disabled', 'true')
+    await expect(confirm).toHaveAttribute('aria-disabled', 'false')
+    await expect(confirm).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect.poll(cancels.count).toBe(2)
+    await cancels.take(1)
+    await expect(page.getByTestId('target-pending')).toHaveCount(0)
+    await expect(page.getByTestId('ask-slow')).toHaveCount(0)
+    await expect(page.getByTestId('target-open')).toBeFocused()
+    await cancels.fail(0)
+    await page.waitForTimeout(300)
+    await expect(page.getByTestId('action-error')).toHaveCount(0)
+    await expect(page.getByTestId('said-cancel')).toHaveCount(0)
+  })
+
+  for (const tab of ['market', 'log'] as const) {
+    test(`a cancel answered after the home was left for the ${tab} is said there once (#233)`, async ({ page }) => {
+      const gw = freshGateway()
+      await start(page, gw)
+      await goTab(page, 'home')
+      const cancels = await sendHeldCancel(page)
+      await goTab(page, tab)
+      // The log reads the status again; that it cannot be read does not say the cancel a second time.
+      if (tab === 'log') {
+        await expect(page.getByTestId('log')).toBeVisible()
+        gw.force.set('GET /api/v1/status', { status: 500 })
+      }
+      await cancels.take(0)
+      const said = page.getByTestId('said-cancel')
+      await expect(said).toContainText('목표 변경을 취소했습니다')
+      if (tab === 'log') await expect(page.getByTestId('status-unread')).toBeVisible()
+      await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+      gw.force.clear()
+      await goTab(page, 'home')
+      await expect(page.getByTestId('home')).toBeVisible()
+      await expect(page.getByTestId('target-pending')).toHaveCount(0)
+      await expect(said).toHaveCount(1)
+      await said.getByRole('button', { name: '확인' }).click()
+      await expect(said).toHaveCount(0)
+    })
+  }
+
+  test('a cancel refused for want of a session says so on the login screen (#233)', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await goTab(page, 'home')
+    const cancels = await sendHeldCancel(page)
+    gw.session = false
+    await cancels.refuse(0)
+    await expect(page.getByTestId('login')).toBeVisible()
+    await expect(page.getByTestId('said-cancel')).toContainText('목표 변경을 취소하지 못했습니다')
   })
 
   for (const refused of [true, false]) {

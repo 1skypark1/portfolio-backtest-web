@@ -1,14 +1,14 @@
 // Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { focusIfLost, focusNowIfLost, useAfterDrawn } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
-import { requestHalt } from '../../phone/flight'
+import { requestCancel, requestHalt, waitingChange, type Waiting } from '../../phone/flight'
 import { useFlight } from '../../phone/useFlight'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { askedAfter } from '../../api/reads'
-import { cancelChange, changeMoved } from './accountActions'
+import { changeMoved } from './accountActions'
 import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenDetail } from './haltMessage'
 import { UNKNOWN, homeValues, priceKnown, weightKnown, weightVerdict, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
@@ -68,13 +68,18 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const session = useSession()
   const { status, gateway } = session
   // A halt on its way, and one the gateway took that the status on the screen does not have yet (flight.ts).
-  const { halt, sending } = useFlight()
+  const flight = useFlight()
+  const { halt, sending, cancelled } = flight
+  // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can be sent again.
+  const cancels = flight.asks.filter((ask) => ask.what === 'cancel')
+  const cancelling = cancels.length > 0 ? { slow: cancels.every((ask) => ask.slow) } : null
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Why there is no plan is in the last check's log row (#190).
   const check = useResource((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), [status.ledger.headSeq])
-  // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
-  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
+  // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past
+  // one, and after a cancel also when the status cannot be read.
+  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt, flight.changeAnswered])
   const readAgain = (): void => {
     account.reload()
     plan.reload()
@@ -104,11 +109,28 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
     focusCard(waiting ? 'target-cancel' : 'target-open')
   }
   const read = target.state.status === 'ready' ? target.state.data : null
+  const isCancelled = (change: TargetView): boolean => cancelled.some((one) => sameChange(one, change))
   useEffect(() => {
-    if (busy || !read || cancelFor === null || (read.pending && sameChange(read.pending, cancelFor))) return
+    if ((cancelling && !cancelling.slow) || !read || cancelFor === null || isCancelled(cancelFor) || (read.pending && sameChange(read.pending, cancelFor))) return
     moved(read.pending !== null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read])
+  // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more.
+  useEffect(() => {
+    if (cancelFor === null || !isCancelled(cancelFor)) return
+    setCancelFor(null)
+    setProblem('')
+    focusCard('target-open')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancelled])
+  // Whether this screen can still say how a cancel ended.
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
 
   // An expired session ends in `session` (the login screen takes over), so a failure shown here is any other one.
   const act = async (run: () => Promise<void>): Promise<void> => {
@@ -133,7 +155,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null}
       unsure={session.reading || plan.reading || session.unread !== null}
       unread={session.unread !== null}
-      targetNewer={read !== null && askedAfter(read, status)}
+      waits={waitingChange(flight, status, read)}
+      cancelling={cancelling}
       targetStale={target.reading || (read !== null && session.unread !== null && !askedAfter(read, session.unread))}
       reading={session.reading || plan.reading}
       onRetry={() => {
@@ -155,20 +178,11 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         // The same way as on the phone: what becomes of it is kept and said by `flight.ts`, wherever the owner goes.
         halt: () => requestHalt(gateway),
         cancelTarget: async (shown) => {
-          setBusy(true)
           setProblem('')
-          const out = await cancelChange(gateway, shown)
-          if (out.ok) {
-            setCancelFor(null)
-            focusCard('target-open')
-          } else if (out.moved) moved(out.moved.waiting)
+          const out = await requestCancel(gateway, shown, () => here.current)
+          if (!out || out.ok) return
+          if (out.moved) moved(out.moved.waiting)
           else setProblem(out.message)
-          if (out.ok || out.moved) {
-            // A failed read after a refusal keeps the screen, and with it the notice.
-            await (out.ok ? session.reload() : session.refresh())
-            target.reload()
-          }
-          setBusy(false)
         },
         signOut: () => act(session.signOut),
         proposed: () => {
@@ -198,8 +212,10 @@ export interface HomeViewProps {
   onRetry?(): void
   /** `status` is from an earlier read: what it says of a waiting change may no longer hold (#189). */
   unread?: boolean
-  /** `target` was asked for after `status` was, so it says what waits rather than `status`. */
-  targetNewer?: boolean
+  /** The change that waits (flight.ts), or null when none does. */
+  waits?: Waiting | null
+  /** A cancel on its way; `slow` once it may be sent again. */
+  cancelling?: { slow: boolean } | null
   /** `target` is being read again, or was asked for before the newest status read that failed: it is not current. */
   targetStale?: boolean
   now: Date
@@ -219,7 +235,7 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, taken = null, sending = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, targetNewer = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, taken = null, sending = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, waits = null, cancelling = null, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   // A taken halt leaves the plan unused, so no word to place, no refusal and no "nothing to do" comes before it.
   const current = plan.status === 'ready' && !unsure && !taken ? plan.data : undefined
   const state = homeState(status, current)
@@ -238,17 +254,12 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
       : detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
   // What a read takes away here hands the focus to the line that says what there is to do.
   const kept = useFocusKept('[data-testid="home-status"]')
-  const targetState = target.status === 'ready' ? target.data : null
-  // The status says that a change waits and the target view says what it is. A view that was asked for later also says
-  // whether one waits: after a cancel or a proposal whose status read failed, the status is from before it (#189). While
-  // the status is unread, only such a view that is current keeps the card from being called the last read one.
-  const answer = targetNewer ? targetState : null
-  const pendingView = answer || status.targetPending ? (targetState?.pending ?? null) : null
-  const waitsFrom = answer ? answer.pending?.effectiveAt : status.targetPending ? (pendingView?.effectiveAt ?? status.targetPending.effectiveAt) : undefined
+  const pendingView = waits?.view ?? null
   const healthy = ledgerOk(status)
   // Gone only where it is known that there is nothing to halt, as in the phone's menu (docs/CONTRACT.md §8.10 H2).
   const haltable = !taken && !(status.halted && !unread)
   const waiting = sending !== null && !sending.slow
+  const cancelWaits = cancelling !== null && !cancelling.slow
 
   return (
     <div className="acct-stack" data-testid="home" {...kept}>
@@ -385,34 +396,35 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
               <button type="button" className="btn btn--quiet acct-btn acct-btn--link" onClick={() => onOpenTab('log')}>
                 기록 보기
               </button>
-              {waitsFrom !== undefined ? (
+              {waits ? (
                 <div className="acct-pending" data-testid="target-pending">
                   <p>
-                    목표 변경이 대기 중입니다. {kstLong(waitsFrom)} (한국 시간)부터 적용됩니다.
+                    목표 변경이 대기 중입니다. {kstLong(waits.from)} (한국 시간)부터 적용됩니다.
                   </p>
-                  {unread && (!answer || targetStale) ? <p className="acct-stale">마지막으로 읽은 값입니다. 지금도 대기 중인지는 알 수 없습니다.</p> : null}
+                  {/* While the status is unread, only a target asked for later that is current says what waits now (#189). */}
+                  {unread && (!waits.later || targetStale) ? <p className="acct-stale">마지막으로 읽은 값입니다. 지금도 대기 중인지는 알 수 없습니다.</p> : null}
                   {pendingView ? <TargetSummary view={pendingView} /> : null}
                   {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
                   {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
                     <div className="acct-actions acct-actions--stacked">
                       {/* Keeping stands where the press that asked was, so a second press there cancels nothing.
                           It promises nothing while the cancel is on its way. */}
-                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={ui.busy} onClick={() => (ui.busy ? undefined : on.setCancelFor(null))}>
+                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={cancelling !== null} onClick={() => (cancelling ? undefined : on.setCancelFor(null))}>
                         그대로 두기
                       </button>
                       {/* Kept focusable while it waits, so that the focus is not lost with the press. */}
                       <button
                         type="button"
                         className="btn btn--strong acct-btn"
-                        aria-disabled={ui.busy}
-                        onClick={() => (ui.busy ? undefined : void on.cancelTarget(pendingView))}
+                        aria-disabled={cancelWaits}
+                        onClick={() => (cancelWaits ? undefined : void on.cancelTarget(pendingView))}
                         data-testid="target-cancel-confirm"
                       >
                         대기 중인 변경 취소
                       </button>
                     </div>
                   ) : (
-                    <button type="button" className="btn acct-btn" onClick={() => on.setCancelFor(pendingView)} data-testid="target-cancel">
+                    <button type="button" className="btn acct-btn" aria-disabled={cancelWaits} onClick={() => (cancelWaits ? undefined : on.setCancelFor(pendingView))} data-testid="target-cancel">
                       변경 취소…
                     </button>
                   )}
@@ -481,7 +493,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                 목표 변경…
               </button>
               <PushToggle />
-              <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void on.signOut()} disabled={ui.busy} data-testid="logout">
+              <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void on.signOut()} disabled={ui.busy || cancelWaits} data-testid="logout">
                 로그아웃
               </button>
             </Card>

@@ -6,12 +6,15 @@
 // has made moot. What it left stays through the end of a session: none of it is account data. What it took is said until a
 // status read sent after the answer is in.
 //
-// How a cancel or a proposal ended is kept here too when the screen that asked for it was left, until it is read once.
+// The cancel of a waiting target change goes the same way (`requestCancel`), and what was cancelled is remembered here for
+// the session, so that no older answer brings it back: `waitingChange` says which change waits. How a cancel or a proposal
+// ended is kept too when the screen that asked for it was left, until it is read once.
 
-import { GatewayError, type Gateway, type ShownChange } from '../api/gateway'
+import { GatewayError, sameChange, type Gateway, type ShownChange, type Status, type TargetState, type TargetView } from '../api/gateway'
 import { SLOW_MS, errorText } from '../api/gatewaySession'
-import { nextOrdinal, onStatusRead } from '../api/reads'
+import { askedAfter, nextOrdinal, onStatusRead } from '../api/reads'
 import { onSessionEnd } from '../api/sessionEnd'
+import { cancelChange, type CancelOutcome } from '../features/account/accountActions'
 import { noteWarnings } from './warnings'
 import { HALT_REFUSED } from '../features/account/haltMessage'
 
@@ -23,11 +26,16 @@ export interface Flight {
   sending: { id: number; slow: boolean } | null
   /** A halt the gateway took that no later status read has confirmed; `unread`: such a read failed. */
   halt: { id: number; unread: boolean } | null
-  /** The same for the cancel of a waiting target change, with the change it cancelled. */
-  cancel: { id: number; unread: boolean; change: ShownChange } | null
+  /** The same for the cancel of a waiting target change, with the change it cancelled; `told`: an outcome says it already. */
+  cancel: { id: number; unread: boolean; change: ShownChange; told: boolean } | null
+  /** Every change this session cancelled: none of them waits, whatever an older answer still says. */
+  cancelled: readonly ShownChange[]
+  /** Moves when a cancel was taken, or refused because something else waits: the status and the target are then read again. */
+  changeAnswered: number
   /** Why the halt did not go through, until it is put away. `ended`: it was refused for want of a session. */
   failed: { id: number; message: string; ended: boolean } | null
-  asks: readonly { id: number; what: Ask; slow: boolean }[]
+  /** `change`: the one a cancel names. */
+  asks: readonly { id: number; what: Ask; slow: boolean; change?: ShownChange }[]
   signOutFailed: string | null
   outcomes: readonly Outcome[]
   /**
@@ -49,11 +57,13 @@ export interface Outcome {
   when?: string
 }
 
-const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false, hearing: false }
+const NOTHING: Flight = { sending: null, halt: null, cancel: null, cancelled: [], changeAnswered: 0, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false, hearing: false }
 let flight: Flight = NOTHING
 /** The halt requests that have not answered. `moot`: something sent later has said what there is to say. */
 const open = new Map<number, { moot: boolean }>()
 let newest = 0
+/** The newest cancel that was sent: a failure counts only for that one. */
+let newestCancel: object | null = null
 /** Moves when a session ends: what a request of an ended one took does not go to the warning line of the next. */
 let epoch = 0
 /** What the live session sends a halt through (useMenuSession), and what the last one was sent through. */
@@ -149,16 +159,77 @@ export function offerHaltSender(gateway: Pick<Gateway, 'postHalt'>): () => void 
 }
 
 export function recordCancelled(change: ShownChange): void {
-  set({ cancel: { id: nextOrdinal(), unread: false, change: { targetHashPrefix: change.targetHashPrefix, effectiveAt: change.effectiveAt } } })
+  taken(change, false)
+}
+
+function taken({ targetHashPrefix, effectiveAt }: ShownChange, told: boolean): void {
+  const change = { targetHashPrefix, effectiveAt }
+  const id = nextOrdinal()
+  set({ cancel: { id, unread: false, change, told }, cancelled: [...flight.cancelled, change], changeAnswered: id })
+}
+
+/**
+ * Cancels the waiting change the owner was shown, and only that one. While a cancel is only just sent, nothing is sent.
+ * What was taken is kept here, and the open screens read again (useHeardFlight). `onScreen` says, when the answer comes,
+ * whether the screen that asked is still there to say how it ended: then it is returned. Null when that screen has nothing
+ * to say: the lines say it (the screen was left, or goes with its session), or another request has.
+ */
+export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'>, shown: ShownChange, onScreen: () => boolean): Promise<CancelOutcome | null> {
+  if (flight.asks.some((a) => a.what === 'cancel' && !a.slow)) return null
+  const mine = epoch
+  const request = (newestCancel = {})
+  const answered = beginAsk('cancel', shown)
+  const out = await cancelChange(gateway, shown)
+  if (!answered()) return null
+  const left = mine !== epoch || !onScreen()
+  if (out.ok) {
+    // One taken answers for every one still on its way for the same change, and for what failed before it.
+    set({
+      asks: flight.asks.filter((a) => a.what !== 'cancel' || (a.change && !sameChange(a.change, shown))),
+      outcomes: flight.outcomes.filter((o) => o.what !== 'cancel' || o.ok),
+    })
+    // With no session there is nothing to remember it for: the next one reads anew.
+    if (!flight.loggedOut) taken(shown, left)
+    if (left) recordOutcome({ what: 'cancel', ok: true, text: '목표 변경을 취소했습니다.' })
+  } else {
+    if (out.moved) set({ changeAnswered: nextOrdinal() })
+    if (request !== newestCancel) return null
+    if (left) recordOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}` })
+  }
+  return left ? null : out
+}
+
+/** The change that waits, as far as the answers say. */
+export interface Waiting {
+  /** When it takes effect. */
+  from: string
+  /** What it is; null while only the status has said that one waits, and then it cannot be cancelled. */
+  view: TargetView | null
+  /** The target said it, and was asked for later than the status. */
+  later: boolean
+}
+
+/**
+ * Which change waits now. The status says that one does and the target what it is; a target asked for later also says
+ * whether one does (#189). A change that was cancelled does not wait, and a status from before the cancel says nothing.
+ * The same contents proposed again are another change.
+ */
+export function waitingChange({ cancel, cancelled }: Pick<Flight, 'cancel' | 'cancelled'>, status: Status, target: TargetState | null): Waiting | null {
+  const pending = target?.pending ?? null
+  const view = pending && !cancelled.some((change) => sameChange(change, pending)) ? pending : null
+  if (target && askedAfter(target, status)) return view && { from: view.effectiveAt, view, later: true }
+  const from = status.targetPending?.effectiveAt
+  if (from === undefined || cancel) return null
+  return { from: view?.effectiveAt ?? from, view, later: false }
 }
 
 /**
  * One of the other requests was sent; the returned function says that it answered, and whether that answer still counts
  * (not when the thing was done by another request, or the session it was to end is over).
  */
-export function beginAsk(what: Ask): () => boolean {
+export function beginAsk(what: Ask, change?: ShownChange): () => boolean {
   const id = nextOrdinal()
-  set({ asks: [...flight.asks, { id, what, slow: false }], ...(what === 'logout' ? { signOutFailed: null } : {}) })
+  set({ asks: [...flight.asks, { id, what, slow: false, change }], ...(what === 'logout' ? { signOutFailed: null } : {}) })
   const stop = later(() => set({ asks: flight.asks.map((a) => (a.id === id ? { ...a, slow: true } : a)) }))
   return () => {
     stop()
@@ -204,6 +275,7 @@ export function forgetFlight(): void {
   epoch += 1
   open.clear()
   newest = 0
+  newestCancel = null
   sender = used = null
   timers.forEach(clearTimeout)
   timers.clear()
@@ -235,6 +307,6 @@ onStatusRead((sent, status) => {
 onSessionEnd(() => {
   epoch += 1
   const { halt } = flight
-  set({ loggedOut: true, cancel: null, signOutFailed: null, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
+  set({ loggedOut: true, cancel: null, cancelled: [], signOutFailed: null, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
   settleAsks('logout')
 })

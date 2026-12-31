@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { GatewayError, type Account, type Gateway } from '../../api/gateway'
 import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
+import { markAsked, nextOrdinal } from '../../api/reads'
+import { readFlight, waitingChange } from '../../phone/flight'
 import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewayExamples'
 import { helpTips } from '../../test-support/helpTipMock'
 import { count, placeWordsIn, screenText as text } from '../../test-support/screenText'
@@ -39,6 +41,7 @@ async function renderHome(
   { planError = false, helpOpen = false, account: accountState = 'ready', unsure, unread, targetNewer, targetStale, now = BEFORE, checkCode }: { checkCode?: string | null; planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; unread?: boolean; targetNewer?: boolean; targetStale?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
+  if (targetNewer) markAsked(target, nextOrdinal())
   const reload = { account: noop, plan: noop, target: noop }
   // The target dialog on the page reads through the session.
   const value: SessionValue = { status, gateway: gw, reload: async () => {}, refresh: async () => {}, unread: null, reading: false, expire: noop, signOut: async () => {} }
@@ -52,7 +55,7 @@ async function renderHome(
           plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
           unsure={unsure}
           unread={unread}
-          targetNewer={targetNewer}
+          waits={waitingChange(readFlight(), status, target)}
           targetStale={targetStale}
           checkCode={checkCode}
           now={now}

@@ -4,6 +4,7 @@
 import type { Page, Route } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, withSell, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
+import { held } from './fixtures/account/held'
 import { expect, test } from './fixtures'
 
 const PHONE = { width: 390, height: 844 }
@@ -22,23 +23,6 @@ async function losable(page: Page, ...files: string[]): Promise<{ lost: boolean 
   const line = { lost: true }
   for (const file of files) await page.route(`**/data/${file}.json`, (route) => (line.lost ? route.abort('internetdisconnected') : route.fallback()))
   return line
-}
-
-/** Holds every request of one kind until the test lets it through or loses it. */
-async function held(page: Page, pattern: string, method = 'GET') {
-  const waiting: Route[] = []
-  let holding = true
-  await page.route(pattern, (route) => {
-    if (route.request().method() !== method || !holding) return route.fallback()
-    waiting.push(route)
-  })
-  return {
-    count: () => waiting.length,
-    async open(): Promise<void> {
-      holding = false
-      for (const route of waiting.splice(0)) await route.fallback()
-    },
-  }
 }
 
 test('each unanswered market retry gets its own timeout', async ({ page }) => {

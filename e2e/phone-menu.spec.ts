@@ -6,6 +6,7 @@ import { callsTo, freshGateway, openGateway as open, useGateway, withSell } from
 import { cancelBeforeStatusError } from './fixtures/account/cancel'
 import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
+import { held } from './fixtures/account/held'
 import { drawLate, expect, test, comeBack, tapped, holdResponses } from './fixtures'
 import { faintText } from './contrast'
 import { overflowOffenders } from './overflow'
@@ -649,26 +650,10 @@ test('the halted card says the reason in words, without the code', async ({ page
   await expect(page.getByTestId('menu-halted')).not.toContainText('OWNER_HALT')
 })
 
-/** Holds the answers of one call until all are let go; from then on the call answers as usual. */
-async function hold(page: Page, pattern: string, method: string) {
-  const waiting: (() => void)[] = []
-  let held = true
-  await page.route(pattern, async (route) => {
-    if (route.request().method() !== method) return route.fallback()
-    if (held) await new Promise<void>((resolve) => waiting.push(resolve))
-    await route.fallback()
-  })
-  const all = (): void => {
-    held = false
-    waiting.forEach((release) => release())
-  }
-  return { count: () => waiting.length, all }
-}
-
 test('while a halt is being sent the question takes no second press, and the sheet can be left', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
-  const halts = await hold(page, '**/api/v1/halt', 'POST')
+  const halts = await held(page, '**/api/v1/halt', 'POST')
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
   await page.getByTestId('halt-confirm').click()
@@ -680,7 +665,7 @@ test('while a halt is being sent the question takes no second press, and the she
   await page.keyboard.press('Escape')
   await expect(menu(page)).toBeHidden()
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
-  halts.all()
+  await halts.open()
   await openMenu(page)
   await expect(page.getByTestId('menu-halted')).toBeVisible()
 })
@@ -693,7 +678,7 @@ async function settled(request: Request): Promise<void> {
 test('a status that answers after the settings were opened changes neither the screen nor the focus', async ({ page }) => {
   const gw = freshGateway()
   await useGateway(page, gw)
-  const reads = await hold(page, '**/api/v1/status', 'GET')
+  const reads = await held(page, '**/api/v1/status', 'GET')
   const asked = page.waitForRequest('**/api/v1/status')
   await page.goto('/#/market')
   await openMenu(page)
@@ -703,7 +688,7 @@ test('a status that answers after the settings were opened changes neither the s
   await theme.check()
   await theme.focus()
   await expect.poll(reads.count).toBeGreaterThan(0)
-  reads.all()
+  await reads.open()
   await settled(await asked)
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(title(page)).toHaveText('설정')
@@ -717,12 +702,12 @@ test('a status that answers after the settings were opened changes neither the s
 test('the focus on a row of the unread menu stays on that row when the status arrives', async ({ page }) => {
   const gw = freshGateway()
   await useGateway(page, gw)
-  const reads = await hold(page, '**/api/v1/status', 'GET')
+  const reads = await held(page, '**/api/v1/status', 'GET')
   await page.goto('/#/market')
   await openMenu(page)
   await row(page, 'phone-menu-settings').focus()
   await expect.poll(reads.count).toBeGreaterThan(0)
-  reads.all()
+  await reads.open()
   await expect(row(page, 'phone-menu-halt')).toBeVisible()
   await expect.poll(() => focused(page)).toBe('phone-menu-settings')
 })
@@ -749,7 +734,7 @@ test('a status read sent before an accepted halt never replaces it', async ({ pa
   const gw = freshGateway()
   await useGateway(page, gw)
   await page.goto('/#/market')
-  const halts = await hold(page, '**/api/v1/halt', 'POST')
+  const halts = await held(page, '**/api/v1/halt', 'POST')
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
   await page.getByTestId('halt-confirm').click()
@@ -769,7 +754,7 @@ test('a status read sent before an accepted halt never replaces it', async ({ pa
   await page.evaluate(() => void (window.location.hash = '#/rebalance'))
   await page.evaluate(() => void (window.location.hash = '#/'))
   await expect.poll(() => reads).toBeGreaterThan(0)
-  halts.all()
+  await halts.open()
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
   releaseOld()
   await settled(await asked)
@@ -780,7 +765,7 @@ test('a status read sent before an accepted halt never replaces it', async ({ pa
 test('a halt that fails after the screen was left is said where the owner is', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw, '#/market')
-  const halts = await hold(page, '**/api/v1/halt', 'POST')
+  const halts = await held(page, '**/api/v1/halt', 'POST')
   gw.force.set('POST /api/v1/halt', { status: 500 })
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
@@ -788,7 +773,7 @@ test('a halt that fails after the screen was left is said where the owner is', a
   await expect.poll(halts.count).toBe(1)
   await page.evaluate(() => void (window.location.hash = '#/'))
   await expect(menu(page)).toBeHidden()
-  halts.all()
+  await halts.open()
   await expect(page.getByTestId('halt-failed')).toContainText('주문 정지 요청이 실패했습니다')
   await page.getByTestId('halt-failed').getByRole('button', { name: '확인' }).click()
   await expect(page.getByTestId('halt-failed')).toHaveCount(0)

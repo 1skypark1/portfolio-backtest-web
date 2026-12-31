@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GatewayError, type Status } from '../api/gateway'
-import { SLOW_MS } from '../api/gatewaySession'
-import { nextOrdinal, statusRead } from '../api/reads'
+import { GatewayError, type Gateway, type ShownChange, type Status, type TargetState } from '../api/gateway'
+import { SLOW_MS, createGatewaySession, type Phase } from '../api/gatewaySession'
+import { createMemoryGateway } from '../api/memoryGateway'
+import { markAsked, nextOrdinal, statusRead } from '../api/reads'
 import { sessionOver } from '../api/sessionEnd'
-import { beginAsk, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordCancelled, recordOutcome, requestHalt, settleAsks, signOutMark } from './flight'
+import { changeMoved } from '../features/account/accountActions'
+import { examples } from '../test-support/gatewayExamples'
+import { beginAsk, dismissFailed, dismissOutcome, forgetFlight, offerHaltSender, readFlight, recordCancelled, recordOutcome, requestCancel, requestHalt, settleAsks, signOutMark, waitingChange } from './flight'
 
 /** A gateway whose halts answer when, and in the order, the test says. */
 const held = () => {
@@ -295,5 +298,185 @@ describe('how a request that was left ended', () => {
     expect(second()).toBe(true)
     settleAsks('cancel')
     expect(first()).toBe(false)
+  })
+})
+
+describe('the cancel of a waiting change', () => {
+  beforeEach(resetFlightWithFakeTimers)
+  afterEach(vi.useRealTimers)
+
+  /** An open session on the memory gateway, and the change that waits there. */
+  async function open() {
+    const memory = createMemoryGateway(examples)
+    let phase: Phase = { kind: 'checking' }
+    const session = createGatewaySession(memory, (next) => (phase = next))
+    await session.load()
+    const target = markAsked(await session.gateway.getTarget(), nextOrdinal())
+    const status = (): Status => {
+      if (phase.kind !== 'authed') throw new Error(`no status: ${phase.kind}`)
+      return phase.status
+    }
+    return { memory, session, gateway: session.gateway, target, shown: target.pending!, status, phase: () => phase }
+  }
+  type Open = Awaited<ReturnType<typeof open>>
+  const cancel = (gateway: Gateway, shown: ShownChange, here = true) => requestCancel(gateway, shown, () => here)
+  const sent = (gw: Open): number => gw.memory.calls.filter((call) => call === 'deletePendingTarget').length
+  const waits = (gw: Open, target: TargetState | null = gw.target) => waitingChange(readFlight(), gw.status(), target)
+  const again = (change: ShownChange): string => new Date(Date.parse(change.effectiveAt) + 1000).toISOString()
+
+  it('is remembered once taken: neither the status nor a target from before it says that the change waits', async () => {
+    const gw = await open()
+    expect(waits(gw)).toMatchObject({ from: gw.shown.effectiveAt, view: gw.shown })
+    expect(await cancel(gw.gateway, gw.shown)).toEqual({ ok: true })
+    expect(readFlight()).toMatchObject({ asks: [], cancel: { unread: false }, outcomes: [] })
+    expect(waits(gw)).toBeNull()
+    expect(waits(gw, null)).toBeNull()
+    gw.memory.failNext('getStatus', new GatewayError(500, 'x'))
+    await gw.session.load({ keep: true })
+    expect(readFlight().cancel).toMatchObject({ unread: true })
+    expect(waits(gw)).toBeNull()
+    await gw.session.load({ keep: true })
+    expect(readFlight().cancel).toBeNull()
+    // A target asked for before the cancel and answered only now.
+    expect(waits(gw, markAsked({ ...gw.target }, nextOrdinal()))).toBeNull()
+  })
+
+  it('does not hide the same contents proposed again, nor another change the status names', async () => {
+    const gw = await open()
+    await cancel(gw.gateway, gw.shown)
+    const next = { ...gw.shown, effectiveAt: again(gw.shown) }
+    expect(waits(gw, markAsked({ ...gw.target, pending: next }, nextOrdinal()))).toMatchObject({ from: next.effectiveAt, view: next })
+    gw.memory.setStatus({ targetPending: { effectiveAt: next.effectiveAt } })
+    await gw.session.load()
+    expect(waits(gw)).toMatchObject({ from: next.effectiveAt, view: null })
+  })
+
+  it.each([
+    ['another change', true],
+    ['none any more', false],
+  ])('a refusal for %s says so, takes nothing away and has what waits read again', async (_name, waiting) => {
+    const gw = await open()
+    gw.memory.setTarget({ pending: waiting ? { ...gw.shown, effectiveAt: again(gw.shown) } : null })
+    const before = readFlight().changeAnswered
+    expect(await cancel(gw.gateway, gw.shown)).toEqual({ ok: false, message: changeMoved(waiting), moved: { waiting } })
+    expect(readFlight()).toMatchObject({ asks: [], cancel: null, cancelled: [], outcomes: [] })
+    expect(readFlight().changeAnswered).toBeGreaterThan(before)
+    expect(waits(gw)).not.toBeNull()
+  })
+
+  it('a lost connection is said, and the change still waits', async () => {
+    const gw = await open()
+    gw.memory.failNext('deletePendingTarget', lost())
+    const before = readFlight().changeAnswered
+    expect(await cancel(gw.gateway, gw.shown)).toMatchObject({ ok: false, moved: null, message: expect.stringContaining('Mac에 연결하지 못했습니다') })
+    expect(readFlight()).toMatchObject({ asks: [], cancel: null, outcomes: [], changeAnswered: before })
+    expect(waits(gw)).not.toBeNull()
+  })
+
+  it('a 401 takes the screen away with the session, so how it ended is kept', async () => {
+    const gw = await open()
+    gw.memory.session = false
+    expect(await cancel(gw.gateway, gw.shown)).toBeNull()
+    expect(gw.phase()).toEqual({ kind: 'anon', expired: true })
+    expect(readFlight().outcomes).toMatchObject([{ what: 'cancel', ok: false, text: '목표 변경을 취소하지 못했습니다. 로그인이 끝났습니다. 다시 로그인하세요.' }])
+  })
+
+  it('is not sent twice while only just sent, and again once slow; what the first says after the second was taken is nothing', async () => {
+    const gw = await open()
+    const first = gw.memory.holdNext('deletePendingTarget')
+    const early = cancel(gw.gateway, gw.shown)
+    expect(await cancel(gw.gateway, gw.shown)).toBeNull()
+    expect(sent(gw)).toBe(1)
+    vi.advanceTimersByTime(SLOW_MS)
+    expect(readFlight().asks).toMatchObject([{ what: 'cancel', slow: true }])
+    expect(await cancel(gw.gateway, gw.shown)).toEqual({ ok: true })
+    expect(sent(gw)).toBe(2)
+    expect(readFlight().asks).toEqual([])
+    first.release()
+    // The gateway refuses it: nothing waits any more.
+    expect(await early).toBeNull()
+    expect(readFlight()).toMatchObject({ outcomes: [], cancel: {} })
+  })
+
+  it('a failure counts only for the newest, and a success for any', async () => {
+    const gw = await open()
+    const held1 = gw.memory.holdNext('deletePendingTarget')
+    const first = cancel(gw.gateway, gw.shown)
+    vi.advanceTimersByTime(SLOW_MS)
+    const held2 = gw.memory.holdNext('deletePendingTarget')
+    const second = cancel(gw.gateway, gw.shown)
+    vi.advanceTimersByTime(SLOW_MS)
+    const held3 = gw.memory.holdNext('deletePendingTarget')
+    const third = cancel(gw.gateway, gw.shown)
+    gw.memory.failNext('deletePendingTarget', lost())
+    held1.release()
+    expect(await first).toBeNull()
+    gw.memory.failNext('deletePendingTarget', lost())
+    held3.release()
+    expect(await third).toMatchObject({ ok: false })
+    held2.release()
+    expect(await second).toEqual({ ok: true })
+    expect(waits(gw)).toBeNull()
+  })
+
+  it('a late answer about one change says nothing for a cancel of another', async () => {
+    const gw = await open()
+    const next = { ...gw.shown, effectiveAt: again(gw.shown) }
+    // Both were taken; the answer to the first is held up on its way back.
+    let arrive = (): void => {}
+    const late = requestCancel({ deletePendingTarget: () => new Promise<void>((resolve) => (arrive = resolve)) }, gw.shown, () => true)
+    vi.advanceTimersByTime(SLOW_MS)
+    gw.memory.setTarget({ pending: next })
+    const hold = gw.memory.holdNext('deletePendingTarget')
+    const second = cancel(gw.gateway, next)
+    arrive()
+    expect(await late).toEqual({ ok: true })
+    expect(readFlight().asks).toHaveLength(1)
+    hold.release()
+    expect(await second).toEqual({ ok: true })
+    expect(readFlight().cancelled).toHaveLength(2)
+  })
+
+  it.each([
+    ['taken', true, '목표 변경을 취소했습니다.'],
+    ['refused', false, `목표 변경을 취소하지 못했습니다. ${changeMoved(false)}`],
+  ])('one that is %s after its screen was left is said once, by the lines', async (_name, ok, text) => {
+    const gw = await open()
+    if (!ok) gw.memory.setTarget({ pending: null })
+    let here = true
+    const hold = gw.memory.holdNext('deletePendingTarget')
+    const done = requestCancel(gw.gateway, gw.shown, () => here)
+    here = false
+    hold.release()
+    expect(await done).toBeNull()
+    expect(readFlight().outcomes).toMatchObject([{ what: 'cancel', ok, text }])
+    // The line above says that it was taken; a status that then cannot be read does not say it a second time.
+    if (ok) expect(readFlight().cancel).toMatchObject({ told: true })
+  })
+
+  it('a success puts away the earlier failures, whichever screen is there', async () => {
+    const gw = await open()
+    gw.memory.failNext('deletePendingTarget', lost())
+    await cancel(gw.gateway, gw.shown, false)
+    expect(readFlight().outcomes).toHaveLength(1)
+    await cancel(gw.gateway, gw.shown)
+    expect(readFlight().outcomes).toEqual([])
+  })
+
+  it('what was cancelled is forgotten with the session', async () => {
+    const gw = await open()
+    await cancel(gw.gateway, gw.shown)
+    sessionOver()
+    expect(readFlight()).toMatchObject({ cancel: null, cancelled: [] })
+  })
+
+  it('one taken after its session ended is said, and not remembered', async () => {
+    const gw = await open()
+    const hold = gw.memory.holdNext('deletePendingTarget')
+    const done = cancel(gw.gateway, gw.shown)
+    sessionOver()
+    hold.release()
+    expect(await done).toBeNull()
+    expect(readFlight()).toMatchObject({ cancel: null, cancelled: [], outcomes: [{ ok: true, text: '목표 변경을 취소했습니다.' }] })
   })
 })

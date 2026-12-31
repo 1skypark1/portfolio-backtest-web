@@ -1,6 +1,6 @@
 // What every screen with a session does about the requests that cannot be taken back (flight.ts), at any width: it reads
-// the status again as a halt or a cancel is taken or refused, so that the screen says what became of it, and offers its
-// gateway for a halt to be sent again.
+// the status again as a halt is taken or refused, or a cancel is taken or finds that something else waits, so that the
+// screen says what became of it, and offers its gateway for a halt to be sent again.
 
 import { useEffect, useEffectEvent, useRef } from 'react'
 import type { Gateway } from '../api/gateway'
@@ -10,8 +10,8 @@ export function useHeardFlight(reread: () => Promise<void>, anon: boolean, gatew
   // Never read after a refusal for want of a session: that has ended it already, and another read would take the word of
   // it off the log-in screen.
   const answers = (): string => {
-    const { halt, cancel, failed } = readFlight()
-    return [halt?.id, cancel?.id, failed && !failed.ended ? failed.id : undefined].map((id) => id ?? '').join()
+    const { halt, changeAnswered, failed } = readFlight()
+    return [halt?.id, changeAnswered, failed && !failed.ended ? failed.id : undefined].map((id) => id ?? '').join()
   }
   const heard = useRef(answers())
   const answered = useEffectEvent(() => {

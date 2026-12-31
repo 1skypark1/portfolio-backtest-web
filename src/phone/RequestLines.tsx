@@ -55,7 +55,7 @@ function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes,
     const text = loggedOut ? HALT_TAKEN_UNTIL_LOGIN : halt.unread || hearing ? haltTakenText(halt.unread) : HALT_TAKEN_OPEN_HOME
     lines.push({ key: 'halt', testId: 'halt-accepted', text })
   }
-  if (cancel?.unread) lines.push({ key: 'cancel', testId: 'cancel-accepted', text: '목표 변경 취소 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.' })
+  if (cancel?.unread && !cancel.told) lines.push({ key: 'cancel', testId: 'cancel-accepted', text: '목표 변경 취소 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.' })
   for (const ask of asks) {
     if (ask.slow) lines.push({ key: `ask-${ask.id}`, testId: 'ask-slow', text: `${ASKED[ask.what]} 요청에 아직 답이 없습니다. 요청은 나중에 도착할 수 있습니다.` })
   }

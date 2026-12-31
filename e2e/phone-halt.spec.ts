@@ -5,6 +5,7 @@
 import type { Page, Route } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, openGateway as open, withSell, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
+import { held } from './fixtures/account/held'
 import { expect, test, comeBack } from './fixtures'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
@@ -36,34 +37,6 @@ async function pressHalt(page: Page): Promise<void> {
   await page.getByTestId('halt-confirm').click()
 }
 
-/** Each request of one kind waits until the test lets it through, loses it or answers it. */
-async function held(page: Page, pattern: string, method: string) {
-  const waiting: Route[] = []
-  let holding = true
-  await page.route(pattern, async (route) => {
-    if (route.request().method() !== method || !holding) return route.fallback()
-    waiting.push(route)
-  })
-  return {
-    count: () => waiting.length,
-    take: (at: number) => waiting[at]!.fallback(),
-    lose: (at: number) => waiting[at]!.abort('internetdisconnected'),
-    fail: (at: number) => waiting[at]!.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }),
-    /** Answers 401, as the gateway does a request whose session is gone. */
-    refuse: (at: number) => waiting[at]!.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"SESSION_REQUIRED"}' }),
-    /** Answers that it was taken, whatever the session is by now. */
-    accept: (at: number) => waiting[at]!.fulfill({ status: 204 }),
-    /** Lets what is asked from here on through; what waits stays unanswered. */
-    pass(): void {
-      holding = false
-    },
-    /** Lets everything through from here on. */
-    async open(): Promise<void> {
-      holding = false
-      for (const route of waiting.splice(0)) await route.fallback()
-    },
-  }
-}
 const heldHalts = (page: Page) => held(page, '**/api/v1/halt', 'POST')
 const heldReads = (page: Page) => held(page, '**/api/v1/status', 'GET')
 
