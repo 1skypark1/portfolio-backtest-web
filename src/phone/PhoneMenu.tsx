@@ -5,7 +5,7 @@
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { sameChange, type Gateway, type GatewayError, type Status, type TargetView } from '../api/gateway'
 import { Bracketed } from '../components/Bracketed'
-import { focusIfLost, useAfterDrawn } from '../components/focus'
+import { focusIfLost, focusLost, useAfterDrawn } from '../components/focus'
 import { HelpTip } from '../components/HelpTip'
 import { Sheet } from '../components/Sheet'
 import { SettingsBody } from '../components/shell/SettingsDialog'
@@ -566,7 +566,6 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
   const pending = waits?.view ?? null
   // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can also be sent again.
   const cancelling = cancelOnItsWay(flight, pending)
-  const sending = cancelling !== null
   const waiting = cancelling !== null && !cancelling.slow
   const confirm = pending !== null && confirmFor !== null && sameChange(pending, confirmFor)
   const gone = confirmFor !== null && wasCancelled(flight, confirmFor)
@@ -585,8 +584,9 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
     setConfirmFor(null)
     setProblem(changeMoved(data.pending !== null))
     focusIfLost(data.pending ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
+    // Also when the wait ends: a change that was replaced under a cancel on its way is then said.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data])
+  }, [data, waiting])
 
   // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
   // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusHeld).
@@ -594,7 +594,8 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
     if (!gone) return
     setConfirmFor(null)
     setProblem('')
-    focusOn('target-open')
+    // Only what had the focus and went: an earlier press answering late leaves it on 닫기 or 뒤로.
+    if (focusLost()) focusOn('target-open')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone])
 
@@ -663,9 +664,9 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
                 className="pbtn"
                 key={confirm ? 'keep' : 'cancel'}
                 data-testid={confirm ? 'target-keep' : 'target-cancel'}
-                aria-disabled={confirm ? sending : waiting}
+                aria-disabled={confirm ? (cancelling?.shown ?? false) : waiting}
                 onClick={() => {
-                  if (confirm ? sending : waiting) return
+                  if (confirm ? cancelling?.shown : waiting) return
                   setConfirmFor(confirm ? null : pending)
                   focusOn(confirm ? 'target-cancel' : 'target-keep')
                 }}

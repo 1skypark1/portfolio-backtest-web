@@ -484,6 +484,23 @@ test.describe('home', () => {
     expect(cancels.count()).toBe(1)
   })
 
+  test('a change that another replaced is said once the newer request is slow too (#234)', async ({ page }) => {
+    await page.clock.install()
+    const gw = freshGateway()
+    await start(page, gw)
+    await goTab(page, 'home')
+    const cancels = await sendHeldCancel(page)
+    await page.clock.fastForward(8_000)
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect.poll(cancels.count).toBe(2)
+    gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed', assets: [{ symbol: 'NEW', weightBp: 10000 }] } }
+    await cancels.take(0)
+    await expect(page.getByTestId('target-pending')).toContainText('NEW')
+    await page.clock.fastForward(8_000)
+    await expect(page.getByTestId('action-error')).toContainText('대기 중인 변경이 바뀌었습니다')
+    await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+  })
+
   for (const tab of ['market', 'log'] as const) {
     test(`a cancel answered after the home was left for the ${tab} is said there once (#233)`, async ({ page }) => {
       const gw = freshGateway()

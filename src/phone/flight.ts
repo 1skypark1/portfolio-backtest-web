@@ -15,7 +15,7 @@ import { GatewayError, sameChange, type Gateway, type ShownChange, type Status, 
 import { SLOW_MS, errorText } from '../api/gatewaySession'
 import { askedAfter, nextOrdinal, onStatusRead } from '../api/reads'
 import { onSessionEnd } from '../api/sessionEnd'
-import { cancelChange, type CancelOutcome } from '../features/account/accountActions'
+import { changeMoved } from '../features/account/accountActions'
 import { noteWarnings } from './warnings'
 import { HALT_REFUSED } from '../features/account/haltMessage'
 
@@ -166,6 +166,22 @@ function taken(shown: ShownChange, told: boolean): void {
   const change = named(shown)
   const id = nextOrdinal()
   set({ cancel: { id, unread: false, change, told }, cancelled: [...flight.cancelled, change], changeAnswered: id })
+}
+
+export type CancelOutcome = { ok: true } | { ok: false; message: string; /** What waits is not what was shown: whether another change does. Null for any other failure. */ moved: { waiting: boolean } | null }
+
+/** One request to cancel the change the screen showed, and only that one, with what its failure says. */
+async function cancelChange(gateway: Pick<Gateway, 'deletePendingTarget'>, shown: ShownChange): Promise<CancelOutcome> {
+  try {
+    await gateway.deletePendingTarget(shown)
+    return { ok: true }
+  } catch (error) {
+    if (error instanceof GatewayError && (error.code === 'pending-changed' || error.code === 'nothing-pending')) {
+      const waiting = error.code === 'pending-changed'
+      return { ok: false, message: changeMoved(waiting), moved: { waiting } }
+    }
+    return { ok: false, message: errorText(error), moved: null }
+  }
 }
 
 /**

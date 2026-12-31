@@ -328,6 +328,74 @@ test('a question asked again about a cancel on its way closes once the first ans
   await expect.poll(() => focused(page)).toBe('target-open')
 })
 
+/** The example change replaced by another, as the gateway then has it. */
+function replace(gw: FakeGateway, targetHashPrefix: string): void {
+  const pending = { ...freshGateway().target.pending!, targetHashPrefix, assets: [{ symbol: 'NEW', weightBp: 10000 }] }
+  gw.target = { ...gw.target, pending }
+  gw.status = { ...gw.status, targetPending: { effectiveAt: pending.effectiveAt } }
+}
+
+test('a cancel with no answer about an earlier change does not hold the question about a later one (#234)', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
+  await page.clock.fastForward(8_000)
+  await closeButton(page).click()
+  replace(gw, 'feedfeed')
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await expect(page.getByTestId('target-pending')).toContainText('NEW')
+  await page.getByTestId('target-cancel').click()
+  await page.getByTestId('target-cancel-confirm').click()
+  await expect.poll(cancels.count).toBe(2)
+  await cancels.take(1)
+  await expect(page.getByTestId('target-pending')).toHaveCount(0)
+  await closeButton(page).click()
+  replace(gw, 'cafecafe')
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-cancel').click()
+  await expect(page.getByTestId('target-keep')).toHaveAttribute('aria-disabled', 'false')
+  await page.getByTestId('target-keep').click()
+  await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+})
+
+test('an earlier cancel answered late does not take the focus off the close button (#234)', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
+  await page.clock.fastForward(8_000)
+  await closeButton(page).click()
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-cancel').click()
+  await expect.poll(() => focused(page)).toBe('target-keep')
+  await closeButton(page).focus()
+  await cancels.take(0)
+  await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+  await page.waitForTimeout(300)
+  await expect(closeButton(page)).toBeFocused()
+})
+
+test('a change that another replaced is said once the newer request is slow too (#234)', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
+  await page.clock.fastForward(8_000)
+  await page.getByTestId('target-cancel-confirm').click()
+  await expect.poll(cancels.count).toBe(2)
+  replace(gw, 'feedfeed')
+  // Refused: the older one's words are not said while the newer one is on its way.
+  await cancels.take(0)
+  await expect(page.getByTestId('target-pending')).toContainText('NEW')
+  await page.clock.fastForward(8_000)
+  await expect(page.getByTestId('target-sheet').getByTestId('action-error')).toContainText('대기 중인 변경이 바뀌었습니다')
+  await expect(page.getByTestId('target-cancel-confirm')).toHaveCount(0)
+})
+
 test('a cancel refused for want of a session says so over the log-in screen (#234)', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)

@@ -109,12 +109,14 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const waits = waitingChange(flight, status, read)
   // A cancel on its way: nothing promises to keep the change it names meanwhile. A slow one can be sent again.
   const cancelling = cancelOnItsWay(flight, waits?.view ?? null)
+  const cancelWaiting = cancelling !== null && !cancelling.slow
   const gone = cancelFor !== null && wasCancelled(flight, cancelFor)
   useEffect(() => {
-    if ((cancelling && !cancelling.slow) || !read || cancelFor === null || gone || (read.pending && sameChange(read.pending, cancelFor))) return
+    if (cancelWaiting || !read || cancelFor === null || gone || (read.pending && sameChange(read.pending, cancelFor))) return
     moved(read.pending !== null)
+    // Also when the wait ends: a change that was replaced under a cancel on its way is then said.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read])
+  }, [read, cancelWaiting])
   // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
   // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusKept).
   useLayoutEffect(() => {
