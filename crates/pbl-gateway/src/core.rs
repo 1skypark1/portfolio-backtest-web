@@ -63,6 +63,11 @@ impl CommitError {
         }
     }
 
+    /// The transaction is committed and the next start finds it (L3). Not so for `Unsure`, which `in_view` takes too.
+    pub fn is_committed(&self) -> bool {
+        matches!(self, CommitError::Unanchored)
+    }
+
     /// The halt code of the ledger failure behind this answer, if there was one.
     pub fn failure_code(&self) -> Option<Code> {
         match self {
@@ -304,6 +309,15 @@ impl Core {
     /// and without its orders such a halt cannot be lifted (L8, O10).
     pub fn hold_back_halts(&mut self, codes: &[Code]) {
         self.memory_halts.extend(codes);
+        self.keep_held_halts();
+    }
+
+    /// For a check that is tried again because the ledger did not take it: a halt that the ledger has in force already is not held back
+    /// beside it, or a ledger that takes a `HALT` and not the check would record one more at each try. A start does the same with the
+    /// halts in the file. Whatever of the halt in force is not sure stays in the file (`unsettled`).
+    pub fn drop_halts_in_force(&mut self) {
+        let in_force = self.view.halt_codes();
+        self.memory_halts.retain(|c| !in_force.contains(c));
         self.keep_held_halts();
     }
 

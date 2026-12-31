@@ -30,6 +30,7 @@ thread_local! {
     /// The frame whose header was just written ends the transaction.
     static LAST_FRAME: Cell<bool> = const { Cell::new(false) };
     static REFUSE_A_READ: Cell<bool> = const { Cell::new(false) };
+    static REFUSE_ALL: Cell<bool> = const { Cell::new(false) };
 }
 
 type Write = unsafe extern "C" fn(c_int, *const c_void, usize) -> isize;
@@ -49,6 +50,9 @@ fn has_mark(bytes: &[u8]) -> bool {
 
 /// Called before each write that SQLite makes. True when it is not to be made and to be reported as failed.
 fn refused(bytes: &[u8]) -> bool {
+    if REFUSE_ALL.get() {
+        return true;
+    }
     ARMED.with_borrow_mut(|f| {
         let hit = matches!(f, Some(Fault::Refused)) && has_mark(bytes);
         if hit {
@@ -192,5 +196,13 @@ pub fn with<T>(mark: &'static str, fault: Fault, f: impl FnOnce() -> T) -> T {
     ARMED.set(Some(fault));
     let out = f();
     assert!(ARMED.take().is_none(), "no {mark} was written");
+    out
+}
+
+/// Runs `f` while every write that this thread makes to a database fails, as on a full disk: the ledger refuses all of them.
+pub fn refusing_all<T>(f: impl FnOnce() -> T) -> T {
+    REFUSE_ALL.set(true);
+    let out = f();
+    REFUSE_ALL.set(false);
     out
 }

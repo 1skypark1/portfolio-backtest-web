@@ -403,7 +403,8 @@ impl Gateway {
         // a clock problem found by this read halts again and the report is "skipped" above; a ledger clock problem fails the write
         let checks = ResumeChecks {
             chain_ok: core.verify_chain(),
-            reconcile_ok: report.reconcile_ok == Some(true),
+            // the new reconcile counts only when its observation was recorded with its anchor
+            reconcile_ok: report.reconcile_ok == Some(true) && !report.snapshot_unanchored,
             no_unknown_orders: !core.view.has_unknown_orders(),
             confirm_single_issuer,
             read_succeeded: true,

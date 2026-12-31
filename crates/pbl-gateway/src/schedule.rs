@@ -204,8 +204,8 @@ impl SchedState {
         (at <= now).then_some(kind)
     }
 
-    /// Notes an attempt. Only a check that read the broker to the end (`ok`) counts as the day's regular check or post-close
-    /// look; a failed one is tried again soon.
+    /// Notes an attempt. Only a check that read the broker to the end and whose observation and reconcile are in the ledger (`ok`)
+    /// counts as the day's regular check or post-close look; a failed one is tried again soon.
     pub fn record(&mut self, kind: CheckKind, at: Millis, date: Option<TradingDate>, ok: bool) {
         self.last_attempt = Some(at);
         if !ok {

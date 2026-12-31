@@ -67,6 +67,12 @@ pub struct CheckReport {
     /// R7): no `RECONCILE` was written and no plan is made from this check. The check carries `RECONCILE_STALE`.
     pub reconcile_deferred: bool,
     pub halted_by_check: Vec<Code>,
+    /// The observation or what the reconcile decided is not surely in the ledger: refused, or its commit answered with an error. The
+    /// check does not count and is tried again.
+    pub unrecorded: bool,
+    /// The observation is in the ledger and its anchor write failed. The check goes on and counts, but a resume does not take its
+    /// reconcile (H4).
+    pub snapshot_unanchored: bool,
     /// No read was made (reads were stopped by H3, or nothing to read with).
     pub skipped: bool,
 }
@@ -285,7 +291,7 @@ impl Gateway {
             Err(ReadDenied::NoToken(f)) => Err(f),
         };
 
-        // `ok` is true only for a check that read the broker to the end and was processed
+        // `ok` is true only for a check that read the broker to the end and whose observation and reconcile are in the ledger
         let sched_note = |date: Option<TradingDate>,
                           open: Option<Millis>,
                           close: Option<Millis>,
@@ -370,7 +376,7 @@ impl Gateway {
 
         let report = {
             let mut core = self.core.lock().unwrap();
-            self.process(
+            let report = self.process(
                 &mut core,
                 kind,
                 &cfg,
@@ -378,11 +384,16 @@ impl Gateway {
                 &holdings_again,
                 lists,
                 &mut notify,
-            )
+            );
+            if report.unrecorded {
+                core.drop_halts_in_force();
+            }
+            report
         };
-        // an observation that disagreed with itself is not a completed check
-        let done =
+        // neither an observation that disagreed with itself nor one that is not in the ledger is a completed check
+        let consistent =
             !report.codes.contains(&Code::SnapshotInconsistent) || report.reconcile_ok.is_some();
+        let done = consistent && !report.unrecorded;
         sched_note(day, open, close, true, done);
         self.send_notifications(notify);
         report
@@ -441,7 +452,12 @@ impl Gateway {
             {
                 report.halted_by_check.push(code);
             }
-            return report;
+            if !e.is_committed() {
+                report.unrecorded = true;
+                return report;
+            }
+            // only the anchor failed: the observation is in the ledger, and the check goes on from it
+            report.snapshot_unanchored = true;
         }
 
         // ---- reconcile (R2, R9, L8)
@@ -538,9 +554,15 @@ impl Gateway {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
         }
-        if !commit_list(core, at, &judged.events) {
-            // nothing of the list is in the ledger; the failure is in memory as a halt (L3)
-            return None;
+        // a reconcile that only waits (R7) may have nothing to write, and that is no failed write
+        if !judged.events.is_empty()
+            && let Err(e) = core.commit_all(at, &judged.events)
+        {
+            report.unrecorded = !e.is_committed();
+            if !e.in_view() {
+                // nothing of the list is in the ledger; the failure is in memory as a halt (L3)
+                return None;
+            }
         }
         // The list is in force, `NOTIFY_SENT` with it, so its notice goes out (N4 would block the next one).
         notify.extend(judged.notify);
