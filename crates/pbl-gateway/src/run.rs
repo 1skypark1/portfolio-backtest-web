@@ -338,7 +338,8 @@ pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusa
     // W3: every start revokes every session. A cookie taken while the port stood empty (after a reboot before the service user
     // logged in, or while the service was stopped) must not outlive the restart. The sessions go first, in memory and on disk;
     // the event follows so that the ledger says it too. A ledger that cannot take it leaves the gateway halted in memory like any
-    // other failed write, and the sessions are gone either way. The log says "not written" only when the ledger does not have it.
+    // other failed write, and the sessions are gone either way. The log says "not written" only when the
+    // ledger does not show it.
     auth.clear_sessions();
     {
         let now = gw.clock.now();

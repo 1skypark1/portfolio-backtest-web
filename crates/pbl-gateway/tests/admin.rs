@@ -643,6 +643,12 @@ fn an_approval_is_in_force_only_when_the_ledger_committed_it() {
                     "{write:?}: {answer:?}"
                 );
             }
+            // an unsure approval is in the ledger file and still not in force
+            assert_eq!(
+                s.w.h.count("PASSKEY_ENROLLED"),
+                usize::from(write != Write::Refused),
+                "{write:?}"
+            );
             assert_eq!(can_login(&s, "cred-1").await, committed, "{write:?}");
             assert_eq!(s.w.h.halt_codes(), write.halts(), "{write:?}");
             (s.w.h.dir.clone(), s.w.h.clock_ms())

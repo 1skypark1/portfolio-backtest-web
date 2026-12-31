@@ -631,7 +631,7 @@ async fn every_start_revokes_all_sessions_and_writes_it_down() {
     second.stop();
 }
 
-/// W3: the start log says that the revocation of the sessions is not written only when the ledger does not have it. The test runs
+/// W3: the start log says that the revocation of the sessions is not written only when the ledger does not show it. The test runs
 /// itself again as a child for each answer of the commit, to read its stderr.
 #[test]
 fn the_start_log_says_not_written_only_when_the_revocation_is_not_in_the_ledger() {
