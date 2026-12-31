@@ -598,6 +598,8 @@ test('from 768 the target window is built once: the focus is in it and the targe
   await open(page, gw)
   await tab(page, 'home')
   await expect(page.getByTestId('target-open')).toBeVisible()
+  // The home's own read, which can reach the fake after its button is drawn.
+  await expect.poll(() => callsTo(gw, 'GET', '/api/v1/target').length).toBe(1)
   const reads = callsTo(gw, 'GET', '/api/v1/target').length
   await page.getByTestId('target-open').click()
   const dialog = page.getByTestId('target-dialog')
