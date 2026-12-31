@@ -9,7 +9,7 @@ import { setHalted } from './fixtures/account/halted'
 import { cancelBeforeStatusError } from './fixtures/account/cancel'
 import { held } from './fixtures/account/held'
 import { examples } from './fixtures/account/examples.mjs'
-import { drawLate, expect, test, goTab } from './fixtures'
+import { comeBack, drawLate, expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
 // The example plan's cutoff is 05:50 on 4 January 2000 in Korea: the specs that place a plan by hand stand before it.
@@ -426,7 +426,8 @@ test.describe('home', () => {
     const gw = freshGateway()
     await start(page, gw)
     await goTab(page, 'home')
-    await expect(page.getByTestId('target-pending')).toBeVisible()
+    // The change is read, so what is held is a later read.
+    await expect(page.getByTestId('target-cancel')).toBeVisible()
     const before = JSON.stringify(gw.target)
     const targets = await held(page, '**/api/v1/target')
     await cancelBeforeStatusError(page, gw)
@@ -452,6 +453,9 @@ test.describe('home', () => {
     await expect(confirm).toBeFocused()
     await page.keyboard.press('Enter')
     await expect.poll(cancels.count).toBe(2)
+    await expect(page.getByTestId('ask-slow')).toHaveCount(0)
+    await page.clock.fastForward(8_000)
+    await expect(page.getByTestId('ask-slow')).toHaveCount(1)
     await cancels.take(1)
     await expect(page.getByTestId('target-pending')).toHaveCount(0)
     await expect(page.getByTestId('ask-slow')).toHaveCount(0)
@@ -460,6 +464,24 @@ test.describe('home', () => {
     await page.waitForTimeout(300)
     await expect(page.getByTestId('action-error')).toHaveCount(0)
     await expect(page.getByTestId('said-cancel')).toHaveCount(0)
+  })
+
+  test('a slow cancel of a change that was replaced does not hold the question about the new one (#233)', async ({ page }) => {
+    await page.clock.install()
+    const gw = freshGateway()
+    await start(page, gw)
+    await goTab(page, 'home')
+    const cancels = await sendHeldCancel(page)
+    await page.clock.fastForward(8_000)
+    await expect(page.getByTestId('ask-slow')).toBeVisible()
+    gw.target = { ...gw.target, pending: { ...gw.target.pending, targetHashPrefix: 'feedfeed', assets: [{ symbol: 'NEW', weightBp: 10000 }] } }
+    await comeBack(page)
+    await expect(page.getByTestId('target-pending')).toContainText('NEW')
+    await page.getByTestId('target-cancel').click()
+    await expect(page.getByTestId('target-cancel-confirm')).toBeVisible()
+    await page.getByTestId('target-keep').click()
+    await expect(page.getByTestId('target-cancel')).toBeFocused()
+    expect(cancels.count()).toBe(1)
   })
 
   for (const tab of ['market', 'log'] as const) {

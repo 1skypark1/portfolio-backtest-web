@@ -162,8 +162,11 @@ export function recordCancelled(change: ShownChange): void {
   taken(change, false)
 }
 
-function taken({ targetHashPrefix, effectiveAt }: ShownChange, told: boolean): void {
-  const change = { targetHashPrefix, effectiveAt }
+/** Only what names a change is kept, never what it holds. */
+const named = ({ targetHashPrefix, effectiveAt }: ShownChange): ShownChange => ({ targetHashPrefix, effectiveAt })
+
+function taken(shown: ShownChange, told: boolean): void {
+  const change = named(shown)
   const id = nextOrdinal()
   set({ cancel: { id, unread: false, change, told }, cancelled: [...flight.cancelled, change], changeAnswered: id })
 }
@@ -178,7 +181,7 @@ export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'
   if (flight.asks.some((a) => a.what === 'cancel' && !a.slow)) return null
   const mine = epoch
   const request = (newestCancel = {})
-  const answered = beginAsk('cancel', shown)
+  const answered = beginAsk('cancel', named(shown))
   const out = await cancelChange(gateway, shown)
   if (!answered()) return null
   const left = mine !== epoch || !onScreen()

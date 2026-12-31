@@ -1,7 +1,7 @@
 // Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { focusIfLost, focusNowIfLost, useAfterDrawn } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
 import { requestCancel, requestHalt, waitingChange, type Waiting } from '../../phone/flight'
@@ -70,9 +70,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   // A halt on its way, and one the gateway took that the status on the screen does not have yet (flight.ts).
   const flight = useFlight()
   const { halt, sending, cancelled } = flight
-  // A cancel on its way: nothing promises to keep the change meanwhile. A slow one can be sent again.
+  // A cancel on its way: nothing promises to keep the change it names meanwhile. A slow one can be sent again.
   const cancels = flight.asks.filter((ask) => ask.what === 'cancel')
-  const cancelling = cancels.length > 0 ? { slow: cancels.every((ask) => ask.slow) } : null
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Why there is no plan is in the last check's log row (#190).
@@ -109,14 +108,17 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
     focusCard(waiting ? 'target-cancel' : 'target-open')
   }
   const read = target.state.status === 'ready' ? target.state.data : null
+  const waits = waitingChange(flight, status, read)
+  const cancelling = cancels.length > 0 ? { slow: cancels.every((ask) => ask.slow), shown: cancels.some((ask) => !ask.change || (waits?.view && sameChange(ask.change, waits.view))) } : null
   const isCancelled = (change: TargetView): boolean => cancelled.some((one) => sameChange(one, change))
   useEffect(() => {
     if ((cancelling && !cancelling.slow) || !read || cancelFor === null || isCancelled(cancelFor) || (read.pending && sameChange(read.pending, cancelFor))) return
     moved(read.pending !== null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read])
-  // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more.
-  useEffect(() => {
+  // It was cancelled, by this press or an earlier one that answered late: there is nothing to confirm any more. Before the
+  // paint, so that the focus goes to the button and not to where a control that went away leaves it (useFocusKept).
+  useLayoutEffect(() => {
     if (cancelFor === null || !isCancelled(cancelFor)) return
     setCancelFor(null)
     setProblem('')
@@ -155,7 +157,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null}
       unsure={session.reading || plan.reading || session.unread !== null}
       unread={session.unread !== null}
-      waits={waitingChange(flight, status, read)}
+      waits={waits}
       cancelling={cancelling}
       targetStale={target.reading || (read !== null && session.unread !== null && !askedAfter(read, session.unread))}
       reading={session.reading || plan.reading}
@@ -214,8 +216,8 @@ export interface HomeViewProps {
   unread?: boolean
   /** The change that waits (flight.ts), or null when none does. */
   waits?: Waiting | null
-  /** A cancel on its way; `slow` once it may be sent again. */
-  cancelling?: { slow: boolean } | null
+  /** A cancel on its way; `slow` once it may be sent again, `shown` when it is for the change on the screen. */
+  cancelling?: { slow: boolean; shown: boolean } | null
   /** `target` is being read again, or was asked for before the newest status read that failed: it is not current. */
   targetStale?: boolean
   now: Date
@@ -409,7 +411,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                     <div className="acct-actions acct-actions--stacked">
                       {/* Keeping stands where the press that asked was, so a second press there cancels nothing.
                           It promises nothing while the cancel is on its way. */}
-                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={cancelling !== null} onClick={() => (cancelling ? undefined : on.setCancelFor(null))}>
+                      <button type="button" className="btn acct-btn" data-testid="target-keep" aria-disabled={cancelling?.shown ?? false} onClick={() => (cancelling?.shown ? undefined : on.setCancelFor(null))}>
                         그대로 두기
                       </button>
                       {/* Kept focusable while it waits, so that the focus is not lost with the press. */}

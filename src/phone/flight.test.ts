@@ -389,6 +389,8 @@ describe('the cancel of a waiting change', () => {
     expect(sent(gw)).toBe(1)
     vi.advanceTimersByTime(SLOW_MS)
     expect(readFlight().asks).toMatchObject([{ what: 'cancel', slow: true }])
+    // It outlives the session, so it holds what names the change and not its weights.
+    expect(Object.keys(readFlight().asks[0]!.change!).sort()).toEqual(['effectiveAt', 'targetHashPrefix'])
     expect(await cancel(gw.gateway, gw.shown)).toEqual({ ok: true })
     expect(sent(gw)).toBe(2)
     expect(readFlight().asks).toEqual([])
