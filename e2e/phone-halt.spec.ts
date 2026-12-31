@@ -379,6 +379,23 @@ test('an earlier cancel answered late does not take the focus off the close butt
   await expect(closeButton(page)).toBeFocused()
 })
 
+test('a cancel taken after a read already took the card away puts the focus on the change button (#234)', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  const cancels = await sendHeldCancel(page)
+  gw.target = { ...gw.target, pending: null }
+  gw.status = { ...gw.status, targetPending: null }
+  await comeBack(page)
+  await expect(page.getByTestId('target-pending')).toHaveCount(0)
+  // Another return draws the menu again, and the sheet gives the lost focus to its title.
+  const reads = callsTo(gw, 'GET', '/api/v1/status').length
+  await comeBack(page)
+  await expect.poll(() => callsTo(gw, 'GET', '/api/v1/status').length).toBeGreaterThan(reads)
+  await expect(menu(page).locator('.settings__title')).toBeFocused()
+  await cancels.accept(0)
+  await expect.poll(() => focused(page)).toBe('target-open')
+})
+
 test('a change that another replaced is said once the newer request is slow too (#234)', async ({ page }) => {
   await page.clock.install()
   const gw = freshGateway()

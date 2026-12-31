@@ -594,8 +594,9 @@ function TargetScreen({ changing, onChange, fromMenu, onDirty }: TargetProps) {
     if (!gone) return
     setConfirmFor(null)
     setProblem('')
-    // Only what had the focus and went: an earlier press answering late leaves it on 닫기 or 뒤로.
-    if (focusLost()) focusOn('target-open')
+    // Only a focus that went with the card, or that the sheet put on its title when it did: an earlier press answering late
+    // leaves it on 닫기 or 뒤로.
+    if (focusLost() || document.activeElement?.matches('.settings__title')) focusOn('target-open')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone])
 
