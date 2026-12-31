@@ -262,7 +262,7 @@ impl Gateway {
             let reads = judge_reads(&core.view, &core.all_halt_codes(), &waits, now);
             (now, reads)
         };
-        let opened = match self.open_reads(stops) {
+        let opened = match self.open_reads_with(stops) {
             Ok(b) => Ok(b),
             Err(ReadDenied::Stopped(_)) => {
                 self.send_notifications(notify);

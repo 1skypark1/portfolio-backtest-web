@@ -16,7 +16,6 @@ use pbl_account::snapshot::{SessionState, Side};
 use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::nytime::{self, parse_rfc3339};
-use pbl_gateway::reading::ReadStops;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::{CandleSpec, Dec, OffDayAnswer, QuoteTime, Scenario};
 
@@ -626,7 +625,7 @@ async fn a_holiday_answered_with_the_next_business_day_is_learned_once() {
 
 fn api(h: &Harness) -> std::sync::Arc<pbl_gateway::broker::Broker> {
     // a token is asked over blocking HTTP
-    tokio::task::block_in_place(|| h.gw.open_reads(ReadStops::Obey)).unwrap()
+    tokio::task::block_in_place(|| h.gw.open_reads()).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

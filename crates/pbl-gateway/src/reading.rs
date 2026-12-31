@@ -17,7 +17,7 @@ pub(crate) struct BrokerLink {
 
 /// What a halt that stops the reads means for this opening.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadStops {
+pub(crate) enum ReadStops {
     Obey,
     /// Only the owner's resume: after `IP_NOT_ALLOWED` or `AUTH_INVALID` the read that proves the cause is gone is the one read
     /// H3 otherwise forbids.
@@ -73,8 +73,14 @@ impl Gateway {
         self.link.token.lock().unwrap().clone()
     }
 
-    /// The broker, ready to be read. Takes the `core` lock for a moment, so the caller must not hold it.
-    pub fn open_reads(&self, stops: ReadStops) -> Result<Arc<Broker>, ReadDenied> {
+    /// The broker, ready to be read, unless reads are stopped. Takes the `core` lock for a moment, so the caller must not
+    /// hold it.
+    pub fn open_reads(&self) -> Result<Arc<Broker>, ReadDenied> {
+        self.open_reads_with(ReadStops::Obey)
+    }
+
+    /// [`Gateway::open_reads`] for the check, which the owner's resume takes past a read stop.
+    pub(crate) fn open_reads_with(&self, stops: ReadStops) -> Result<Arc<Broker>, ReadDenied> {
         if stops == ReadStops::Obey
             && let Some(c) = self.reads_stopped()
         {

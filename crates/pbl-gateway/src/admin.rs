@@ -6,7 +6,6 @@
 
 use crate::engine::Gateway;
 use crate::http::App;
-use crate::reading::ReadStops;
 use crate::shadow;
 use pbl_account::admin::{
     AckItem, MAX_FRAME, PasskeyItem, PendingPasskey, Request, Response, Secret, StatusRedacted,
@@ -112,7 +111,7 @@ impl Admin {
     ) -> Result<Vec<shadow::TradingDay>, Response> {
         let gw = &self.app.gw;
         let broker = gw
-            .open_reads(ReadStops::Obey)
+            .open_reads()
             .map_err(|d| from_refusal(d.refusal("calendar-unreadable")))?;
         let cal = |date: &str| {
             broker
@@ -253,7 +252,7 @@ impl Admin {
                 }
             }
             Request::TossShapeCheck {} => {
-                let broker = match gw.open_reads(ReadStops::Obey) {
+                let broker = match gw.open_reads() {
                     Ok(b) => b,
                     Err(d) => return from_refusal(d.refusal("read-failed")),
                 };

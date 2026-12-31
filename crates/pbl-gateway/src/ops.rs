@@ -240,9 +240,7 @@ impl Gateway {
         if targets.is_empty() {
             return refuse(None, "nothing-to-ack");
         }
-        let broker = self
-            .open_reads(ReadStops::Obey)
-            .map_err(|d| d.refusal("read-failed"))?;
+        let broker = self.open_reads().map_err(|d| d.refusal("read-failed"))?;
         let read_failed = |f: ReadFail| Refusal {
             code: Some(f.code()),
             reason: "read-failed",
