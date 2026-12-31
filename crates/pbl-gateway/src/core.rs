@@ -45,7 +45,8 @@ pub enum CommitError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rejection {
-    /// The ledger refused the write; the process is halted in memory with this code until it can be written (L3, L6).
+    /// The ledger refused the write; the process is halted in memory with this code until it can be written (L3, L6). A write
+    /// that failed inside the file system can still show after a restart (L5).
     Ledger(Code),
     /// An event of the list does not encode.
     Encode,
