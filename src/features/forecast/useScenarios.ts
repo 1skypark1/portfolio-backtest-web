@@ -1,9 +1,10 @@
 // Computes the scenarios of the plan beside the base plan, after it (CONTRACT 10.10). A first request gives their figures
 // while the base plan's retirement ages are still being searched; a second one, after that search, adds their retirement
-// ages. The second runs on the search's Worker, which kept the base plan's search (the engine does not repeat it).
+// ages. The second runs on the search's first Worker, where the two take turns. A search that was split over several
+// Workers left that engine's cache empty, so it counts the base plan again; one that ran there whole is not repeated.
 
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
-import { FORECAST_CHANNEL, getForecastClient, getSearchClient } from '../../engine-client'
+import { FORECAST_CHANNEL, getForecastClient, searchWorkerForecasts, type EngineClient } from '../../engine-client'
 import type { ForecastResult, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
@@ -62,7 +63,7 @@ export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios:
 
   useEffect(() => {
     if (key === null || !searched || !quickCurrent || fullCurrent) return
-    return ask(getSearchClient(), dataset, key, true, undefined, setState)
+    return ask(searchWorkerForecasts, dataset, key, true, undefined, setState)
   }, [dataset, key, searched, quickCurrent, fullCurrent])
 
   const shown = shownComparison(state, key, dataset)
@@ -77,7 +78,7 @@ export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios:
 
 /** Sends one request and keeps its answer; returns what takes it back. */
 export function ask(
-  client: ReturnType<typeof getForecastClient>,
+  client: Pick<EngineClient, 'forecast' | 'abortChannel'>,
   dataset: Dataset,
   key: string,
   search: boolean,

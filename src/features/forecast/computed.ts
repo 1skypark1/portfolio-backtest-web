@@ -35,8 +35,8 @@ export function useDroppedOnWipe<S>(wipes: number, nothing: S): [S, Dispatch<Set
 }
 
 /**
- * Ends the forecast's worker and every search worker, idle or not. A worker keeps what it was told (the search's also keeps the base plan's whole
- * search), so a plan that leaves the screen at a logout must not stay in one.
+ * Ends the forecast's worker and every search worker, idle or not. A worker keeps what it was told (an engine that ran a
+ * whole search also keeps it, plan and all), so a plan that leaves the screen at a logout must not stay in one.
  */
 export function forgetComputations(): void {
   getForecastClient().forget()

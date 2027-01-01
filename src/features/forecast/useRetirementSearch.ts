@@ -1,9 +1,8 @@
-// Searches the retirement ages for the plan on screen, after its first result is up (CONTRACT 10.12). It runs on its own
-// Worker because it takes many times as long, and a search for a plan that is gone is cancelled. The last answer stays
-// up, marked stale, until the next one arrives.
+// Searches the retirement ages for the plan on screen, after its first result is up (CONTRACT 10.12). A search for a
+// plan that is gone is cancelled. The last answer stays up, marked stale, until the next one arrives.
 
 import { useEffect } from 'react'
-import { FORECAST_CHANNEL, getSearchClient, getSearchPool, searchSharded } from '../../engine-client'
+import { searchRetirementAges, type SearchRun } from '../../engine-client'
 import type { LifePlan, RetirementSearch } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
@@ -46,20 +45,11 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
     if (key === null || !answered || current) return
     let live = true
     const asked = JSON.parse(key) as LifePlan
-    const pool = typeof Worker === 'undefined' ? [] : getSearchPool()
-    const usePool = pool.length > 1
-    const client = usePool ? null : getSearchClient()
+    let run: SearchRun | null = null
     const timer = setTimeout(() => {
       setState((previous) => ({ ...previous, failed: null }))
-      const work = usePool
-        ? searchSharded(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true }, pool)
-        : client!.forecast(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true }).then((reply) => {
-            if (reply.status === 'stale') return { status: 'stale' as const }
-            const { outcome } = reply
-            if (outcome.status !== 'ok') return { status: 'failure' as const, message: outcome.message }
-            return { status: 'ok' as const, main: outcome.base.main.retirement!, lowered: outcome.base.lowered.retirement! }
-          })
-      work
+      run = searchRetirementAges(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true })
+      run.reply
         .then((reply) => {
           if (!live || reply.status === 'stale') return
           if (reply.status === 'ok') {
@@ -73,9 +63,7 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
     return () => {
       live = false
       clearTimeout(timer)
-      // A search that is nearly done keeps its worker warm; a longer one loses it (ABORT_GRACE_MS).
-      if (usePool) for (const worker of pool) worker.abortChannel(FORECAST_CHANNEL)
-      else client!.abortChannel(FORECAST_CHANNEL)
+      run?.cancel()
     }
   }, [dataset, key, answered, current])
   return { last: state.last, error: state.failed?.key === key ? state.failed.message : null, stale: state.last !== null && !current }

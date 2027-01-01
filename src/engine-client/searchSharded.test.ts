@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LifePlan, SearchShardResult } from '../engine/forecastTypes'
 import { makeDataset } from '../test-support/fixtures'
 import { EngineClient } from './client'
-import { searchSharded } from './index'
 import { inProcessTransport } from './inProcess'
+import { searchSharded } from './search'
 
 const dates = Array.from({ length: 36 }, (_, i) => new Date(Date.UTC(2020, i + 1, 0)).toISOString().slice(0, 10))
 const dataset = makeDataset({ dates, assets: { A: dates.map((_, i) => (i === 0 ? null : [0.09, -0.08, 0.04, -0.03, 0.01][i % 5]!)) } })
