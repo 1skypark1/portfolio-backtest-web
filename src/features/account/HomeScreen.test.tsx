@@ -151,13 +151,66 @@ describe('Home on the example answers', () => {
     expect(html).not.toContain('계획은 이 종목을 사거나 팔지 않습니다')
   })
 
-  it('draws no allowed range on the bar of a position without one', async () => {
-    expect(await renderHome(createMemoryGateway(examples))).toContain('rbar__zone')
-    const account = structuredClone(rawExamples.account)
-    for (const p of account.positions) p.lowerPct = p.upperPct = p.targetPct
-    const html = await renderHome(createMemoryGateway({ ...examples, account }))
-    expect(html).toContain('rbar__now')
-    expect(html).not.toContain('rbar__zone')
+  describe('with a target that has no allowed range (#207)', () => {
+    const weights = async (bandRule: boolean | undefined, over: Partial<Account['positions'][number]>, more: Partial<Account> = {}): Promise<string> => {
+      const gw = createMemoryGateway(examplesNoPlan)
+      const read = await gw.getAccount()
+      gw.getAccount = async () => ({ ...read, ...more, bandRule, positions: [{ ...read.positions[0]!, weightPct: 49.9, targetPct: 50, lowerPct: 50, upperPct: 50, band: 'inside', ...over }] })
+      return renderHome(gw)
+    }
+    /** The card of the weights: its title, its rows and the words of its bars. */
+    const card = (html: string): string => html.slice(html.lastIndexOf('<h2', html.indexOf('data-testid="position-row"')), html.indexOf('</ul>', html.indexOf('data-testid="position-row"')))
+    const line = (html: string): string => text(html).replace(/\s+/g, ' ')
+
+    it.each([
+      ['no limits', {}],
+      ['limits written on the asset that the rule does not judge', { lowerPct: 45, upperPct: 55 }],
+    ])('says the target and no range with %s', async (_name, over) => {
+      const html = await weights(false, over)
+      expect(line(card(html))).toContain('비중과 목표')
+      expect(line(card(html))).toContain('현재 49.90% · 목표 50.00%')
+      expect(card(html)).toContain('aria-label="현재 49.90%, 목표 50.00%"')
+      expect(card(html)).toContain('rbar__now')
+      expect(card(html)).not.toContain('rbar__zone')
+      expect(card(html)).not.toMatch(/범위|밴드|inside/)
+      expect(html).toContain('data-state="idle"')
+      expect(banner(html)).toContain('할 일 없음')
+    })
+
+    it('names the card of a halted home as it is titled', async () => {
+      const gw = createMemoryGateway(examples)
+      await gw.postHalt()
+      const read = await gw.getAccount()
+      gw.getAccount = async () => ({ ...read, bandRule: false })
+      const html = await renderHome(gw)
+      expect(html).toContain('“평가액”, “평가액 추이”, “비중과 목표”의 값은 마지막으로 읽은 값입니다.')
+      expect(html).not.toContain('비중과 밴드')
+    })
+
+    it('keeps the verdict of a band of no width', async () => {
+      const out = await weights(true, { band: 'below' })
+      expect(line(card(out))).toContain('비중과 밴드')
+      expect(line(card(out))).toContain('아래로 이탈')
+      expect(line(card(out))).toContain('현재 49.90% · 범위 폭 0 · 목표 50.00%')
+      expect(card(out)).toContain('aria-label="현재 49.90%, 범위 폭 0, 목표 50.00%, 아래로 이탈"')
+      expect(out).not.toContain('밴드가 없거나')
+      expect(banner(out)).toContain('1종목이 허용 범위 밖입니다.')
+      expect(line(card(await weights(true, { weightPct: 50 })))).toContain('범위 안')
+    })
+
+    it('does not know from an older gateway whether equal limits are a range', async () => {
+      const quiet = await weights(undefined, {})
+      expect(card(quiet)).not.toMatch(/범위|밴드|inside/)
+      expect(quiet).toContain('data-state="quiet"')
+      expect(banner(quiet)).toContain('지금 검토할 계획이 없습니다.')
+      const out = line(card(await weights(undefined, { band: 'below' })))
+      expect(out).toContain('아래로 이탈')
+      expect(out).toContain('현재 49.90% · 목표 50.00%')
+      const ranged = await weights(undefined, { lowerPct: 45, upperPct: 55 })
+      expect(card(ranged)).toContain('rbar__zone')
+      expect(line(card(ranged))).toContain('범위 45.00%–55.00%')
+      expect(ranged).toContain('data-state="idle"')
+    })
   })
 
   it('puts the target window\'s how-it-works sentences behind "?" and keeps what it filled in on the screen (#42)', async () => {

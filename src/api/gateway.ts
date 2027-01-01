@@ -55,6 +55,8 @@ export interface Account {
   fxUsdKrw: string
   cashUsd: string
   cashKrw: string
+  /** The target's rule has a band, so `band` is a verdict. Absent from a gateway older than the field. */
+  bandRule?: boolean
   positions: Position[]
   curve: { date: string; totalUsd: string }[]
 }
@@ -234,6 +236,7 @@ function readAccount(v: unknown): Account {
     fxUsdKrw: str(o, 'fxUsdKrw'),
     cashUsd: str(o, 'cashUsd'),
     cashKrw: str(o, 'cashKrw'),
+    ...(o.bandRule === undefined ? {} : { bandRule: bool(o, 'bandRule') }),
     positions: list(o, 'positions').map((p) => {
       const q = obj(p)
       return {

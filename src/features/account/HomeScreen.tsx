@@ -13,7 +13,7 @@ import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NE
 import { UNKNOWN, homeValues, priceKnown, weightKnown, weightVerdict, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { PushToggle } from './PushToggle'
-import { HaltCodes, RangeBar } from './parts'
+import { HaltCodes, RangeBar, rangeWords } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { CHECK_FIRST_TEXT, CUTOFF_PASSED_TEXT, SHORT_PLAN_TEXT, placingOf, rowText, toPlace, whichRows } from './placing'
@@ -24,6 +24,7 @@ import { useResource, type Resource } from './useResource'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
 import { useSession } from './session'
+import { hasRanges, weightRange } from './weightRange'
 
 type HomeState = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown'
 
@@ -214,8 +215,9 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
   const blocked = state === 'idle' ? blockedText(account.status === 'ready' ? account.data.positions : null, checkCode) : null
   const values: HomeValues | null = account.status === 'ready' ? homeValues(account.data) : null
   const weights = weightVerdict(account.status === 'ready' ? account.data : null, values)
-  // Green only when the last check was read and every weight is known and inside its range.
-  const neutral = state === 'idle' && !blocked && (checkCode === null || !weights.inside)
+  const weightsTitle = account.status === 'ready' && !hasRanges(account.data) ? '비중과 목표' : '비중과 밴드'
+  // Green only when the last check was read and the weights are settled.
+  const neutral = state === 'idle' && !blocked && (checkCode === null || !weights.settled)
   const text = taken
     ? { glyph: STATE_TEXT.unknown.glyph, title: HALT_TAKEN_TITLE, detail: haltTakenDetail(taken.unread), help: undefined }
     : blocked
@@ -266,7 +268,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
           <HaltCodes codes={status.haltCodes} className="acct-codes" />
           {/* That only the Mac resumes is said once, in the state line above. The three cards are drawn only when the account was read,
               so a note that names them is shown only then: while it is read or could not be, there is no value to call the last read one. */}
-          {account.status === 'ready' ? <p>“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.</p> : null}
+          {account.status === 'ready' ? <p>{`“평가액”, “평가액 추이”, “${weightsTitle}”의 값은 마지막으로 읽은 값입니다.`}</p> : null}
         </div>
       ) : null}
 
@@ -304,21 +306,25 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
         side={
           <>
             {account.status === 'ready' && values ? (
-              <Card title="비중과 밴드">
+              <Card title={weightsTitle}>
                 {account.data.positions.length === 0 ? <p className="acct-muted">보유 종목이 없습니다.</p> : null}
                 <ul className="acct-list">
                   {account.data.positions.map((p) => {
                     // A band computed from a weight that is not known says nothing.
                     const known = p.band === 'untracked' || weightKnown(p, values)
                     const priced = priceKnown(p, values)
+                    const range = weightRange(account.data, p)
+                    const verdict = known ? range.verdict : 'unknown'
                     return (
-                    <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={known ? p.band : 'unknown'}>
+                    <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={verdict ?? undefined}>
                       <div className="acct-position__head">
                         <span className="acct-position__symbol">{p.symbol}</span>
                         <span className="title-tip">
-                          <span className="acct-position__band" data-band={known ? p.band : 'unknown'}>
-                            {known ? bandLabel(p.band) : UNKNOWN}
-                          </span>
+                          {verdict === null ? null : (
+                            <span className="acct-position__band" data-band={verdict}>
+                              {known ? bandLabel(verdict) : UNKNOWN}
+                            </span>
+                          )}
                           {p.band === 'untracked' ? <HelpTip title={`${p.symbol} ${bandLabel(p.band)}`} align="end" paragraphs={['목표에 없는 보유입니다. 계획은 이 종목을 사거나 팔지 않습니다.']} /> : null}
                         </span>
                       </div>
@@ -327,10 +333,10 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
                       </p>
                       {p.band === 'untracked' ? null : (
                         <>
-                          {known ? <RangeBar position={p} /> : null}
+                          {known ? <RangeBar position={p} range={range} /> : null}
                           <p className="acct-muted acct-position__nums">
                             현재 {known ? pctText(p.weightPct) : UNKNOWN} ·{' '}
-                            {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)'} · 목표 {pctText(p.targetPct)}
+                            {range.kind === 'range' ? `${rangeWords(p, (lower, upper) => `범위 ${pctText(lower)}–${pctText(upper)}`)} · ` : ''}목표 {pctText(p.targetPct)}
                           </p>
                         </>
                       )}

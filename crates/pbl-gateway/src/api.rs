@@ -97,13 +97,15 @@ pub fn account(gw: &Gateway) -> Value {
     };
     let core = gw.core.lock().unwrap();
     let v = &core.view;
+    let target = v.effective_target();
+    // Whether `band` below is a verdict: a rule without a band judges no weight, whatever limits are written on its assets.
+    let band_rule = target.is_some_and(|t| t.rule.band_bp().is_some());
     let Some((_, snap, _)) = v.last_snapshot.as_ref() else {
         return json!({
             "asOf": Value::Null, "stale": true, "totalUsd": "0.00", "totalKrw": "0.00", "fxUsdKrw": "0.00",
-            "cashUsd": "0.00", "cashKrw": "0.00", "positions": [], "curve": []
+            "cashUsd": "0.00", "cashKrw": "0.00", "bandRule": band_rule, "positions": [], "curve": []
         });
     };
-    let target = v.effective_target();
     let total = snapshot_total(snap).unwrap_or(Decimal::ZERO);
     let fx = snap.fx_usd_krw.micros();
     let total_krw = total.micros() * fx / 1_000_000;
@@ -200,6 +202,7 @@ pub fn account(gw: &Gateway) -> Value {
         "fxUsdKrw": money(snap.fx_usd_krw),
         "cashUsd": money(snap.cash.usd_buying_power),
         "cashKrw": money(snap.cash.krw_buying_power),
+        "bandRule": band_rule,
         "positions": positions,
         "curve": curve,
     })

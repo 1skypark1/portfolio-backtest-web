@@ -2,7 +2,7 @@
 // The market has its own (phone-market.spec.ts). Each screen also shows that the check sees: stacked on purpose, it fails.
 
 import type { Page } from '@playwright/test'
-import { freshGateway, useGateway } from './fixtures/account/gateway'
+import { freshGateway, useGateway, withWeights } from './fixtures/account/gateway'
 import { syntheticForecastDocument } from './fixtures/forecast-form'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
@@ -25,6 +25,22 @@ const SCREENS: readonly [name: string, rows: string, open: (page: Page) => Promi
       await expect(page.getByTestId('position-row').first()).toBeVisible()
     },
   ],
+  ...(
+    [
+      ['a target without ranges', 'none'],
+      ['a band of no width', 'flat'],
+    ] as const
+  ).map(
+    ([name, kind]): [string, string, (page: Page) => Promise<void>] => [
+        `the home with ${name}`,
+        '[data-testid="home"] :is(.plist__row, .pstate, .psec, .phome__total)',
+        async (page: Page) => {
+          await useGateway(page, withWeights(kind))
+          await page.goto('/')
+          await expect(page.getByTestId('position-row')).toHaveCount(3)
+        },
+      ],
+  ),
   [
     'the backtest',
     '[data-testid="display"] :is(.pbig, .pcard, .psec, .data-update)',

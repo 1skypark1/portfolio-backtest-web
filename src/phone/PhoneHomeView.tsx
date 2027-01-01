@@ -11,10 +11,11 @@ import { HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, RESUME_ON_MAC, haltTa
 import { homeState } from '../features/account/HomeScreen'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
-import { RangeBar } from '../features/account/parts'
+import { RangeBar, rangeWords } from '../features/account/parts'
 import { CHECK_FIRST_TEXT, cutoffPassed, placingOf, rowSentences, toPlace, whichRows, BY_HAND_TEXT, HALTED_PLAN_TEXT, LAST_PLAN_TEXT, NO_ORDERS_TEXT } from '../features/account/placing'
 import { SlowRetry } from '../features/account/ui'
 import { useNow } from '../features/account/useNow'
+import { hasRanges, weightRange, type WeightRange } from '../features/account/weightRange'
 import type { Resource } from '../features/account/useResource'
 import { assetColorVar } from '../lib/palette'
 import { BigNumber } from './BigNumber'
@@ -69,6 +70,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const current = plan.status === 'ready' ? plan.data : null
   const healthy = ledgerOk(status)
   const values = data ? homeValues(data) : null
+  const against = data && hasRanges(data) ? '허용 범위' : '목표'
   const neverRead = data !== null && data.asOf === null
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
@@ -233,7 +235,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         <>
           <div className="psec">
             <h2>비중</h2>
-            <span>{old ? '마지막으로 읽은 비중 · 허용 범위' : '현재 · 허용 범위'}</span>
+            <span>{old ? '마지막으로 읽은 비중' : '현재'} · {against}</span>
           </div>
           {data.positions.length === 0 ? (
             <div className="pcard">
@@ -242,7 +244,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           ) : (
             <div className="pcard pcard--rows phome__weights">
               <Stack positions={data.positions} values={values} />
-              <CardList label="비중과 허용 범위">
+              <CardList label={`비중과 ${against}`}>
                 {data.positions.map((p) => (
                   <CardRow
                     key={p.symbol}
@@ -254,8 +256,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
                         {p.symbol}
                       </>
                     }
-                    detail={<PositionLine position={p} />}
-                    value={p.band === 'untracked' ? '' : <Weight position={p} known={weightKnown(p, values)} />}
+                    detail={<PositionLine position={p} range={weightRange(data, p)} />}
+                    value={p.band === 'untracked' ? '' : <Weight position={p} range={weightRange(data, p)} known={weightKnown(p, values)} />}
                     onOpen={() => setSymbol(p.symbol)}
                   />
                 ))}
@@ -306,7 +308,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
       <PlanSheet open={planOpen} onClose={closePlan} plan={current} read={data && data.asOf !== null ? { asOf: data.asOf, stale: data.stale } : null} halted={status.halted || taken !== null} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
-          <PositionDetails position={position} values={values!} readAt={old ? (data?.asOf ?? null) : undefined} />
+          <PositionDetails position={position} range={weightRange(data!, position)} values={values!} readAt={old ? (data?.asOf ?? null) : undefined} />
         ) : (
           <p className="acct-value">이제 보유 목록에 없습니다.</p>
         )}
@@ -319,7 +321,7 @@ const weightShort = (value: number): string => (Number.isFinite(value) ? `${valu
 /** A number the gateway gave, without the zeros that say nothing: 5.00 reads 5. */
 const trimmed = (value: number): string => (Number.isFinite(value) ? String(Number(value.toFixed(2))) : pctText(value))
 
-const rangeText = (p: Position): string => (p.upperPct > p.lowerPct ? `허용 ${trimmed(p.lowerPct)}–${trimmed(p.upperPct)}%` : '범위 폭 0(밴드가 없거나 폭이 0)')
+const rangeText = (p: Position): string => rangeWords(p, (lower, upper) => `허용 ${trimmed(lower)}–${trimmed(upper)}%`)
 
 /** Each target symbol's share of the whole, in its colour. Only a picture: every share is written in its row. */
 function Stack({ positions, values }: { positions: readonly Position[]; values: HomeValues }) {
@@ -334,23 +336,24 @@ function Stack({ positions, values }: { positions: readonly Position[]; values: 
   )
 }
 
-function PositionLine({ position }: { position: Position }) {
+function PositionLine({ position, range }: { position: Position; range: WeightRange }) {
   if (position.band === 'untracked') return <span className="phome__band" data-band="untracked">{bandLabel(position.band)}</span>
-  return <span>{rangeText(position)}</span>
+  return <span>{range.kind === 'range' ? rangeText(position) : `목표 ${trimmed(position.targetPct)}%`}</span>
 }
 
 /** The bar against the range, then the weight, with the word when it is outside. */
-function Weight({ position, known }: { position: Position; known: boolean }) {
+function Weight({ position, range, known }: { position: Position; range: WeightRange; known: boolean }) {
   if (!known) return <span className="phome__pct">{UNKNOWN}</span>
+  const out = range.verdict === 'inside' ? null : range.verdict
   return (
     <span className="phome__weight" style={{ '--asset': assetColorVar(position.symbol) } as React.CSSProperties}>
-      <RangeBar position={position} phone />
-      <span className="phome__pct" data-out={position.band !== 'inside'}>
+      <RangeBar position={position} range={range} phone />
+      <span className="phome__pct" data-out={out !== null}>
         {/* One decimal here; whether it is outside is the gateway's, and the sheet has both decimals. */}
         {weightShort(position.weightPct)}
-        {position.band === 'inside' ? null : (
-          <span className="phome__band" data-band={position.band}>
-            {bandLabel(position.band)}
+        {out === null ? null : (
+          <span className="phome__band" data-band={out}>
+            {bandLabel(out)}
           </span>
         )}
       </span>
@@ -359,10 +362,12 @@ function Weight({ position, known }: { position: Position; known: boolean }) {
 }
 
 /** `readAt` is given when the values are not current: a halt, old data or a read that failed. */
-function PositionDetails({ position, values, readAt }: { position: Position; values: HomeValues; readAt?: string | null }) {
+function PositionDetails({ position, range, values, readAt }: { position: Position; range: WeightRange; values: HomeValues; readAt?: string | null }) {
   const untracked = position.band === 'untracked'
   const priced = priceKnown(position, values)
   const known = weightKnown(position, values)
+  // Without a range the target stands in the list below, once.
+  const note = [range.kind === 'range' ? rangeText(position) : null, known && range.verdict !== null ? bandLabel(range.verdict) : null].filter((part) => part !== null).join(' · ')
   return (
     <>
       {readAt === undefined ? null : <p className="phome__old">마지막으로 읽은 값 · {kst(readAt)} (한국 시간)</p>}
@@ -370,8 +375,8 @@ function PositionDetails({ position, values, readAt }: { position: Position; val
         <p className="acct-value">목표에 없는 보유입니다. 계획은 이 종목을 사거나 팔지 않습니다.</p>
       ) : (
         <div className="pcard" style={{ '--asset': assetColorVar(position.symbol) } as React.CSSProperties}>
-          <BigNumber label="현재 비중" value={known ? pctText(position.weightPct) : UNKNOWN} note={known ? `${rangeText(position)} · ${bandLabel(position.band)}` : rangeText(position)} />
-          {known ? <RangeBar position={position} phone /> : null}
+          <BigNumber label="현재 비중" value={known ? pctText(position.weightPct) : UNKNOWN} note={note} />
+          {known ? <RangeBar position={position} range={range} phone /> : null}
         </div>
       )}
       <dl className="acct-facts">
@@ -470,14 +475,15 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
   const down = outage(unread.status) && !answered && !status.halted
   // Weights that are not known cannot say that all is well.
   const unweighed = state === 'idle' && !current && account !== null && account.asOf !== null && values?.weights === false
-  const { out, inside } = weightVerdict(account, values)
-  // Green only when every weight was read, is known and is inside its range.
-  const allInside = inside && !unread.account
+  const { out, settled } = weightVerdict(account, values)
+  // Green only when the weights are settled and the account was read.
+  const allSettled = settled && !unread.account
+  const ranged = account !== null && hasRanges(account)
   const neverRead = account !== null && account.asOf === null
   const blocked = state === 'idle' && !doubt ? blockedText(account?.positions ?? null, checkCode) : null
   // Green only when the last check was read too.
   const tone: Tone =
-    state === 'halted' ? state : blocked ? 'quiet' : doubt || unweighed ? 'unknown' : state !== 'idle' ? state : account?.stale ? 'stale' : (allInside && checkCode !== null) || neverRead ? 'idle' : 'quiet'
+    state === 'halted' ? state : blocked ? 'quiet' : doubt || unweighed ? 'unknown' : state !== 'idle' ? state : account?.stale ? 'stale' : (allSettled && checkCode !== null) || neverRead ? 'idle' : 'quiet'
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
   // the card does not jump on every return.
@@ -544,7 +550,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
     }
     default:
       title = '할 일 없음'
-      detail = current ? `오늘의 계획: ${codeLabel(current.state)}` : allInside ? '비중이 모두 범위 안입니다.' : '지금 검토할 계획이 없습니다.'
+      detail = current ? `오늘의 계획: ${codeLabel(current.state)}` : allSettled && ranged ? '비중이 모두 범위 안입니다.' : '지금 검토할 계획이 없습니다.'
   }
   // Never read: the data is not only old.
   if (!current && !doubt && account?.asOf === null && (tone === 'idle' || tone === 'stale')) {
@@ -553,7 +559,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
   }
   if (unweighed && !doubt && !blocked) {
     title = '비중을 알 수 없음'
-    detail = '범위 안인지 판정할 수 없습니다.'
+    detail = ranged ? '범위 안인지 판정할 수 없습니다.' : '지금 검토할 계획이 없습니다.'
   }
   if (blocked) {
     title = BLOCKED_TITLE

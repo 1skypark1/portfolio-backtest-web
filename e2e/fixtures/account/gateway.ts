@@ -63,6 +63,25 @@ export function withSell(gw: FakeGateway = freshGateway()): FakeGateway {
   return gw
 }
 
+/**
+ * A quiet day of a target whose rule has no band: `none` has no limits, `written` has limits on its assets that the rule
+ * does not judge. `flat` is a band of no width with a weight on each side of it (#207).
+ */
+export function withWeights(kind: 'none' | 'written' | 'flat', gw: FakeGateway = freshGateway()): FakeGateway {
+  const judged = kind === 'flat'
+  const width = kind === 'written' ? 5 : 0
+  const base = gw.account.positions[0]
+  const row = (symbol: string, weightPct: number, targetPct: number) => {
+    const off = weightPct - targetPct
+    const band = !judged || off === 0 ? 'inside' : off > 0 ? 'above' : 'below'
+    return { ...base, symbol, weightPct, targetPct, lowerPct: targetPct - width, upperPct: targetPct + width, band }
+  }
+  gw.plan = clone(examples.plansNone)
+  gw.account.bandRule = judged
+  gw.account.positions = [row('AAA', 49.9, 50), row('BBB', 37.6, 37.5), row('CCC', 12.5, 12.5)]
+  return gw
+}
+
 function b64url(bytes: Uint8Array): string {
   let text = ''
   for (const byte of bytes) text += String.fromCharCode(byte)

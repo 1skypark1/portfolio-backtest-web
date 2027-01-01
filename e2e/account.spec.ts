@@ -3,7 +3,7 @@
 // Chromium's virtual authenticator (CDP WebAuthn); WebKit is not covered, so the phone check stays with the owner.
 
 import type { Page, Route } from '@playwright/test'
-import { addVirtualAuthenticator, callsTo, freshGateway, openGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { addVirtualAuthenticator, callsTo, freshGateway, openGateway, useGateway, type FakeGateway, withSell, withWeights } from './fixtures/account/gateway'
 import { PUSH_KEY, stubPush } from './fixtures/account/push'
 import { setHalted } from './fixtures/account/halted'
 import { cancelBeforeStatusError } from './fixtures/account/cancel'
@@ -11,6 +11,7 @@ import { held } from './fixtures/account/held'
 import { examples } from './fixtures/account/examples.mjs'
 import { comeBack, drawLate, expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
+import { overlapOffenders } from './overlap'
 
 // The example plan's cutoff is 05:50 on 4 January 2000 in Korea: the specs that place a plan by hand stand before it.
 const BEFORE_CUTOFF = new Date('2000-01-03T16:00:00.000Z')
@@ -174,6 +175,28 @@ test.describe('home', () => {
     await expect(page.getByTestId('position-row').nth(1)).toContainText('아래로 이탈')
     await expect(page.getByTestId('position-row').nth(2)).toContainText('목표 밖')
   })
+
+  for (const width of [768, 1280]) {
+    test(`speaks of a range only where the rule has one, and no word lies on another at ${width} (#207)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 2400 })
+      const gw = withWeights('written')
+      await start(page, gw)
+      await goTab(page, 'home')
+      const rows = page.getByTestId('position-row')
+      await expect(rows).toHaveCount(3)
+      await expect(page.getByRole('heading', { name: '비중과 목표' })).toBeVisible()
+      await expect(rows.first()).toContainText('현재 49.90% · 목표 50.00%')
+      await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'idle')
+      await expect(page.getByTestId('home')).not.toContainText(/범위|비중과 밴드/)
+      expect(await overlapOffenders(page, '.acct-position, .acct-state')).toEqual([])
+      withWeights('flat', gw)
+      await page.reload()
+      await expect(rows.first()).toContainText('아래로 이탈')
+      await expect(rows.first()).toContainText('범위 폭 0')
+      await expect(page.getByTestId('home-status')).toContainText('2종목이 허용 범위 밖입니다.')
+      expect(await overlapOffenders(page, '.acct-position, .acct-state')).toEqual([])
+    })
+  }
 
   test('names an unfunded plan as short of dollars', async ({ page }) => {
     const gw = freshGateway()

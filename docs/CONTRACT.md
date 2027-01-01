@@ -865,7 +865,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 경로 | 인증 | 응답 키(이 목록 밖의 키는 없다) |
 |---|---|---|
 | `GET /api/v1/status` | 세션 | `mode`(`readOnly`·`armed`), `liveOrders`, `halted`, `haltCodes[]`, `haltedAt`, `haltedBy`, `lastSnapshotAt`, `quoteAgeSec`, `nextCheckAt`, `ledger{chainOk, headSeq, headHashPrefix, lastReconcileAt, reconcileOk}`, `targetPending{effectiveAt}` 또는 null |
-| `GET /api/v1/account` | 세션 | `asOf`, `stale`, `totalUsd`, `totalKrw`, `fxUsdKrw`, `cashUsd`, `cashKrw`, `positions[{symbol, qty, priceUsd, valueUsd, weightPct, targetPct, lowerPct, upperPct, band}]`, `curve[{date, totalUsd}]` |
+| `GET /api/v1/account` | 세션 | `asOf`, `stale`, `totalUsd`, `totalKrw`, `fxUsdKrw`, `cashUsd`, `cashKrw`, `bandRule`, `positions[{symbol, qty, priceUsd, valueUsd, weightPct, targetPct, lowerPct, upperPct, band}]`, `curve[{date, totalUsd}]` |
 | `GET /api/v1/plans/current` | 세션 | `plan`: null 또는 `{planId, planHashPrefix, state, variant, funded, reason, createdAt, cutoffAt, legs[{legNo, symbol, side, qty, orderType, timeInForce, limitPriceUsd, estNotionalUsd, match}], totals{sellUsd, buyUsd, feeUsd, slippageUsd}, dollars{haveUsd, needUsd, shortUsd}, after[{symbol, weightPct}], alternatives[{variant, planId, funded}]}`. `match`는 `matched`, `different`, `none`(P11). `alternatives`는 같은 관측에서 같은 이유로 나온 다른 계획 가운데 열린(`PROPOSED`) 것만이다 |
 | `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
 | `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd`. 유효한 목표에 국내 종목이 있으면 409 `invalid_target`(T1). 정지 중이거나 관측이 없으면 목표와 관계없이 빈 `legs`다 |
@@ -886,6 +886,10 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | (M7) `POST /api/v1/plans/{planId}/challenge`, `/approve` | 세션 + UV | `challenge`, `expiresAt` / `approvalId` |
 
 - **평가액(`account`).** `positions[].valueUsd`는 §8.3의 종목의 달러 평가액이고, `priceUsd`는 1주의 달러 평가액이다(국내 종목도 달러). `totalUsd`는 `valueUsd`의 합에 달러 매수 가능액 `cashUsd`를 더한 값이고 µ달러까지 맞는다. `totalKrw`는 `totalUsd × fxUsdKrw`다. 원화 현금 `cashKrw`는 둘 다에 들어 있지 않다. 평가액을 모르는 종목은 `priceUsd`와 `valueUsd`가 0이고, 하나라도 있으면 `totalUsd`와 `totalKrw`도 0이다. `curve`는 장부의 관측마다 그때의 시세와 환율로 같은 계산을 한 값이며 게이트웨이가 시작할 때 다시 만든다. 평가액을 모르는 관측은 점을 만들지 않는다.
+- **범위가 있는가(`account.bandRule`).** 유효한 목표의 규칙에 밴드가 있으면(`band`, `composite`) 참이고, 밴드가 없는 규칙이거나 유효한 목표가 없으면 거짓이다. 관측이 없어도 규칙대로 답한다.
+  - 거짓이면 게이트웨이는 어느 비중도 범위와 견주지 않는다. 그때 목표 종목의 `band`는 늘 `inside`이고 범위 안이라는 뜻이 아니다. `lowerPct`와 `upperPct`는 종목에 적힌 상하한이거나, 없으면 목표와 같은 값이다. 화면은 범위 대신 목표를 보인다.
+  - 참이면 `band`가 판정이다. 상하한이 같은 것은 폭이 0인 범위다. 목표 종목의 평가액 합이 0이면 밴드가 있어도 이탈로 보지 않아 `band`가 `inside`다.
+  - 필드가 없는 응답(이 필드보다 옛 게이트웨이)도 화면은 읽는다. 상한이 하한보다 크면 범위로 보고, 같으면 범위가 있는지 모르는 것이라 목표와 이탈 판정만 보이며 범위 안이라고 하지 않는다.
 - **오래된 값(`account.stale`).** 마지막 관측 뒤에 예정된 첫 점검의 시각에 `checkIntervalMin`을 더한 때가 지나도 새 관측이 없으면 참이다. 정기 점검 사이에는 마지막 관측에서 점검 간격 두 번이다. 컷오프 전 마지막 정기 점검의 다음은 마감 뒤 점검이고, 그다음은 뉴욕 날짜가 바뀐 뒤의 점검(여기서는 00:30으로 센다), 그다음은 개장 뒤 첫 정기 점검이다. 그 사이에는 시간이 지난 것만으로 참이 되지 않는다. 예정보다 먼저 한 점검(게이트웨이 시작 때 등)이 실패하면, 마지막 관측 뒤 잇따른 실패의 첫 시각과 예정된 시각 가운데 이른 쪽에서 센다. 관측을 장부에 남기지 못한 점검도 실패다(#232). 관측이 없으면 참이다. 관측 날의 개장 시각을 모르면(장부에는 마감만 있다) 정기 점검이 이미 시작된 것으로 본다. 화면 표시에만 쓰고 계획의 신선도(§8.5 P2)와 무관하다.
 - **기록의 가격(`log`).** 국내 종목의 행에는 종류와 관계없이 `priceUsd`가 없다. 장부의 가격이 원화이고 행에 환율이 없기 때문이다(§8.3). 수량, 방향, `diffPct`, `closeDiffPct`는 그대로 낸다.
 - **W1.** 응답은 표의 키만 갖는다. 브로커 응답을 그대로 넘기지 않고, 필드마다 새로 만든다.

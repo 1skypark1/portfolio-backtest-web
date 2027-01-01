@@ -546,6 +546,91 @@ async fn the_account_view_is_arithmetic_on_the_last_observation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_account_says_whether_its_target_judges_by_a_band() {
+    use pbl_account::target::{Period, Policy, Rule};
+    let policy = Policy::Full;
+    let calendar = || Rule::Calendar {
+        period: Period::Monthly,
+    };
+    let band = |band_bp| Rule::Band { band_bp, policy };
+    let composite = Rule::Composite {
+        band_bp: 500,
+        policy,
+    };
+    let interval = Rule::Interval {
+        months: 3,
+        start_month: "2020-01".into(),
+    };
+    // (rule, limits of QQQ, bandRule, its lowerPct, its upperPct, its band); QQQ weighs 23.76% against a target of 30%
+    let limits = Some((2500, 3500));
+    for (rule, limits, judged, lower, upper, verdict) in [
+        (band(500), None, true, 25.0, 35.0, "below"),
+        (band(0), None, true, 30.0, 30.0, "below"),
+        (composite, None, true, 25.0, 35.0, "below"),
+        (calendar(), None, false, 30.0, 30.0, "inside"),
+        (interval, None, false, 30.0, 30.0, "inside"),
+        (Rule::None {}, None, false, 30.0, 30.0, "inside"),
+        // limits written on the asset go out as they are, and nothing judges them
+        (calendar(), limits, false, 25.0, 35.0, "inside"),
+    ] {
+        let name = format!("{rule:?} {limits:?}");
+        let w = start_web(fixed()).await;
+        let mut target = target_3();
+        target.rule = rule;
+        if let Some((lo, up)) = limits {
+            target.assets[0].lower_bp = Some(lo);
+            target.assets[0].upper_bp = Some(up);
+        }
+        w.h.gw.propose_target(target).unwrap();
+        w.h.past_first_reconcile_grace();
+        w.h.check(CheckKind::Regular).await;
+        let cookie = w.login().await;
+        let a = w
+            .req("GET", "/api/v1/account", Some(&cookie), None)
+            .await
+            .json();
+        assert_eq!(a["bandRule"], judged, "{name}");
+        let p = a["positions"].as_array().unwrap();
+        let qqq = p.iter().find(|x| x["symbol"] == "QQQ").unwrap();
+        assert_eq!(qqq["lowerPct"], lower, "{name}");
+        assert_eq!(qqq["upperPct"], upper, "{name}");
+        assert_eq!(qqq["band"], verdict, "{name}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_account_has_no_band_rule_without_a_target_and_says_it_before_the_first_observation() {
+    let w = start_web(fixed()).await;
+    let cookie = w.login().await;
+    let account = || async {
+        w.req("GET", "/api/v1/account", Some(&cookie), None)
+            .await
+            .json()
+    };
+    let unread = account().await;
+    assert_eq!(unread["asOf"], Value::Null);
+    assert_eq!(unread["bandRule"], false);
+    w.h.past_first_reconcile_grace();
+    w.h.check(CheckKind::Regular).await;
+    let read = account().await;
+    assert_ne!(read["asOf"], Value::Null);
+    assert_eq!(read["bandRule"], false);
+    for p in read["positions"].as_array().unwrap() {
+        assert_eq!(p["band"], "untracked");
+    }
+    // the field is about the rule, so it does not wait for an observation
+    let w = start_web(fixed()).await;
+    w.h.gw.propose_target(target_3()).unwrap();
+    let cookie = w.login().await;
+    let unread = w
+        .req("GET", "/api/v1/account", Some(&cookie), None)
+        .await
+        .json();
+    assert_eq!(unread["asOf"], Value::Null);
+    assert_eq!(unread["bandRule"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn contribution_preview_sizes_from_the_last_observation() {
     let w = with_plan().await;
     let cookie = w.login().await;

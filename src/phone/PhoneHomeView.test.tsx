@@ -2,7 +2,7 @@
 
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GatewayError, httpGateway, type Account, type Plan, type Status } from '../api/gateway'
+import { GatewayError, httpGateway, type Account, type Plan, type Position, type Status } from '../api/gateway'
 import type { Resource } from '../features/account/useResource'
 import { KOREAN_TARGET_TEXT, REFUSED_TEXT } from '../features/account/blocked'
 import { helpTips } from '../test-support/helpTipMock'
@@ -179,12 +179,54 @@ describe('the phone home', () => {
     expect(card(home({ account: ready({ ...account, stale: true }), plan: ready(plan) }))).toContain('오래된 데이터입니다')
   })
 
-  it('draws the bar only for a position with a range', () => {
-    expect(home()).toContain('rbar--phone')
-    const flat = home({ account: ready({ ...account, positions: [{ ...account.positions[0]!, weightPct: 12, lowerPct: 10, upperPct: 10 }] }) })
-    expect(flat).toContain('범위 폭 0')
-    expect(flat).toContain('12.0%')
-    expect(flat).not.toContain('rbar')
+  describe('with a target that has no allowed range (#207)', () => {
+    const one = account.positions[0]!
+    const weights = (bandRule: boolean | undefined, over: Partial<Position>, more: Partial<Account> = {}): string =>
+      home({ account: ready({ ...account, ...more, bandRule, positions: [{ ...one, weightPct: 49.9, targetPct: 50, lowerPct: 50, upperPct: 50, ...over }] }) })
+    const row = (html: string): string => words(html.slice(html.indexOf('data-testid="position-row"'), html.indexOf('</li>', html.indexOf('data-testid="position-row"'))).replace(/^[^>]*>/, ''))
+
+    it.each([
+      ['no limits', {}],
+      ['limits written on the asset that the rule does not judge', { lowerPct: 45, upperPct: 55 }],
+    ])('says the target and no range with %s', (_name, over) => {
+      const html = weights(false, over)
+      expect(row(html)).toContain('목표 50%')
+      expect(row(html)).toContain('49.9%')
+      expect(html).not.toContain('rbar')
+      expect(words(html)).toContain('현재 · 목표')
+      // Nothing is unknown, so the day is as quiet as before; only the reason is another.
+      expect(html).toContain('data-state="idle"')
+      expect(words(card(html))).toContain('지금 검토할 계획이 없습니다.')
+      expect(html).not.toMatch(/허용|범위/)
+    })
+
+    it('says so of values that are old or not known too', () => {
+      expect(words(weights(false, {}, { stale: true }))).toContain('마지막으로 읽은 비중 · 목표')
+      const lost = weights(false, { priceUsd: '0.00', valueUsd: '0.00', weightPct: 0 })
+      expect(card(lost)).toContain('비중을 알 수 없음')
+      expect(lost).not.toMatch(/허용|범위/)
+    })
+
+    it('keeps the verdict of a band of no width', () => {
+      const out = weights(true, { band: 'below' })
+      for (const said of ['범위 폭 0', '아래로 이탈']) expect(row(out)).toContain(said)
+      expect(out).not.toContain('밴드가 없거나')
+      expect(card(out)).toContain('1종목이 허용 범위 밖입니다.')
+      expect(card(weights(true, { weightPct: 50 }))).toContain('비중이 모두 범위 안입니다.')
+    })
+
+    it('does not know from an older gateway whether equal limits are a range', () => {
+      const quiet = weights(undefined, {})
+      expect(row(quiet)).toContain('목표 50%')
+      expect(quiet).toContain('data-state="quiet"')
+      expect(quiet).not.toMatch(/허용|범위/)
+      const out = weights(undefined, { band: 'below' })
+      for (const said of ['목표 50%', '아래로 이탈']) expect(row(out)).toContain(said)
+      const ranged = weights(undefined, { lowerPct: 45, upperPct: 55 })
+      expect(row(ranged)).toContain('허용 45–55%')
+      expect(ranged).toContain('rbar--phone')
+      expect(card(ranged)).toContain('비중이 모두 범위 안입니다.')
+    })
   })
 
   it('never says nothing to do while the plan is read or could not be', () => {

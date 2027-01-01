@@ -2,7 +2,7 @@
 // Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { callsTo, freshGateway, openGateway as open, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
+import { callsTo, freshGateway, openGateway as open, useGateway, type FakeGateway, withSell, withWeights } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { faintText } from './contrast'
@@ -854,3 +854,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect((await card.getByTestId('slow-retry').boundingBox())!.height).toBeGreaterThanOrEqual(44)
   })
 }
+
+test('a target without ranges shows targets, and the sheet of a row gives the focus back to it (#207)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, withWeights('written'))
+  const row = page.getByTestId('position-row').first()
+  await expect(row).toContainText('목표 50%')
+  await expect(page.getByTestId('home')).not.toContainText(/허용|범위/)
+  await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'idle')
+  const opener = row.getByRole('button')
+  for (const close of ['Escape', 'button']) {
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    const sheet = page.getByTestId('position-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(sheet).toContainText('50.00%')
+    await expect(sheet).not.toContainText(/허용|범위/)
+    if (close === 'Escape') await page.keyboard.press('Escape')
+    else await sheet.getByRole('button', { name: '닫기' }).press('Enter')
+    await expect(sheet).toBeHidden()
+    await expect(opener).toBeFocused()
+  }
+})

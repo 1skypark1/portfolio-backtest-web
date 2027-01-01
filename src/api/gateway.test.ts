@@ -49,6 +49,19 @@ const header = (call: Call, name: string): string | null => new Headers(call.ini
 
 afterEach(() => vi.unstubAllGlobals())
 
+describe('the account', () => {
+  const account = { asOf: null, stale: true, totalUsd: '0.00', totalKrw: '0.00', fxUsdKrw: '0.00', cashUsd: '0.00', cashKrw: '0.00', positions: [], curve: [] }
+
+  it('reads whether its rule has a band, and an answer older than that field (#207)', async () => {
+    stub(() => json({ ...account, bandRule: false }))
+    expect((await getAccount()).bandRule).toBe(false)
+    stub(() => json(account))
+    expect(await getAccount()).toEqual(account)
+    stub(() => json({ ...account, bandRule: 'yes' }))
+    await expect(getAccount()).rejects.toThrow(GatewayError)
+  })
+})
+
 describe('requests', () => {
   it('reads with a relative URL, the same-origin cookie and no cache', async () => {
     const calls = stub(() => json(status))

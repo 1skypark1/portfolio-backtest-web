@@ -3,6 +3,7 @@
 // Before the first read `asOf` is null and everything is zero. A real 0 (nothing held, no cash) stays a 0.
 
 import type { Account, Position } from '../../api/gateway'
+import { weightRange } from './weightRange'
 
 const zero = (text: string): boolean => /^-?0+(\.0+)?$/.test(text)
 const money = (text: string): boolean => /^-?\d+(\.\d+)?$/.test(text)
@@ -44,12 +45,14 @@ export const weightKnown = (p: Position, values: HomeValues): boolean => values.
 export const priceKnown = (p: Position, values: HomeValues): boolean => !values.unpriced.includes(p.symbol) && Number(p.priceUsd) !== 0
 
 /**
- * What the weights say about having nothing to do. `inside` is the only ground for a green "nothing to do": every target
- * weight was read, is known, is not old and is inside its range. `out` counts the known ones outside theirs.
+ * What the weights say about having nothing to do. `settled` is the only ground for a green "nothing to do": every target
+ * weight was read, is known, is not old and is inside its range or is known to have none. `out` counts the known ones
+ * outside theirs.
  */
-export function weightVerdict(account: Account | null, values: HomeValues | null): { known: boolean; out: number; inside: boolean } {
+export function weightVerdict(account: Account | null, values: HomeValues | null): { known: boolean; out: number; settled: boolean } {
   const targets = account?.positions.filter((p) => p.band !== 'untracked') ?? []
   const known = values?.weights === true
   const out = known ? targets.filter((p) => p.band !== 'inside').length : 0
-  return { known, out, inside: known && account?.stale === false && targets.length > 0 && out === 0 }
+  const unsure = account !== null && targets.some((p) => weightRange(account, p).kind === 'unknown')
+  return { known, out, settled: known && account?.stale === false && targets.length > 0 && out === 0 && !unsure }
 }
