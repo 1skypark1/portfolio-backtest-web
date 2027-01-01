@@ -167,7 +167,7 @@ async function forecasting(cores: number) {
 /** Answers the forecast a worker was last given. */
 async function answerForecast(host: FakeHost, outcome: object) {
   const { posted } = host.transports[0]!
-  const asked = posted.findLast((message) => message.type === 'forecast')!
+  const asked = posted.filter((message) => message.type === 'forecast').at(-1)!
   host.reply({ type: 'forecasted', id: (asked as { id: number }).id, outcome: outcome as never }, 0)
   await settle()
 }

@@ -11,7 +11,7 @@ import { NumberField, StatusIcon } from '../components/controls'
 import { DataFreshness } from '../components/shell/DataFreshness'
 import { StaleDataWarning } from '../components/shell/DataUpdateNotice'
 import { ForecastChart } from '../features/forecast/ForecastChart'
-import { isOld, refusalOf } from '../features/forecast/forecastSession'
+import { isOld, problemOf, refusalOf } from '../features/forecast/forecastSession'
 import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP, type PlanViewProps } from '../features/forecast/ForecastScreen'
 import { fieldKey, failureKey, portfolioSummary, type AssetDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { SaveBar } from '../features/forecast/SaveBar'
@@ -113,7 +113,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
 
 /** A failed or refused run stops; a wrong value warns; a value that is still to be typed is neither. */
 const toneOfProblem = (view: PlanViewProps['view']): 'plain' | 'warn' | 'stop' =>
-  view.state === 'failed' || refusalOf(view) ? 'stop' : (view.state === 'stale' || view.state === 'unavailable') && view.problem.kind === 'invalid' ? 'warn' : 'plain'
+  view.state === 'failed' || refusalOf(view) ? 'stop' : problemOf(view)?.kind === 'invalid' ? 'warn' : 'plain'
 
 /** A card that says what there is to do, or why there is nothing to show. */
 function StateCard({ tone, busy, testId, children, action }: { tone: 'plain' | 'warn' | 'stop'; busy?: boolean; testId?: string; children: React.ReactNode; action?: React.ReactNode }) {

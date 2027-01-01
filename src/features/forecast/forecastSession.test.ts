@@ -1,5 +1,6 @@
-// The forecast's session: the order of the first result and the search of the retirement ages, and the one state each of
-// them is in. The engine is a stand-in, so that the test decides when and in which order the answers come back.
+// The forecast's session: the order of the first result, the search of the retirement ages and the comparison of the
+// scenarios (its figures, then its ages), and the one state each of the three answers is in. The engine is a stand-in, so
+// that the test decides when and in which order the answers come back.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchReply } from '../../engine-client'
@@ -533,7 +534,7 @@ describe('the comparison follows the base plan', () => {
     expect(s.figures[0]!.options.retirementSearch).toBeUndefined()
 
     await s.figures[0]!.answer(compareReply('figures'))
-    expect(s.compared()).toMatchObject({ state: 'current', ages: 'computing', error: null, blocked: false })
+    expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'computing' } })
     expect(s.compared().last).toMatchObject({ searched: false, plan: { name: 'A' } })
     expect(comparedMarker(s)).toBe('figures')
     await s.wait(10 * DEBOUNCE_MS)
@@ -547,7 +548,7 @@ describe('the comparison follows the base plan', () => {
     expect(s.ages[0]!.options).toMatchObject({ scenarioIds: ['s1', 's2'], retirementSearch: true, earliestAgeOnly: true, skipBase: true })
 
     await s.ages[0]!.answer(compareReply('ages'))
-    expect(s.compared()).toMatchObject({ state: 'current', ages: 'found', error: null })
+    expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'found' } })
     expect(s.compared().last).toMatchObject({ searched: true })
     expect(comparedMarker(s)).toBe('ages')
   })
@@ -578,11 +579,11 @@ describe('a change of the scenarios alone', () => {
       expect(s.render(ready('A', ...ids)).compared).toMatchObject({ state: 'stale' }) // before the session is told
       s.show(ready('A', ...ids))
       expect(s.states()).toEqual(['current', 'current'])
-      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'found' })
+      expect(s.compared()).toMatchObject({ state: 'stale', ages: { state: 'found' } })
       expect(comparedMarker(s)).toBe('A ages')
       await s.wait()
       await s.figures[1]!.answer(compareReply('new figures'))
-      expect(s.compared()).toMatchObject({ state: 'current', ages: 'computing' })
+      expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'computing' } })
       await s.wait()
       await s.ages[1]!.answer(compareReply('new ages'))
       expect(comparedMarker(s)).toBe('new ages')
@@ -649,7 +650,7 @@ describe('the comparison on screen', () => {
     await s.wait()
     await s.figures[1]!.answer(compareReply('B'))
     s.show(ready('C', 's1'))
-    expect(s.compared()).toMatchObject({ state: 'stale', ages: 'computing' })
+    expect(s.compared()).toMatchObject({ state: 'stale', ages: { state: 'computing' } })
     expect(comparedMarker(s)).toBe('B') // not the first
   })
 
@@ -660,7 +661,7 @@ describe('the comparison on screen', () => {
     await s.figures[1]!.answer(compareReply('s2 figures'))
     s.show(ready('A', 's1'))
     // the ages found for it are still held, its quick figures are not
-    expect(s.compared()).toMatchObject({ state: 'current', ages: 'found' })
+    expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'found' } })
     expect(comparedMarker(s)).toBe('A ages')
     await s.wait()
     await s.figures[2]!.answer(compareReply('A figures again'))
@@ -740,7 +741,7 @@ describe('a comparison that is taken back', () => {
     await s.figures[2]!.fail('지금의 이유')
     await s.figures[1]!.fail('숫자의 늦은 이유')
     await s.ages[0]!.fail('나이의 늦은 이유')
-    expect(s.compared()).toMatchObject({ state: 'stale', error: '지금의 이유' })
+    expect(s.compared()).toMatchObject({ state: 'failed', message: '지금의 이유' })
   })
 
   it('has nothing to stop once the ages are in', async () => {
@@ -781,10 +782,10 @@ describe('a comparison that cannot be made', () => {
       expect(s.figures).toHaveLength(0)
     })
 
-    it(`keeps the comparison that is up, as of earlier conditions, when ${how}`, async () => {
+    it(`keeps the comparison that is up, waiting for the base plan, when ${how}`, async () => {
       const s = await comparedA()
       await stop(s)
-      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'found', blocked: true, error: null })
+      expect(s.compared()).toMatchObject({ state: 'blocked', ages: { state: 'found' } })
       expect(comparedMarker(s)).toBe('A ages')
       await s.wait(10 * DEBOUNCE_MS)
       expect([s.figures.length, s.ages.length]).toEqual([1, 1])
@@ -797,9 +798,32 @@ describe('a comparison that cannot be made', () => {
       await s.wait()
       await s.figures[0]!.answer(compareReply('A figures'))
       await stop(s)
-      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'unavailable', blocked: true })
+      expect(s.compared()).toMatchObject({ state: 'blocked', ages: { state: 'unavailable' } })
     })
   }
+
+  it('waits for the base plan also over figures of the very plan on screen, when its run fails on the way back', async () => {
+    const s = await comparedA()
+    s.show(ready('B', 's1'))
+    s.show(ready('A', 's1'))
+    expect(s.compared()).toMatchObject({ state: 'current' })
+    await s.firsts.at(-1)!.fail('멈춤')
+    expect(s.compared()).toMatchObject({ state: 'blocked', ages: { state: 'found' } })
+    expect(comparedMarker(s)).toBe('A ages')
+  })
+
+  it('says nothing of a request for figures that fails beside the whole answer on screen', async () => {
+    const s = await comparedA()
+    s.show(ready('A', 's2'))
+    await s.wait()
+    await s.figures[1]!.answer(compareReply('s2 figures'))
+    s.show(ready('A', 's1'))
+    await s.wait()
+    await s.figures[2]!.fail('비교 실패')
+    expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'found' } })
+    expect(s.compared()).not.toHaveProperty('message')
+    expect(comparedMarker(s)).toBe('A ages')
+  })
 
   it('says that the ages cannot be computed when the base plan’s search fails, and does not ask for them', async () => {
     const s = screen()
@@ -809,7 +833,7 @@ describe('a comparison that cannot be made', () => {
     await s.figures[0]!.answer(compareReply('A figures'))
     await s.searches[0]!.fail('탐색 워커가 멈췄습니다.')
     // the search's own message is said where its ages are, not twice
-    expect(s.compared()).toMatchObject({ state: 'current', ages: 'failed', error: null })
+    expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'failed', message: null } })
     await s.wait(10 * DEBOUNCE_MS)
     expect(s.ages).toHaveLength(0)
   })
@@ -824,7 +848,7 @@ describe('a comparison that cannot be made', () => {
       await s.firsts[0]!.answer(firstReply('A'))
       await s.wait()
       await fail(s.figures[0]!)
-      expect(s.compared()).toEqual({ state: 'failed', last: null, error: '비교 실패' })
+      expect(s.compared()).toEqual({ state: 'failed', last: null, message: '비교 실패' })
       await s.searches[0]!.answer(ages('A'))
       await s.wait(10 * DEBOUNCE_MS)
       expect([s.figures.length, s.ages.length]).toEqual([1, 0]) // not tried again, and no ages without figures
@@ -839,7 +863,7 @@ describe('a comparison that cannot be made', () => {
       s.show(ready('A', 's2'))
       await s.wait()
       await fail(s.figures[1]!)
-      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'failed', error: '비교 실패', blocked: false })
+      expect(s.compared()).toMatchObject({ state: 'failed', message: '비교 실패', ages: { state: 'failed', message: null } })
       expect(comparedMarker(s)).toBe('A figures')
     })
 
@@ -852,7 +876,8 @@ describe('a comparison that cannot be made', () => {
       await s.searches[0]!.answer(ages('A'))
       await s.wait()
       await fail(s.ages[0]!)
-      expect(s.compared()).toMatchObject({ state: 'current', ages: 'failed', error: '비교 실패' })
+      // the figures are the ones asked for, so the reason is the ages' alone
+      expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'failed', message: '비교 실패' } })
       expect(comparedMarker(s)).toBe('A figures')
       await s.wait(10 * DEBOUNCE_MS)
       expect(s.ages).toHaveLength(1)
@@ -908,7 +933,7 @@ describe('a failure of the comparison belongs to its request', () => {
     await s.ages[0]!.fail('비교 실패')
     s.show(ready('A', 's2'))
     s.show(ready('A', 's1'))
-    expect(s.compared()).toMatchObject({ state: 'current', ages: 'computing', error: null })
+    expect(s.compared()).toMatchObject({ state: 'current', ages: { state: 'computing' } })
     await s.wait()
     expect(s.ages).toHaveLength(2)
   })
@@ -918,7 +943,7 @@ describe('a failure of the comparison belongs to its request', () => {
     s.show(ready('A', 's1'))
     await s.searches[0]!.answer(ages('A'))
     await s.wait(10 * DEBOUNCE_MS)
-    expect(s.compared()).toEqual({ state: 'failed', last: null, error: '비교 실패' })
+    expect(s.compared()).toEqual({ state: 'failed', last: null, message: '비교 실패' })
     expect([s.figures.length, s.ages.length]).toEqual([1, 0])
   })
 })

@@ -89,31 +89,46 @@ export type SearchView =
 /** What stands where a run of the comparison has no retirement ages of its own. */
 export type ComparedAges =
   /** The comparison has its ages: this run has none to show. */
-  | 'found'
-  | 'computing'
-  | 'failed'
+  | { state: 'found' }
+  | { state: 'computing' }
+  /** `message` is why the comparison's own request for them failed; `null` where the reason is said elsewhere. */
+  | { state: 'failed'; message: string | null }
   /** Nothing is going to ask for them. */
-  | 'unavailable'
+  | { state: 'unavailable' }
+
+/** The figures of a comparison that are on screen, and what stands for its retirement ages. */
+interface ComparedFigures {
+  last: Compared
+  ages: ComparedAges
+}
 
 /**
- * The comparison of the base plan with its scenarios. `current` is the figures of what is on screen, `stale` earlier
- * ones; `error` is why the comparison for what is on screen failed, and `blocked` says that the base plan has to be put
- * right before another comparison is made. With no figures at all it is `computing`, `failed` or `blocked`. `none` is no
- * scenario on screen with all its values, so there is nothing to ask.
+ * The comparison of the base plan with its scenarios. `current` is the figures of what is on screen and `stale` earlier
+ * ones with the next on their way. `failed` is the comparison for what is on screen failing, and `blocked` is the base
+ * plan having to be put right before another is made; both keep the figures there are. `none` is no scenario on screen
+ * with all its values, so there is nothing to ask.
  */
 export type ComparisonView =
   | { state: 'none'; last: null }
-  | { state: 'current' | 'stale'; last: Compared; ages: ComparedAges; error: string | null; blocked: boolean }
+  | ({ state: 'current' | 'stale' } & ComparedFigures)
   | { state: 'computing'; last: null }
-  | { state: 'failed'; last: null; error: string }
-  | { state: 'blocked'; last: null }
+  | ({ state: 'failed'; message: string } & (ComparedFigures | { last: null }))
+  | ({ state: 'blocked' } & (ComparedFigures | { last: null }))
 
 /** What is on screen is an earlier answer. */
 export const isOld = ({ state, last }: ForecastView | SearchView): boolean => last !== null && state !== 'current'
 
+/** Why the plan on screen cannot be computed, or `null` when it can or when computing it failed. */
+export const problemOf = (view: ForecastView): Problem | null => (view.state === 'stale' || view.state === 'unavailable' ? view.problem : null)
+
 /** The engine's refusal of the plan on screen, which names the field it is about. */
-export const refusalOf = (view: ForecastView): ForecastFailure | null =>
-  (view.state === 'stale' || view.state === 'unavailable') && view.problem.kind === 'refused' ? view.problem.failure : null
+export const refusalOf = (view: ForecastView): ForecastFailure | null => {
+  const problem = problemOf(view)
+  return problem?.kind === 'refused' ? problem.failure : null
+}
+
+/** There is no first result of the plan on screen and none is coming, so nothing that follows it will be asked. */
+const noResultComing = (first: FirstAnswer['state']): boolean => first !== 'current' && first !== 'computing'
 
 type Outcome = { status: 'pending' } | { status: 'ok' } | { status: 'refused'; failure: ForecastFailure } | { status: 'failed'; message: string }
 
@@ -140,6 +155,9 @@ export interface ForecastSnapshot {
 type Failure = Asked & { message: string }
 
 type Comparison = Asked & { compared: Compared }
+
+/** The two requests of a comparison: its figures, then its retirement ages. */
+type Part = 'figures' | 'ages'
 
 /** A comparison asked for, or about to be; `drop` takes it back. */
 type ComparisonRequest = Asked & { drop(): void }
@@ -297,18 +315,18 @@ export class ForecastSession {
       if (view.state === 'current' && !quick) figures = { key, dataset }
       if (search.state === 'current' && quick && !answers(this.snapshot.full, key, dataset)) ages = { key, dataset }
     }
-    this.figures = this.keep(this.figures, figures, false)
-    this.ages = this.keep(this.ages, ages, true)
+    this.figures = this.keep(this.figures, figures, 'figures')
+    this.ages = this.keep(this.ages, ages, 'ages')
   }
 
-  private keep(request: ComparisonRequest | null, wanted: Asked | null, search: boolean): ComparisonRequest | null {
+  private keep(request: ComparisonRequest | null, wanted: Asked | null, part: Part): ComparisonRequest | null {
     if (request && wanted && answers(request, wanted.key, wanted.dataset)) return request
     request?.drop()
-    return wanted && this.compare(wanted, search)
+    return wanted && this.compare(wanted, part)
   }
 
-  /** Sends one comparison after the wait; `search` asks for the retirement ages. */
-  private compare({ key, dataset }: Asked, search: boolean): ComparisonRequest {
+  /** Sends one of the comparison's two requests after the wait. */
+  private compare({ key, dataset }: Asked, part: Part): ComparisonRequest {
     let live = true
     let pending = false
     const [plan, scenarios] = JSON.parse(key) as [LifePlan, Scenario[]]
@@ -318,19 +336,20 @@ export class ForecastSession {
       const options = {
         ...FORECAST_OPTIONS,
         scenarioIds: scenarios.map((s) => s.id),
-        ...(search ? { retirementSearch: true, earliestAgeOnly: true, skipBase: true } : {}),
+        ...(part === 'ages' ? { retirementSearch: true, earliestAgeOnly: true, skipBase: true } : {}),
       }
-      const sent = search
-        ? this.engine.searchWorker.forecast(dataset, { ...plan, scenarios }, options)
-        : this.engine.forecast(dataset, { ...plan, scenarios }, options, SCENARIO_CHANNEL)
+      const sent =
+        part === 'ages'
+          ? this.engine.searchWorker.forecast(dataset, { ...plan, scenarios }, options)
+          : this.engine.forecast(dataset, { ...plan, scenarios }, options, SCENARIO_CHANNEL)
       sent.then(
         (reply) => {
           pending = false
           if (!live || reply.status === 'stale') return
           const { outcome } = reply
           if (outcome.status !== 'ok') return failed(outcome.message)
-          const answer = { key, dataset, compared: { result: outcome, scenarios, plan, searched: search } }
-          this.set({ latest: answer.compared, ...(search ? { full: answer } : { quick: answer }) })
+          const answer = { key, dataset, compared: { result: outcome, scenarios, plan, searched: part === 'ages' } }
+          this.set({ latest: answer.compared, ...(part === 'ages' ? { full: answer } : { quick: answer }) })
         },
         (error: unknown) => {
           pending = false
@@ -345,7 +364,7 @@ export class ForecastSession {
         live = false
         clearTimeout(timer)
         // ages counted for a plan that is gone would hold up what follows; one nearly done keeps its worker warm
-        if (pending && search) this.engine.searchWorker.abortChannel()
+        if (pending && part === 'ages') this.engine.searchWorker.abortChannel()
       },
     }
   }
@@ -375,8 +394,8 @@ function firstAnswer({ asked, outcome, last }: ForecastSnapshot, planState: Plan
 
 function agesAnswer({ searched, searchFailed }: ForecastSnapshot, first: FirstAnswer['state'], key: string | null, dataset: Dataset): SearchView {
   const last = searched?.last ?? null
-  // no first result is coming, so no search will follow
-  if (first !== 'current' && first !== 'computing') return last ? { state: 'stale', last } : { state: 'unavailable', last }
+  // no search follows a first result that is not coming
+  if (noResultComing(first)) return last ? { state: 'stale', last } : { state: 'unavailable', last }
   if (answers(searchFailed, key, dataset)) return { state: 'failed', last, message: searchFailed!.message }
   if (first === 'current' && answers(searched, key, dataset)) return { state: 'current', last: last! }
   return last ? { state: 'stale', last } : { state: 'computing', last }
@@ -394,14 +413,23 @@ function comparisonAnswer(
   // the answer with the ages first: its quick figures can have been replaced by those of other scenarios since
   const current = answers(full, key, dataset) ? full!.compared : answers(quick, key, dataset) ? quick!.compared : null
   const last = current ?? latest
-  const error = answers(compareFailed, key, dataset) ? compareFailed!.message : null
-  const blocked = first !== 'current' && first !== 'computing'
+  const failure = answers(compareFailed, key, dataset) ? compareFailed!.message : null
+  const blocked = noResultComing(first)
   if (!last) {
-    if (error !== null) return { state: 'failed', last, error }
+    if (failure !== null) return { state: 'failed', last, message: failure }
     return { state: blocked ? 'blocked' : 'computing', last }
   }
-  const ages = last.searched ? 'found' : error !== null || search === 'failed' ? 'failed' : blocked ? 'unavailable' : 'computing'
-  return { state: current ? 'current' : 'stale', last, ages, error, blocked }
+  // a search that failed says why with the base plan's ages, so its reason is not said again here
+  const ages: ComparedAges = last.searched
+    ? { state: 'found' }
+    : failure !== null || search === 'failed'
+      ? { state: 'failed', message: null }
+      : { state: blocked ? 'unavailable' : 'computing' }
+  if (blocked) return { state: 'blocked', last, ages }
+  // with the figures asked for on screen, what failed is the request for their ages
+  if (current) return { state: 'current', last, ages: failure !== null && !last.searched ? { state: 'failed', message: failure } : ages }
+  if (failure !== null) return { state: 'failed', message: failure, last, ages }
+  return { state: 'stale', last, ages }
 }
 
 /** The three answers for what is on screen now. */

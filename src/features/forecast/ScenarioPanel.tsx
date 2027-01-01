@@ -45,10 +45,10 @@ const netWorthAt = (run: ForecastRun, unit: Unit): number => {
 }
 
 /** What a run without retirement ages says in their place. */
-const NO_AGE: Record<ComparedAges, string> = { found: '—', computing: '찾는 중', failed: '계산 못함', unavailable: '—' }
+const NO_AGE: Record<ComparedAges['state'], string> = { found: '—', computing: '찾는 중', failed: '계산 못함', unavailable: '—' }
 
 /** A comparison with figures to draw. */
-type Figures = Extract<ComparisonView, { state: 'current' | 'stale' }>
+type Figures = Extract<ComparisonView, { ages: ComparedAges }>
 
 interface PanelProps {
   view: ComparisonView
@@ -58,12 +58,8 @@ interface PanelProps {
 
 export function ScenarioPanel({ view, unit, theme }: PanelProps) {
   const { last } = view
-  const error = view.state === 'current' || view.state === 'stale' || view.state === 'failed' ? view.error : null
-  const blocked = (
-    <p className="note" role="status" data-testid="forecast-scenarios-blocked">
-      기본 계획을 먼저 고쳐야 시나리오를 비교합니다.
-    </p>
-  )
+  // why the comparison failed, or why only its ages did
+  const reason = view.state === 'failed' ? view.message : view.last && view.ages.state === 'failed' ? view.ages.message : null
   return (
     <section className="plate panel forecast-scenarios" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.state !== 'current' && view.state !== 'none'} data-searched={last?.searched ?? false}>
       <h2 className="panel__title">
@@ -75,27 +71,25 @@ export function ScenarioPanel({ view, unit, theme }: PanelProps) {
           {CONDITION}
         </p>
       ) : null}
-      {error !== null ? (
+      {reason !== null ? (
         <p className="field__problem" role="alert">
-          {plainError(error)}
+          {plainError(reason)}
         </p>
       ) : null}
       {view.state === 'none' ? (
         <p className="note" role="status" data-testid="forecast-scenarios-incomplete">
           비교할 시나리오가 없습니다. 입력 화면에서 시나리오의 값을 마저 적거나 바꿀 것을 켜면 비교합니다.
         </p>
-      ) : view.state === 'current' || view.state === 'stale' ? (
-        <>
-          {view.blocked ? blocked : null}
-          <Comparison view={view} unit={unit} theme={theme} />
-        </>
       ) : view.state === 'blocked' ? (
-        blocked
+        <p className="note" role="status" data-testid="forecast-scenarios-blocked">
+          기본 계획을 먼저 고쳐야 시나리오를 비교합니다.
+        </p>
       ) : view.state === 'computing' ? (
         <p className="note" role="status" data-testid="forecast-scenarios-computing">
           시나리오를 계산하는 중입니다.
         </p>
       ) : null}
+      {view.last ? <Comparison view={view} unit={unit} theme={theme} /> : null}
     </section>
   )
 }
@@ -159,7 +153,7 @@ function Comparison({ view, unit, theme }: PanelProps & { view: Figures }) {
   const ageRow = (key: 'main' | 'lowered', label: string) =>
     row(
       label,
-      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : NO_AGE[ages]),
+      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : NO_AGE[ages.state]),
       (run) => [run === base || !run[key].retirement || !base[key].retirement ? '\u00a0' : ageDifferenceText(run[key].retirement!.earliestAge, base[key].retirement!.earliestAge)],
       `forecast-compare-age-${key}`,
     )
@@ -232,7 +226,7 @@ function Comparison({ view, unit, theme }: PanelProps & { view: Figures }) {
       </p>
       {failed.length > 0 ? (
         <p className="forecast-read__problem" role="alert" data-testid="forecast-scenario-failures">
-          <StatusIcon kind="critical" /> {failed.join(', ')}: 계산하지 못했습니다.{view.state === 'stale' ? '' : ' 이유는 “입력”의 시나리오 카드에 있습니다.'}
+          <StatusIcon kind="critical" /> {failed.join(', ')}: 계산하지 못했습니다.{view.state === 'current' ? ' 이유는 “입력”의 시나리오 카드에 있습니다.' : ''}
         </p>
       ) : null}
       {asked.map(({ scenario, outcome }) => {

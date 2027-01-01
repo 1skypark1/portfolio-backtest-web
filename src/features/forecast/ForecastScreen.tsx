@@ -32,7 +32,7 @@ import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingT
 import { compactAmount, sharePct } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
 import { TaxPanel } from './TaxPanel'
-import { isOld, refusalOf, type ComparisonView, type ForecastView, type SearchView } from './forecastSession'
+import { isOld, problemOf, refusalOf, type ComparisonView, type ForecastView, type SearchView } from './forecastSession'
 import { useForecastAnswers, useForecastSession } from './useForecastAnswers'
 import { useSavedPlan } from './useSavedPlan'
 
@@ -304,8 +304,8 @@ export function forecastProblem(view: ForecastView, mark = true) {
       </p>
     )
   }
-  if (view.state !== 'stale' && view.state !== 'unavailable') return null
-  const { problem } = view
+  const problem = problemOf(view)
+  if (!problem) return null
   switch (problem.kind) {
     case 'refused':
       return (
