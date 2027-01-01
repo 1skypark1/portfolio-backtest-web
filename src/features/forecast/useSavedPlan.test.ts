@@ -70,8 +70,8 @@ describe('the plan store', () => {
   })
 
   it('ends the workers and tells the screen as a logout takes the plan off, before anyone draws without it', async () => {
-    const ended = vi.spyOn(getForecastClient(), 'forget')
     const order: string[] = []
+    const ended = vi.spyOn(getForecastClient(), 'forget').mockImplementation(() => void order.push('forget'))
     const store = createPlanStore(memory(), NOW, undefined, undefined, (wipes) => order.push(`wipe ${wipes}`))
     store.subscribe(() => order.push(`draw ${store.getState().wipes}`))
     store.send({ type: 'check' })
@@ -84,7 +84,8 @@ describe('the plan store', () => {
     order.length = 0
     store.send({ type: 'ended' })
     expect(ended).toHaveBeenCalledTimes(1)
-    expect(order.slice(-2)).toEqual(['wipe 1', 'draw 1'])
+    // the workers first: what the screen then takes back finds nothing running, and arms no timer
+    expect(order).toEqual(['forget', 'wipe 1', 'draw 1'])
     ended.mockRestore()
   })
 
@@ -156,12 +157,15 @@ async function forecasting(cores: number) {
   store.send({ type: 'replace', form: FULL_FORM, paths: [] })
   store.send({ type: 'save' })
   await settle()
-  session.submit({
-    dataset: makeDataset({ dates: ['2020-01-31'], assets: { A: [null] } }),
-    planState: { status: 'ready', plan: { name: 'secret' } as unknown as LifePlan, scenarios: [{ id: 's1', name: 's1', changes: {} } as Scenario], invalid: {}, blank: {} },
-    wipes: 0,
-  })
-  return { session, store, figuresHost, searchHost }
+  const dataset = makeDataset({ dates: ['2020-01-31'], assets: { A: [null] } })
+  const submit = (name: string, ...ids: string[]) =>
+    session.submit({
+      dataset,
+      planState: { status: 'ready', plan: { name } as unknown as LifePlan, scenarios: ids.map((id) => ({ id, name: id, changes: {} }) as Scenario), invalid: {}, blank: {} },
+      wipes: 0,
+    })
+  submit('secret', 's1')
+  return { session, store, figuresHost, searchHost, submit }
 }
 
 /** Answers the forecast a worker was last given. */
@@ -199,7 +203,8 @@ describe('a logout while a long computation runs', () => {
     await loggedOut(screen)
   })
 
-  it('leaves no timer with the plan when the comparison’s ages are being counted', async () => {
+  /** The comparison's ages are on their way to the one search worker. */
+  async function countingAges() {
     const screen = await forecasting(1)
     await answerForecast(screen.figuresHost, { status: 'ok', scenarios: [] })
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
@@ -207,6 +212,24 @@ describe('a logout while a long computation runs', () => {
     await answerForecast(screen.searchHost, ages)
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
     expect(screen.searchHost.transports[0]!.posted.filter((message) => message.type === 'forecast')).toHaveLength(2)
+    return screen
+  }
+
+  it('leaves no timer with the plan when the comparison’s ages are being counted', async () => {
+    await loggedOut(await countingAges())
+  })
+
+  it('leaves no timer with a plan whose search was taken back just before', async () => {
+    const screen = await forecasting(2)
+    await answerForecast(screen.figuresHost, { status: 'ok', scenarios: [] })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+    screen.submit('secretChanged', 's1')
+    await loggedOut(screen)
+  })
+
+  it('leaves no timer with a plan whose ages were taken back just before', async () => {
+    const screen = await countingAges()
+    screen.submit('secret', 's2')
     await loggedOut(screen)
   })
 })

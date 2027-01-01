@@ -63,6 +63,8 @@ export class EngineClient {
   private inflight: (Request & { generation: number }) | null = null
   private readonly waiting = new Map<string, Request & { generation: number }>()
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** The graces running for computations taken back. Each holds its request, and so whatever was in it. */
+  private readonly graces = new Set<ReturnType<typeof setTimeout>>()
   private readonly timeoutMs: number
   /** Set when the in-process engine crashed: its wasm module cannot be replaced, so nothing runs again until a reload. */
   private lost: string | null = null
@@ -145,13 +147,15 @@ export class EngineClient {
     }
     const running = this.inflight
     if (running?.channel !== channel) return
-    setTimeout(() => {
+    const grace = setTimeout(() => {
+      this.graces.delete(grace)
       if (this.inflight !== running) return
       this.inflight = null
       this.discardTransport()
       running.resolve({ status: 'stale' })
       this.pump()
     }, ABORT_GRACE_MS)
+    this.graces.add(grace)
   }
 
   private takeWaiting(): (Request & { generation: number }) | null {
@@ -169,6 +173,9 @@ export class EngineClient {
     const waiting = [...this.waiting.values()]
     this.inflight = null
     this.waiting.clear()
+    // nothing is left running for them to end
+    for (const grace of this.graces) clearTimeout(grace)
+    this.graces.clear()
     if (inflight) this.discardTransport()
     for (const request of inflight ? [inflight, ...waiting] : waiting) request.resolve({ status: 'stale' })
   }
