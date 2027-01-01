@@ -8,7 +8,7 @@ import { StatusIcon } from '../components/controls'
 import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
 import { HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, RESUME_ON_MAC, haltTakenDetail } from '../features/account/haltMessage'
-import { homeState } from '../features/account/HomeScreen'
+import { homeNow, type HomeNow } from '../features/account/homeNow'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar, rangeWords } from '../features/account/parts'
@@ -26,8 +26,8 @@ import { useFlight } from './useFlight'
 import { ValueTrend } from '../features/account/ValueTrend'
 import { Chevron, STATE_MARK, StateHead } from './StateHead'
 import { OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './PhoneHomeError'
-import { UNKNOWN, homeValues, weightVerdict, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
-import { BLOCKED_TITLE, blockedText } from '../features/account/blocked'
+import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
+import { BLOCKED_TITLE } from '../features/account/blocked'
 import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
 import { sameSaid, saidNow, saidWhile, type Reading, type Unread } from './homeSaid'
 import { Sheet } from '../components/Sheet'
@@ -195,10 +195,20 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
       <SlowRetry onRetry={reload.account} />
     </div>
     )
-  const todo = taken ? (
-    <HaltTaken unread={taken.unread} failure={said.status} answered={answered} onRetry={onRetry} />
+  const first = homeNow({
+    status,
+    taken,
+    account,
+    plan,
+    checkCode,
+    unread: { status: Boolean(said.status), account: Boolean(said.account), plan: Boolean(said.plan) },
+    // The service on the Mac is down only when the status read itself is out, and nothing else answered.
+    serviceDown: outage(said.status) && !answered,
+  })
+  const todo = first.kind === 'taken' ? (
+    <HaltTaken unread={first.unread} failure={said.status} answered={answered} onRetry={onRetry} />
   ) : (
-    <StateCard answered={answered} accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={said} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+    <StateCard first={first} answered={answered} accountFailed={account.status === 'error'} now={now} status={status} account={data} plan={plan} reload={reload.plan} unread={said} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
   )
   const slots = [<Fragment key="total">{total}</Fragment>, <Fragment key="todo">{todo}</Fragment>]
 
@@ -419,9 +429,10 @@ const GLYPH: Record<Tone, ReactNode> = {
 }
 
 interface StateProps {
+  /** What comes first (homeNow.ts); a taken halt has its own card. */
+  first: Exclude<HomeNow, { kind: 'taken' }>
   status: Status
   account: Account | null
-  values: HomeValues | null
   plan: Resource<Plan | null>
   reload(): void
   unread: Unread
@@ -434,8 +445,6 @@ interface StateProps {
   skipError: string
   now: Date
   onOpenPlan(): void
-  checkCode: string | null
-  accountLoading: boolean
   accountFailed: boolean
   /** The account or the plan answered, so the Mac was reached. */
   answered: boolean
@@ -463,27 +472,75 @@ function HaltTaken({ unread, failure, answered, onRetry }: { unread: boolean; fa
   )
 }
 
+interface Said {
+  tone: Tone
+  title: string
+  detail: string
+}
+
+const NO_PLAN_TO_LOOK_AT = '지금 검토할 계획이 없습니다.'
+const todays = (current: Plan | null, otherwise: string): string => (current ? `오늘의 계획: ${codeLabel(current.state)}` : otherwise)
+const nothing = (current: Plan | null, known: string): Said => ({ tone: 'quiet', title: '지금 낼 계획 없음', detail: current ? `${known} ${todays(current, '')}` : known })
+// The gateway answered, so the Mac is on: what is missing is its read of the account.
+const OLD: Said = { tone: 'stale', title: '데이터가 오래됨', detail: '예정된 점검에서 계좌를 읽지 못했습니다. 계속되면 Mac의 인터넷 연결을 확인하세요.' }
+
+/** What the words about the open plan need: the plan's orders, how many rows are left and by when. */
+interface Orders {
+  orders: Plan | null
+  left: number | null
+  due: string
+}
+
+/** The words and the tone of what comes first (homeNow.ts). */
+function saidOf(first: StateProps['first'], { orders, left, due }: Orders): Said {
+  switch (first.kind) {
+    case 'halted':
+      return { tone: 'halted', title: HALTED_TITLE, detail: RESUME_ON_MAC }
+    case 'blocked':
+      return { tone: 'quiet', title: BLOCKED_TITLE, detail: first.why }
+    case 'unread':
+      if (first.what === 'down') return { tone: 'unknown', title: OUTAGE_TITLE, detail: OUTAGE_SOON }
+      return { tone: 'unknown', title: first.what === 'status' ? '상태를 다시 읽지 못했습니다' : '계획을 다시 읽지 못했습니다', detail: orders ? `아래는 ${LAST_PLAN_TEXT}` : '지금 할 일이 있는지 알 수 없습니다.' }
+    case 'checking':
+      return first.planFailed ? { tone: 'unknown', title: '계획을 읽지 못함', detail: '할 일이 있는지 알 수 없습니다.' } : { tone: 'unknown', title: '확인하는 중', detail: '계획을 읽는 중입니다.' }
+    case 'short':
+      return { tone: 'short', title: orders ? `달러 ${usd(orders.dollars.shortUsd)} 부족` : '달러 부족', detail: due }
+    case 'plan':
+      return { tone: 'plan', title: orders ? (left === null ? `주문 ${orders.legs.length}건` : `남은 주문 ${left}건`) : '계획 있음', detail: due }
+    case 'executing':
+      return { tone: 'executing', title: '실행 중', detail: '모든 다리가 묶였습니다.' }
+    case 'neverRead':
+      // Never read: the data is not only old. With a plan of today that is over, its words stay as for any account.
+      if (first.current) return first.old ? OLD : { tone: 'idle', title: '할 일 없음', detail: todays(first.current, '') }
+      return { tone: first.old ? 'stale' : 'idle', title: '계좌를 아직 읽지 못함', detail: 'Mac이 켜져 있고 연결됐는지 확인하세요.' }
+    case 'unweighed':
+      return { tone: 'unknown', title: '비중을 알 수 없음', detail: first.ranged ? '범위 안인지 판정할 수 없습니다.' : NO_PLAN_TO_LOOK_AT }
+    case 'stale':
+    case 'staleUnweighed':
+      return OLD
+    case 'idle':
+      return { tone: 'idle', title: '할 일 없음', detail: todays(first.current, first.ranged ? '비중이 모두 범위 안입니다.' : NO_PLAN_TO_LOOK_AT) }
+    case 'quiet':
+      switch (first.weights) {
+        case 'out':
+          return nothing(first.current, `${first.out}종목이 허용 범위 밖입니다.`)
+        case 'loading':
+          return nothing(first.current, '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.')
+        case 'failed':
+          return nothing(first.current, '계좌를 읽지 못해 비중은 알 수 없습니다.')
+        default:
+          return nothing(first.current, first.kept ? '비중은 마지막으로 읽은 값입니다.' : NO_PLAN_TO_LOOK_AT)
+      }
+  }
+}
+
 /** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
-function StateCard({ answered, status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode, accountLoading, accountFailed }: StateProps) {
+function StateCard({ first, answered, status, account, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, accountFailed }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
-  const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
-  // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
   const doubt = Boolean(unread.status ?? unread.plan)
   const failure = unread.status ?? unread.plan ?? unread.account
   const failedRead = unread.status ? 'status' : unread.plan ? 'plan' : 'account'
-  // The service on the Mac is down only when the status read itself is out, and nothing else answered.
-  const down = outage(unread.status) && !answered && !status.halted
-  // Weights that are not known cannot say that all is well.
-  const unweighed = state === 'idle' && !current && account !== null && account.asOf !== null && values?.weights === false
-  const { out, settled } = weightVerdict(account, values)
-  // Green only when the weights are settled and the account was read.
-  const allSettled = settled && !unread.account
-  const ranged = account !== null && hasRanges(account)
-  const neverRead = account !== null && account.asOf === null
-  const blocked = state === 'idle' && !doubt ? blockedText(account?.positions ?? null, checkCode) : null
-  // Green only when the last check was read too.
-  const tone: Tone =
-    state === 'halted' ? state : blocked ? 'quiet' : doubt || unweighed ? 'unknown' : state !== 'idle' ? state : account?.stale ? 'stale' : (allSettled && checkCode !== null) || neverRead ? 'idle' : 'quiet'
+  const down = first.kind === 'unread' && first.what === 'down'
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
   // the card does not jump on every return.
@@ -499,72 +556,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
     else due = Number.isNaN(Date.parse(orders.cutoffAt)) ? '컷오프 지남' : `컷오프 지남 · ${at}`
   }
 
-  let title: string
-  let detail: string
-  switch (tone) {
-    case 'halted':
-      title = HALTED_TITLE
-      detail = RESUME_ON_MAC
-      break
-    case 'short':
-      title = orders ? `달러 ${usd(orders.dollars.shortUsd)} 부족` : '달러 부족'
-      detail = due
-      break
-    case 'plan':
-      title = orders ? (left === null ? `주문 ${orders.legs.length}건` : `남은 주문 ${left}건`) : '계획 있음'
-      detail = due
-      break
-    case 'executing':
-      title = '실행 중'
-      detail = '모든 다리가 묶였습니다.'
-      break
-    case 'stale':
-      title = '데이터가 오래됨'
-      // The gateway answered, so the Mac is on: what is missing is its read of the account.
-      detail = '예정된 점검에서 계좌를 읽지 못했습니다. 계속되면 Mac의 인터넷 연결을 확인하세요.'
-      break
-    case 'unknown':
-      if (doubt) {
-        const unsure = orders ? `아래는 ${LAST_PLAN_TEXT}` : '지금 할 일이 있는지 알 수 없습니다.'
-        title = down ? OUTAGE_TITLE : unread.status ? '상태를 다시 읽지 못했습니다' : '계획을 다시 읽지 못했습니다'
-        detail = down ? OUTAGE_SOON : unsure
-        break
-      }
-      title = plan.status === 'error' ? '계획을 읽지 못함' : '확인하는 중'
-      detail = plan.status === 'error' ? '할 일이 있는지 알 수 없습니다.' : '계획을 읽는 중입니다.'
-      break
-    case 'quiet': {
-      title = '지금 낼 계획 없음'
-      const known =
-        out > 0
-          ? `${out}종목이 허용 범위 밖입니다.`
-          : account === null
-            ? accountLoading
-              ? '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'
-              : '계좌를 읽지 못해 비중은 알 수 없습니다.'
-            : unread.account
-              ? '비중은 마지막으로 읽은 값입니다.'
-              : '지금 검토할 계획이 없습니다.'
-      detail = current ? `${known} 오늘의 계획: ${codeLabel(current.state)}` : known
-      break
-    }
-    default:
-      title = '할 일 없음'
-      detail = current ? `오늘의 계획: ${codeLabel(current.state)}` : allSettled && ranged ? '비중이 모두 범위 안입니다.' : '지금 검토할 계획이 없습니다.'
-  }
-  // Never read: the data is not only old.
-  if (!current && !doubt && account?.asOf === null && (tone === 'idle' || tone === 'stale')) {
-    title = '계좌를 아직 읽지 못함'
-    detail = 'Mac이 켜져 있고 연결됐는지 확인하세요.'
-  }
-  if (unweighed && !doubt && !blocked) {
-    title = '비중을 알 수 없음'
-    detail = ranged ? '범위 안인지 판정할 수 없습니다.' : '지금 검토할 계획이 없습니다.'
-  }
-  if (blocked) {
-    title = BLOCKED_TITLE
-    detail = blocked
-  }
+  const { tone, title, detail } = saidOf(first, { orders, left, due })
   const [shownFor, setShownFor] = useState<string | null>(null)
   // A halted plan, or one kept through an outage, is folded away until asked for, each plan on its own.
   const unfolded = current !== null && shownFor === current.planId
@@ -604,7 +596,7 @@ function StateCard({ answered, status, account, values, plan, reload, unread, he
       <StateHead
         tone={tone === 'halted' ? 'stop' : tone === 'idle' ? 'good' : tone === 'quiet' || tone === 'unknown' || tone === 'executing' ? 'plain' : 'warn'}
         mark={GLYPH[tone]}
-        end={down ? <OutageHelp /> : (tone === 'idle' || tone === 'quiet') && !current && !blocked ? (
+        end={down ? <OutageHelp /> : (tone === 'idle' || tone === 'quiet') && !current && first.kind !== 'blocked' ? (
           <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 내 메뉴에서 미리 계산해 볼 수 있습니다.']} />
         ) : null}
       >

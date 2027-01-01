@@ -10,8 +10,9 @@ import { useTargetCancel } from '../../phone/useTargetCancel'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { askedAfter } from '../../api/reads'
 import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenDetail } from './haltMessage'
-import { UNKNOWN, homeValues, priceKnown, weightKnown, weightVerdict, type HomeValues } from './homeValues'
-import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
+import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from './homeValues'
+import { BLOCKED_TITLE, checkCodeOf } from './blocked'
+import { homeNow, type HomeNow } from './homeNow'
 import { PushToggle } from './PushToggle'
 import { HaltCodes, RangeBar, rangeWords } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
@@ -26,32 +27,23 @@ import { useReread } from './useReread'
 import { useSession } from './session'
 import { hasRanges, weightRange } from './weightRange'
 
-type HomeState = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown'
-
-/** `plan` is undefined until the plan has been read (or could not be): then the answer is "not known", never "nothing to do". */
-export function homeState(status: Status, plan: Plan | null | undefined): HomeState {
-  if (status.halted) return 'halted'
-  if (plan === undefined) return 'unknown'
-  if (plan && plan.state === 'PROPOSED') return plan.funded ? 'plan' : 'short'
-  if (plan && plan.state === 'EXECUTING') return 'executing'
-  return 'idle'
+/** `help` is the part of the line that explains how it ends (not a fact about now): it opens from a "?" after the line. */
+interface Line {
+  /** `data-state` of the line. */
+  state: 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown' | 'quiet' | 'blocked'
+  glyph: string
+  title: string
+  detail: string
+  help?: readonly string[]
 }
 
-/** `help` is the part of the line that explains how it ends (not a fact about now): it opens from a "?" after the line. */
-const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: string; help?: readonly string[] }> = {
+const STATE_TEXT: Record<'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown', Omit<Line, 'state'>> = {
   halted: { glyph: '■', title: HALTED_TITLE, detail: `${NO_NEW_PLAN_TEXT} ${RESUME_ON_MAC}` },
   short: { glyph: '!', title: '달러 부족', detail: `${SHORT_PLAN_TEXT} 리밸런스 탭에서 두 가지 길을 확인하세요.` },
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
   executing: { glyph: '◐', title: '실행 중', detail: '모든 다리가 묶였습니다.', help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
   idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
   unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.' },
-}
-
-/** Why the wide home has nothing to place and still does not say that all is well. */
-function neutralDetail(account: Resource<Account>['status'], weights: { known: boolean; out: number }): string {
-  if (account === 'loading') return '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'
-  if (!weights.known) return '비중을 알 수 없습니다.'
-  return weights.out > 0 ? `${weights.out}종목이 허용 범위 밖입니다.` : '지금 검토할 계획이 없습니다.'
 }
 
 /** What an open plan asks for now, where the line of its state would say more than may be done; null when that line holds. */
@@ -63,6 +55,49 @@ function planDetail(plan: Plan, now: Date): string | null {
   if (whichRows(plan) === 'all') return check ? `${STATE_TEXT[plan.funded ? 'plan' : 'short'].detail}${check}` : null
   const what = plan.funded ? '검토할 계획이 있습니다.' : SHORT_PLAN_TEXT
   return `${what} 리밸런스 탭에서 줄마다 확인하세요. ${rowText(plan)}${check}`
+}
+
+const WEIGHTS_UNKNOWN = '비중을 알 수 없습니다.'
+const NO_PLAN_TO_LOOK_AT = '지금 검토할 계획이 없습니다.'
+const outText = (out: number): string => (out > 0 ? `${out}종목이 허용 범위 밖입니다.` : NO_PLAN_TO_LOOK_AT)
+
+/** Why the wide home has nothing to place and still does not say that all is well. */
+const quiet = (detail: string): Line => ({ state: 'quiet', glyph: '–', title: '지금 낼 계획 없음', detail })
+
+/** The words and the shape of what comes first (homeNow.ts). */
+function lineOf(current: HomeNow, now: Date): Line {
+  switch (current.kind) {
+    case 'taken':
+      return { state: 'unknown', glyph: STATE_TEXT.unknown.glyph, title: HALT_TAKEN_TITLE, detail: haltTakenDetail(current.unread) }
+    case 'halted':
+      return { state: 'halted', ...STATE_TEXT.halted }
+    case 'blocked':
+      return { state: 'blocked', glyph: '!', title: BLOCKED_TITLE, detail: current.why }
+    // This screen drops the plan of a read that failed (`unsure`), so it has no line of its own for one.
+    case 'unread':
+    case 'checking':
+      return { state: 'unknown', ...STATE_TEXT.unknown }
+    case 'plan':
+    case 'short': {
+      const line = { state: current.kind, ...STATE_TEXT[current.kind] }
+      const detail = planDetail(current.plan, now)
+      return detail === null ? line : { ...line, detail }
+    }
+    case 'executing':
+      return { state: 'executing', ...STATE_TEXT.executing }
+    case 'idle':
+      return { state: 'idle', ...STATE_TEXT.idle }
+    case 'neverRead':
+    case 'unweighed':
+    case 'staleUnweighed':
+      return quiet(WEIGHTS_UNKNOWN)
+    case 'stale':
+      return quiet(outText(current.out))
+    case 'quiet':
+      if (current.weights === 'loading') return quiet('계좌를 읽는 중이라 비중은 아직 알 수 없습니다.')
+      if (current.weights === 'failed' || current.weights === 'unknown') return quiet(WEIGHTS_UNKNOWN)
+      return quiet(current.weights === 'out' ? outText(current.out) : NO_PLAN_TO_LOOK_AT)
+  }
 }
 
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
@@ -208,23 +243,10 @@ export interface HomeViewProps {
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
 export function HomeView({ status, taken = null, sending = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, waits = null, cancelling = null, cancelWaits = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
-  // A taken halt leaves the plan unused, so no word to place, no refusal and no "nothing to do" comes before it.
-  const current = plan.status === 'ready' && !unsure && !taken ? plan.data : undefined
-  const state = homeState(status, current)
-  const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
-  const blocked = state === 'idle' ? blockedText(account.status === 'ready' ? account.data.positions : null, checkCode) : null
+  const first = homeNow({ status, taken, account, plan, checkCode, unsure })
+  const text = lineOf(first, now)
   const values: HomeValues | null = account.status === 'ready' ? homeValues(account.data) : null
-  const weights = weightVerdict(account.status === 'ready' ? account.data : null, values)
   const weightsTitle = account.status === 'ready' && !hasRanges(account.data) ? '비중과 목표' : '비중과 밴드'
-  // Green only when the last check was read and the weights are settled.
-  const neutral = state === 'idle' && !blocked && (checkCode === null || !weights.settled)
-  const text = taken
-    ? { glyph: STATE_TEXT.unknown.glyph, title: HALT_TAKEN_TITLE, detail: haltTakenDetail(taken.unread), help: undefined }
-    : blocked
-    ? { glyph: '!', title: BLOCKED_TITLE, detail: blocked }
-    : neutral
-      ? { glyph: '–', title: '지금 낼 계획 없음', detail: neutralDetail(account.status, weights) }
-      : detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
   // What a read takes away here hands the focus to the line that says what there is to do.
   const kept = useFocusKept('[data-testid="home-status"]')
   const pendingView = waits?.view ?? null
@@ -240,7 +262,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
     <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={blocked ? 'blocked' : neutral ? 'quiet' : state} data-testid="home-status" data-says={taken ? 'halt' : undefined} role="status" tabIndex={-1}>
+      <div className="acct-state" data-state={text.state} data-testid="home-status" data-says={first.kind === 'taken' ? 'halt' : undefined} role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>
@@ -250,7 +272,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
             {text.detail}
             {text.help ? <> <HelpTip title={text.title} paragraphs={text.help} /></> : null}
           </p>
-          {state === 'unknown' && (reading || (taken !== null && !taken.unread)) && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
+          {(first.kind === 'checking' ? reading : first.kind === 'taken' && (reading || !first.unread)) && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
           {/* The notice above the screen gives way to this card (AccountScreen), so the retry is here. */}
           {taken?.unread && !reading && onRetry ? (
             <button type="button" className="btn" onClick={onRetry} data-testid="halt-reread">
