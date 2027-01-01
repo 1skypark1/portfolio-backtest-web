@@ -1,6 +1,6 @@
-//! The exploration summary repeats the first part of a run: `evaluate_summary` must refuse exactly what `run_backtest`
-//! refuses, and every value it returns must equal the full result's to the bit (spec #225). Checked on every case of
-//! `vectors/invariants/cases.json` and the golden vectors.
+//! The exploration summary repeats the first part of a run. On every case of `vectors/invariants/cases.json` and the
+//! golden vectors, `evaluate_summary` must refuse when `run_backtest` refuses, and every value it returns must equal the
+//! full result's to the bit (spec #225).
 
 mod common;
 
@@ -159,6 +159,14 @@ fn the_summary_equals_the_full_result_on_the_golden_vectors() {
         "golden vectors: {coverage:?}, unreadable {}: {:?}",
         golden.unreadable.len(),
         golden.unreadable
+    );
+    // Both are dataset refusals. Another name here is a vector that silently stopped being compared.
+    assert_eq!(
+        golden.unreadable,
+        [
+            "fail_invalid_dataset_dates_not_ascending.json",
+            "fail_invalid_dataset_return_below_minus_one.json",
+        ]
     );
     coverage.assert_at_least(&Coverage {
         computed: 48,
