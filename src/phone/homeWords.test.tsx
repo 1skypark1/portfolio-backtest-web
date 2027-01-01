@@ -262,8 +262,11 @@ const wideReads: Record<string, WideRead> = { read: { unsure: false, reading: fa
 /** Not read and not being read: nothing offers to ask again. */
 const wideAgain: Record<string, WideRead> = { ...wideReads, 'unsure, nothing read': { unsure: true, reading: false } }
 
-/** A GitHub runner with the whole suite beside it renders these some twenty times slower than a Mac does. */
-const SLOW_RUNNER = 60_000
+/**
+ * A GitHub runner with the whole suite beside it renders these some twenty times slower than a Mac does: the file took
+ * 8 seconds there (run 53096433444). More than this means that the table has grown.
+ */
+const SLOW_RUNNER = 30_000
 
 describe('what each home says there is to do', () => {
   beforeAll(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }))
