@@ -62,8 +62,11 @@ export interface Outcome {
   text: string
   /** The day an accepted proposal takes effect: account data, so it is not shown without a session. */
   when?: string
-  /** A cancel refused for want of a session: `text` says to log in, which holds until a login is open again. */
-  ended?: boolean
+  /**
+   * A cancel refused for want of a session: `text` says to log in. `seen`: a session was heard to end since it was sent, so
+   * a login that is open now is a later one. The screen that was left takes its session along, and then nobody hears it.
+   */
+  ended?: 'seen' | 'unseen'
 }
 
 const NOTHING: Flight = { sending: null, halt: null, cancel: null, cancelled: [], changeAnswered: 0, failed: null, asks: [], signOutFailed: null, outcomes: [], loggedOut: false, hearing: false }
@@ -241,7 +244,7 @@ export async function requestCancel(gateway: Pick<Gateway, 'deletePendingTarget'
   // An earlier request already found that the change does not wait: that a later one was lost does not make it wait again.
   const refusal = answer.moved ? undefined : refusals.find((one) => sameChange(one.change, shown))
   const out = refusal ? notWaiting(refusal.waiting) : answer
-  if (left) keepOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}`, ...(out.ended ? { ended: true } : {}) })
+  if (left) keepOutcome({ what: 'cancel', ok: false, text: `목표 변경을 취소하지 못했습니다. ${out.message}`, ...(out.ended ? { ended: mine === epoch ? 'unseen' : 'seen' } : {}) })
   return left ? null : out
 }
 
@@ -383,5 +386,6 @@ onSessionEnd(() => {
   const { halt } = flight
   // A log out on its way has nothing left to end, so nothing more is said of it.
   const asks = flight.asks.filter((a) => a.what !== 'logout')
-  set({ loggedOut: true, cancel: null, cancelled: [], signOutFailed: null, asks, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
+  const outcomes = flight.outcomes.map((o) => (o.ended ? { ...o, ended: 'seen' as const } : o))
+  set({ loggedOut: true, outcomes, cancel: null, cancelled: [], signOutFailed: null, asks, halt: halt && !halt.unread ? { ...halt, unread: true } : halt })
 })

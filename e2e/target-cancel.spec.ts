@@ -40,6 +40,18 @@ function replace(gw: FakeGateway): void {
   gw.status = { ...gw.status, targetPending: { effectiveAt: pending.effectiveAt } }
 }
 
+/** Signed in with a passkey, so that the test can log in again later. */
+async function signIn(page: Page, gw: FakeGateway): Promise<void> {
+  gw.session = false
+  await addVirtualAuthenticator(page)
+  await openGateway(page, gw)
+  await goTab(page, 'home')
+  await page.getByTestId('enroll-code').fill('a1b2c3d4')
+  await page.getByTestId('enroll-button').click()
+  await page.getByTestId('login-button').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+}
+
 for (const width of [390, 768]) {
   test.describe(`at ${width}`, () => {
     test.use({ viewport: { width, height: 844 } })
@@ -182,18 +194,6 @@ for (const width of [390, 768]) {
       expect(await page.evaluate(() => (window as unknown as { seen: number }).seen)).toBe(0)
     })
 
-    /** Signed in with a passkey, so that the test can log in again later. */
-    async function signIn(page: Page, gw: FakeGateway): Promise<void> {
-      gw.session = false
-      await addVirtualAuthenticator(page)
-      await openGateway(page, gw)
-      await goTab(page, 'home')
-      await page.getByTestId('enroll-code').fill('a1b2c3d4')
-      await page.getByTestId('enroll-button').click()
-      await page.getByTestId('login-button').click()
-      await expect(page.getByTestId('home')).toBeVisible()
-    }
-
     test('the refusal of an earlier login says so once another login is open', async ({ page }) => {
       const gw = freshGateway()
       await signIn(page, gw)
@@ -223,6 +223,26 @@ for (const width of [390, 768]) {
     })
   })
 }
+
+test('a refusal that arrives after the wide home was left says to log in until that session was seen to end and another is open', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 844 })
+  const gw = freshGateway()
+  await signIn(page, gw)
+  const cancels = await sendHeldCancel(page, 768)
+  // Nothing here has a session any more, so nothing says that it ended.
+  await goTab(page, 'market')
+  gw.session = false
+  await cancels.refuse(0)
+  const said = page.getByTestId('said-cancel')
+  await expect(said).toContainText(REFUSED)
+  await goTab(page, 'home')
+  await expect(page.getByTestId('login')).toBeVisible()
+  await expect(said).toContainText(REFUSED)
+  await page.getByTestId('login-button').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+  await expect(said).toContainText(OLD_LOGIN)
+  await expect(said).not.toContainText('다시 로그인하세요')
+})
 
 test('on the wide home a cancel is neither sent nor kept while log out is on its way', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 844 })

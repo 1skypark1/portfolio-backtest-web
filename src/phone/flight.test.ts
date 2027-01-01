@@ -464,7 +464,20 @@ describe('the cancel of a waiting change', () => {
     gw.memory.session = false
     expect(await cancel(gw.gateway, gw.shown)).toBeNull()
     expect(gw.phase()).toEqual({ kind: 'anon', expired: true })
-    expect(readFlight().outcomes).toMatchObject([{ what: 'cancel', ok: false, text: '목표 변경을 취소하지 못했습니다. 로그인이 끝났습니다. 다시 로그인하세요.', ended: true }])
+    expect(readFlight().outcomes).toMatchObject([{ what: 'cancel', ok: false, text: '목표 변경을 취소하지 못했습니다. 로그인이 끝났습니다. 다시 로그인하세요.', ended: 'seen' }])
+  })
+
+  it('a 401 after its screen and session were put away is of no earlier login until a session was seen to end', async () => {
+    const gw = await open()
+    const hold = gw.memory.holdNext('deletePendingTarget')
+    const done = cancel(gw.gateway, gw.shown, false)
+    gw.session.dispose()
+    gw.memory.session = false
+    hold.release()
+    expect(await done).toBeNull()
+    expect(readFlight()).toMatchObject({ loggedOut: false, outcomes: [{ what: 'cancel', ok: false, ended: 'unseen' }] })
+    sessionOver()
+    expect(readFlight()).toMatchObject({ loggedOut: true, outcomes: [{ ended: 'seen' }] })
   })
 
   it('is not sent twice while only just sent, and again once slow; what the first says after the second was taken is nothing', async () => {

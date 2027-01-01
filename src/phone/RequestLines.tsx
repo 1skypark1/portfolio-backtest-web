@@ -73,7 +73,7 @@ function linesOf({ sending, failed, halt, cancel, asks, signOutFailed, outcomes,
   }
   for (const { id, what, ok, text, when, ended } of outcomes) {
     const from = when && !loggedOut ? ` ${kstLong(when)} (한국 시간)부터 적용됩니다.` : ''
-    lines.push({ key: `outcome-${id}`, testId: `said-${what}`, wrong: !ok, text: ended && !loggedOut ? CANCEL_REFUSED_EARLIER : `${text}${from}`, actions: [{ label: '확인', onPress: () => dismissOutcome(id) }] })
+    lines.push({ key: `outcome-${id}`, testId: `said-${what}`, wrong: !ok, text: ended === 'seen' && !loggedOut ? CANCEL_REFUSED_EARLIER : `${text}${from}`, actions: [{ label: '확인', onPress: () => dismissOutcome(id) }] })
   }
   return lines
 }

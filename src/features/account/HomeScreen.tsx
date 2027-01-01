@@ -84,7 +84,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       here.current = false
     }
   }, [])
-  const { target, read, waits, cancelling, cancelFor, setCancelFor, cancel } = useTargetCancel({
+  const { target, read, waits, cancelling, cancelWaits, cancelFor, setCancelFor, cancel } = useTargetCancel({
     onScreen: () => here.current,
     say: setProblem,
     closed: (_why, next) => focusCard(next),
@@ -131,6 +131,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       unread={session.unread !== null}
       waits={waits}
       cancelling={cancelling}
+      cancelWaits={cancelWaits}
       targetStale={target.reading || (read !== null && session.unread !== null && !askedAfter(read, session.unread))}
       reading={session.reading || plan.reading}
       onRetry={() => {
@@ -184,6 +185,8 @@ export interface HomeViewProps {
   waits?: Waiting | null
   /** A cancel on its way. */
   cancelling?: CancelOnItsWay | null
+  /** It was only just sent: none is asked for or sent. */
+  cancelWaits?: boolean
   /** `target` is being read again, or was asked for before the newest status read that failed: it is not current. */
   targetStale?: boolean
   now: Date
@@ -203,7 +206,7 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, taken = null, sending = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, waits = null, cancelling = null, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+export function HomeView({ status, taken = null, sending = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, waits = null, cancelling = null, cancelWaits = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
   // A taken halt leaves the plan unused, so no word to place, no refusal and no "nothing to do" comes before it.
   const current = plan.status === 'ready' && !unsure && !taken ? plan.data : undefined
   const state = homeState(status, current)
@@ -227,7 +230,6 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
   // Gone only where it is known that there is nothing to halt, as in the phone's menu (docs/CONTRACT.md §8.10 H2).
   const haltable = !taken && !(status.halted && !unread)
   const waiting = sending !== null && !sending.slow
-  const cancelWaits = cancelling !== null && !cancelling.slow
   // Log out ends the session that a cancel needs: neither answer to the question is taken while it is on its way.
   const keepHeld = ui.busy || (cancelling?.shown ?? false)
   const confirmHeld = ui.busy || cancelWaits

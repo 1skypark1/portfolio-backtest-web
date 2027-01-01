@@ -23,7 +23,7 @@ interface Options {
   onScreen(): boolean
   /** What the screen says about the last cancel; empty when there is nothing to say. */
   say(problem: string): void
-  /** The question closed; `next` is the button that is there now. The state is set, and not drawn yet. */
+  /** The question closed; `next` is the button that will be there once that is drawn. */
   closed(why: Closed, next: 'target-cancel' | 'target-open'): void
 }
 
