@@ -16,6 +16,19 @@ import { hasRanges } from './weightRange'
 export const STALE_TITLE = '데이터가 오래됨'
 export const STALE_DETAIL = '예정된 점검에서 계좌를 읽지 못했습니다. 계속되면 Mac의 인터넷 연결을 확인하세요.'
 
+// The other words that are the same on both homes.
+export const IDLE_TITLE = '할 일 없음'
+export const QUIET_TITLE = '지금 낼 계획 없음'
+export const NO_PLAN_TEXT = '지금 검토할 계획이 없습니다.'
+export const ACCOUNT_LOADING_TEXT = '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'
+export const EXECUTING_TITLE = '실행 중'
+export const EXECUTING_TEXT = '모든 다리가 묶였습니다.'
+export const outsideText = (out: number): string => `${out}종목이 허용 범위 밖입니다.`
+
+/** Which of the failed reads is said, where there are several: the status before the plan before the account. */
+export const failedRead = (unread: { status?: unknown; plan?: unknown; account?: unknown }): 'status' | 'plan' | 'account' | null =>
+  unread.status ? 'status' : unread.plan ? 'plan' : unread.account ? 'account' : null
+
 export interface HomeFacts {
   status: Pick<Status, 'halted'>
   /** A halt the gateway took that `status` does not have yet; it says nothing once a halt is read. */
@@ -28,8 +41,10 @@ export interface HomeFacts {
   unsure?: boolean
   /** Reads that failed, over values that are kept (a phone). */
   unread?: { status?: boolean; account?: boolean; plan?: boolean }
-  /** The service on the Mac did not answer at all (a phone). */
-  serviceDown?: boolean
+  /** The status read failed as a service that is down does (a phone). */
+  statusOutage?: boolean
+  /** The account or the plan answered, so the Mac was reached (a phone). */
+  answered?: boolean
 }
 
 export type HomeNow =
@@ -44,16 +59,16 @@ export type HomeNow =
   | { kind: 'plan' | 'short'; plan: Plan }
   | { kind: 'executing' }
   // From here on nothing is to be placed. `current` is today's plan where there is one: it is over.
-  /** No plan today and the account has never been read. The gateway calls such values old too (`old`). */
-  | { kind: 'neverRead'; old: boolean }
-  /** Never read and not called old, with a plan of today that is over. */
-  | { kind: 'neverReadOver'; current: Plan }
+  // An account that was never read is called old by the gateway too (docs/CONTRACT.md §8.12), which is not said of it
+  // from 768.
+  /** No plan today and the account has never been read. */
+  | { kind: 'neverRead' }
+  /** The account has never been read and there is a plan of today that is over. */
+  | { kind: 'neverReadOver' }
   /** No plan today, and the weights are not known. */
   | { kind: 'unweighed'; ranged: boolean }
-  /** The values are old and the weights are known; `out` of them are outside their ranges. */
-  | { kind: 'stale'; out: number }
-  /** The values are old and, with a plan of today that is over, the weights are not known (never read, too). */
-  | { kind: 'staleUnweighed' }
+  /** The values are old; with no plan of today, the weights are known. */
+  | { kind: 'stale' }
   /** Nothing to do, and all that says so was read. */
   | { kind: 'idle'; current: Plan | null; ranged: boolean }
   /**
@@ -63,11 +78,13 @@ export type HomeNow =
   | { kind: 'quiet'; current: Plan | null; weights: 'loading' | 'failed' | 'unknown' | 'known'; kept: boolean }
   | { kind: 'quiet'; current: Plan | null; weights: 'out'; out: number }
 
-export function homeNow({ status, taken, account, plan, checkCode, unsure = false, unread = {}, serviceDown = false }: HomeFacts): HomeNow {
+export function homeNow({ status, taken, account, plan, checkCode, unsure = false, unread = {}, statusOutage = false, answered = false }: HomeFacts): HomeNow {
   if (status.halted) return { kind: 'halted' }
   if (taken) return { kind: 'taken', unread: taken.unread }
 
-  if (unread.status || unread.plan) return { kind: 'unread', what: serviceDown ? 'down' : unread.status ? 'status' : 'plan' }
+  const failed = failedRead(unread)
+  // The service on the Mac is down only when the status read itself is out, and nothing else answered.
+  if (failed === 'status' || failed === 'plan') return { kind: 'unread', what: failed === 'status' && statusOutage && !answered ? 'down' : failed }
   if (plan.status !== 'ready' || unsure) return { kind: 'checking', planFailed: plan.status === 'error' }
   const current = plan.data
   if (current?.state === 'PROPOSED') return { kind: current.funded ? 'plan' : 'short', plan: current }
@@ -77,18 +94,15 @@ export function homeNow({ status, taken, account, plan, checkCode, unsure = fals
   const why = blockedText(data?.positions ?? null, checkCode)
   if (why !== null) return { kind: 'blocked', why }
   if (!data) return { kind: 'quiet', current, weights: account.status === 'error' ? 'failed' : 'loading', kept: false }
-  if (data.asOf === null) {
-    if (!current) return { kind: 'neverRead', old: data.stale }
-    return data.stale ? { kind: 'staleUnweighed' } : { kind: 'neverReadOver', current }
-  }
+  if (data.asOf === null) return { kind: current ? 'neverReadOver' : 'neverRead' }
   const values = homeValues(data)
   if (!values.weights) {
     // Weights that are not known cannot say that all is well, old or not.
     if (!current) return { kind: 'unweighed', ranged: hasRanges(data) }
-    return data.stale ? { kind: 'staleUnweighed' } : { kind: 'quiet', current, weights: 'unknown', kept: Boolean(unread.account) }
+    return data.stale ? { kind: 'stale' } : { kind: 'quiet', current, weights: 'unknown', kept: Boolean(unread.account) }
   }
-  const { out, settled } = weightVerdict(data, values)
-  if (data.stale) return { kind: 'stale', out }
+  if (data.stale) return { kind: 'stale' }
+  const { out, settled } = weightVerdict(data)
   // Green only when the last check was read too.
   if (settled && !unread.account && checkCode !== null) return { kind: 'idle', current, ranged: hasRanges(data) }
   if (out > 0) return { kind: 'quiet', current, weights: 'out', out }

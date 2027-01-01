@@ -320,6 +320,18 @@ describe('the wide home says that the values are old, as the phone does (#240)',
     expect(html).toContain('마지막으로 읽은 값')
   })
 
+  it('with weights not known and a plan of today that is over, but not of an account never read', async () => {
+    const over = structuredClone(rawExamples.plan)
+    over.plan.state = 'DONE'
+    const done = { ...examples, plan: over }
+    const html = await old({}, { priceUsd: '0.00' }, {}, done)
+    expect(html).toContain('data-state="stale"')
+    expect(banner(html)).toContain('데이터가 오래됨')
+    const never = await old({ asOf: null }, {}, {}, done)
+    expect(banner(never)).toContain('비중을 알 수 없습니다.')
+    expect(never).not.toContain('데이터가 오래됨')
+  })
+
   it('but never of an account that was never read', async () => {
     const html = await old({ asOf: null })
     expect(banner(html)).toContain('비중을 알 수 없습니다.')

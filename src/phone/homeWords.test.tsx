@@ -1,7 +1,16 @@
-// The table of what the two homes say there is to do, for every combination of what they were given (#240). The expected
-// files were written from the screens as they were before the judgment moved into one module, so a difference is a change
-// of what an owner reads. One line is a halt, an account and a plan; one cell of it is a check code, a failed read and a
-// taken halt, in the order the head of the file lists them. A cell is the key of a card listed under the lines.
+// The table of what the two homes say there is to do (#240, #227). The phone's file was written from the screens as they
+// were before the judgment moved into one module; the wide one differs from those only where it now says that old data is
+// old. A difference is a change of what an owner reads. A line is a halt, an account and a plan; a cell of it is one of
+// the inputs named at the head of its section, and holds the key of a card listed under the lines.
+//
+// A whole cross of the inputs is mostly one card again, so each section crosses only what can change one:
+//   - a halt that is read comes first: only the account's age and read and the plan change its card, not its positions or
+//     the check code. A halt also taken draws the same (homeTaken.test.tsx).
+//   - a halt that was taken comes next: one card on a phone, whatever the account, the plan and the code say.
+//   - under an open plan, or a plan that is not read, nothing of the weights or the code is said. A refused code and a
+//     Korean target are kept among them, so that a plan they hid would show.
+//   - with no plan, or one that is over, every account is crossed with every code.
+// The phone's section is drawn about 1,800 times and the wide one about 700 (2027-01-01).
 
 import { renderToString } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -13,9 +22,7 @@ import { PhoneHomeView } from './PhoneHomeView'
 
 const taken = vi.hoisted(() => ({ halt: null as { unread: boolean } | null }))
 vi.mock('./useFlight', () => ({ useFlight: () => ({ halt: taken.halt, sending: null }) }))
-// A retry that shows after a while shows at once, so that a card says whether it has one.
-// Only the card is read, and the table renders each home tens of thousands of times: what stands beside the card is left
-// out, which a slow runner needs to finish in time.
+// Only the card is read: what stands beside it is left out, which makes a render several times cheaper.
 vi.mock('../features/account/ValueTrend', () => ({ ValueTrend: () => null }))
 vi.mock('../components/Sheet', () => ({ Sheet: () => null }))
 vi.mock('../features/account/TargetDialog', () => ({ TargetDialog: () => null }))
@@ -23,6 +30,7 @@ vi.mock('../features/account/PushToggle', () => ({ PushToggle: () => null }))
 vi.mock('./PhoneHomePlan', async (importOriginal) => ({ ...(await importOriginal<object>()), PlanSheet: () => null }))
 vi.mock('./CardList', () => ({ CardList: () => null, CardRow: () => null }))
 vi.mock('./BigNumber', () => ({ BigNumber: () => null }))
+// A retry that shows after a while shows at once, so that a card says whether it has one.
 vi.mock('../features/account/ui', async (importOriginal) => ({ ...(await importOriginal<object>()), Columns: () => null, SlowRetry: () => <i data-slow-retry="">[slow retry]</i> }))
 
 const NOW = new Date('2000-01-03T16:00:00.000Z')
@@ -42,7 +50,7 @@ const status: Status = {
   targetPending: null,
 }
 /** FNV-1a: a short name for a card, the same on every machine. */
-const name = (text: string): string => {
+const hashOf = (text: string): string => {
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0
   return hash.toString(16).padStart(8, '0').slice(0, 6)
@@ -57,8 +65,8 @@ const never: Partial<Account> = { asOf: null, totalUsd: '0.00', totalKrw: '0.00'
 
 /** `bandRule` true, false and absent, each with what changes a card. */
 const ready: Record<string, Account> = {
+  // The gateway calls an account old that it never read (docs/CONTRACT.md §8.12), so there is none that is not.
   never: { ...base, ...never, stale: true },
-  neverNotStale: { ...base, ...never },
   neverKorean: withPosition({ symbol: '005930' }, { ...never, stale: true }),
   inside: base,
   out: withPosition({ weightPct: 30, band: 'above' }),
@@ -112,7 +120,7 @@ const plans: Record<string, Resource<Plan | null>> = {
 const codes = { unread: null, ok: 'OK', refused: 'CONFIG_INVALID' } as const
 const halts = { no: null, reading: { unread: false }, unreadable: { unread: true } }
 const out = (code = 500) => new GatewayError(code, code === 502 ? 'HTTP_502' : 'HTTP_500')
-const phoneReads = {
+const failedReads = {
   all: {},
   status: { status: out() },
   statusOut: { status: out(502) },
@@ -120,7 +128,6 @@ const phoneReads = {
   account: { account: out() },
   nothing: { status: out(502), account: out(502), plan: out(502) },
 }
-const wideReads = { read: false, unsure: true }
 
 /** The element with `data-testid="home-status"`: its marks and every word of it. */
 function card(html: string): string {
@@ -142,7 +149,24 @@ const said = (html: string): string => {
   return `[${marks.join('; ')}] ${words}`
 }
 
-function wide(s: Status, account: Resource<Account>, current: Resource<Plan | null>, checkCode: string | null, unsure: boolean, halt: { unread: boolean } | null): string {
+/** What of the screen is being read again. */
+interface Again {
+  status?: boolean
+  account?: boolean
+  plan?: boolean
+}
+interface WideRead {
+  unsure: boolean
+  reading: boolean
+}
+interface PhoneRead {
+  unread: { status?: GatewayError; account?: GatewayError; plan?: GatewayError }
+  reading?: Again
+}
+type Halt = { unread: boolean } | null
+type Render<R> = (s: Status, a: Resource<Account>, p: Resource<Plan | null>, code: string | null, read: R, halt: Halt) => string
+
+function wide(s: Status, account: Resource<Account>, current: Resource<Plan | null>, checkCode: string | null, { unsure, reading }: WideRead, halt: Halt): string {
   const value: SessionValue = { status: s, gateway: httpGateway, reload: async () => {}, refresh: async () => {}, unread: null, reading: false, expire: () => {}, signOut: async () => {} }
   const noop = (): void => {}
   return card(
@@ -150,13 +174,12 @@ function wide(s: Status, account: Resource<Account>, current: Resource<Plan | nu
       <SessionContext.Provider value={value}>
         <HomeView
           status={s}
-          // As `HomeScreen` passes it: a halt that is read is no longer one that was only taken.
-          taken={s.halted ? null : halt}
+          taken={halt}
           account={account}
           plan={current}
           checkCode={checkCode}
           unsure={unsure}
-          reading={unsure}
+          reading={reading}
           onRetry={noop}
           now={NOW}
           target={{ status: 'loading' }}
@@ -170,46 +193,89 @@ function wide(s: Status, account: Resource<Account>, current: Resource<Plan | nu
   )
 }
 
-function phone(s: Status, account: Resource<Account>, current: Resource<Plan | null>, checkCode: string | null, unread: (typeof phoneReads)[keyof typeof phoneReads], halt: { unread: boolean } | null): string {
+function phone(s: Status, account: Resource<Account>, current: Resource<Plan | null>, checkCode: string | null, { unread, reading }: PhoneRead, halt: Halt): string {
   taken.halt = halt
-  return card(renderToString(<PhoneHomeView status={s} account={account} plan={current} gateway={httpGateway} reload={{ account: () => {}, plan: () => {} }} unread={unread} checkCode={checkCode} onRetry={() => {}} onOpenTarget={() => {}} onOpenMenu={() => {}} />))
+  return card(renderToString(<PhoneHomeView status={s} account={account} plan={current} gateway={httpGateway} reload={{ account: () => {}, plan: () => {} }} unread={unread} reading={reading} checkCode={checkCode} onRetry={() => {}} onOpenTarget={() => {}} onOpenMenu={() => {}} />))
 }
 
-function table<R>(reads: Record<string, R>, render: (s: Status, a: Resource<Account>, p: Resource<Plan | null>, code: string | null, read: R, halt: { unread: boolean } | null) => string): string {
+interface Section<R> {
+  title: string
+  statuses: (keyof typeof statuses)[]
+  accounts: string[]
+  plans: (keyof typeof plans)[]
+  codes: (keyof typeof codes)[]
+  reads: Record<string, R>
+  halts: (keyof typeof halts)[]
+}
+
+const statuses = { running: status, halted }
+const every = Object.keys(accounts)
+/** What can change a card that says nothing of the weights; `korean` would stop a plan if the order of the two changed. */
+const few = ['loading', 'failed', 'never', 'inside', 'insideOld', 'korean']
+const open: (keyof typeof plans)[] = ['loading', 'failed', 'funded', 'short', 'executing']
+
+function sections<R>(reads: Record<string, R>, some: Record<string, R>, again: Record<string, R>, quiet: Record<string, R>): Section<R>[] {
+  return [
+    { title: 'no plan, or one that is over', statuses: ['running'], accounts: every, plans: ['none', 'done'], codes: ['unread', 'ok', 'refused'], reads, halts: ['no'] },
+    { title: 'an open plan, or one not read', statuses: ['running'], accounts: few, plans: open, codes: ['refused'], reads, halts: ['no'] },
+    { title: 'a halt that is read', statuses: ['halted'], accounts: ['loading', 'failed', 'never', 'inside', 'insideOld'], plans: Object.keys(plans), codes: ['ok'], reads, halts: ['no'] },
+    { title: 'a halt that was taken', statuses: ['running'], accounts: ['loading', 'failed', 'inside'], plans: ['none', 'funded'], codes: ['ok'], reads: some, halts: ['reading', 'unreadable'] },
+    { title: 'being read again', statuses: ['running', 'halted'], accounts: ['loading', 'inside', 'insideOld'], plans: ['loading', 'none', 'funded', 'done'], codes: ['ok'], reads: again, halts: ['no'] },
+    { title: 'being read again after a halt was taken', statuses: ['running'], accounts: ['inside'], plans: ['funded'], codes: ['ok'], reads: quiet, halts: ['reading', 'unreadable'] },
+  ]
+}
+
+function table<R>(all: Section<R>[], render: Render<R>): string {
   const cards = new Map<string, string>()
   const key = (text: string): string => {
-    const id = name(text)
+    const id = hashOf(text)
     const other = cards.get(id)
     if (other !== undefined && other !== text) throw new Error(`two cards under one key ${id}`)
     cards.set(id, text)
     return id
   }
   const lines: string[] = []
-  for (const [haltName, s] of Object.entries({ running: status, halted }))
-    for (const [accountName, account] of Object.entries(accounts))
-      for (const [planName, current] of Object.entries(plans)) {
-        const cells: string[] = []
-        for (const code of Object.values(codes))
-          for (const read of Object.values(reads)) for (const halt of Object.values(halts)) cells.push(key(render(s, account, current, code, read, halt)))
-        lines.push(`${haltName} ${accountName} ${planName}: ${cells.join(' ')}`)
-      }
-  const head = `cells: checkCode (${Object.keys(codes).join(', ')}) × read (${Object.keys(reads).join(', ')}) × taken halt (${Object.keys(halts).join(', ')})`
-  return [head, '', ...lines, '', ...[...cards].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, text]) => `${id} ${text}`), ''].join('\n')
+  for (const { title, ...section } of all) {
+    lines.push('', `# ${title} — checkCode (${section.codes.join(', ')}) × read (${Object.keys(section.reads).join(', ')}) × taken halt (${section.halts.join(', ')})`)
+    for (const s of section.statuses)
+      for (const account of section.accounts)
+        for (const current of section.plans) {
+          const cells: string[] = []
+          for (const code of section.codes)
+            for (const read of Object.values(section.reads))
+              for (const halt of section.halts) cells.push(key(render(statuses[s], accounts[account]!, plans[current]!, codes[code], read, halts[halt])))
+          lines.push(`${s} ${account} ${current}: ${cells.join(' ')}`)
+        }
+  }
+  return [...lines.slice(1), '', ...[...cards].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, text]) => `${id} ${text}`), ''].join('\n')
 }
 
+const pick = <R,>(from: Record<string, R>, ...names: string[]): Record<string, R> => Object.fromEntries(names.map((n) => [n, from[n]!]))
+
+const phoneFailed: Record<string, PhoneRead> = Object.fromEntries(Object.entries(failedReads).map(([n, unread]) => [n, { unread }]))
+const phoneAgain: Record<string, PhoneRead> = Object.fromEntries(
+  Object.entries({ status: { status: true }, account: { account: true }, plan: { plan: true }, all: { status: true, account: true, plan: true } }).flatMap(([which, reading]) =>
+    (['all', 'status', 'plan', 'account'] as const).map((n) => [`${which} over ${n} failed`, { unread: failedReads[n], reading }]),
+  ),
+)
+const wideReads: Record<string, WideRead> = { read: { unsure: false, reading: false }, unsure: { unsure: true, reading: true } }
+/** Not read and not being read: nothing offers to ask again. */
+const wideAgain: Record<string, WideRead> = { ...wideReads, 'unsure, nothing read': { unsure: true, reading: false } }
+
 /** A GitHub runner with the whole suite beside it renders these some twenty times slower than a Mac does. */
-const SLOW_RUNNER = 240_000
+const SLOW_RUNNER = 60_000
 
 describe('what each home says there is to do', () => {
   beforeAll(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }))
   afterAll(() => void vi.useRealTimers())
 
   it('on a phone', async () => {
-    await expect(table(phoneReads, phone)).toMatchFileSnapshot('./__fixtures__/homeWords.phone.txt')
+    const reads = table(sections(phoneFailed, pick(phoneFailed, 'all', 'status', 'statusOut', 'plan', 'account', 'nothing'), phoneAgain, pick(phoneAgain, 'status over all failed', 'all over status failed')), phone)
+    await expect(reads).toMatchFileSnapshot('./__fixtures__/homeWords.phone.txt')
   }, SLOW_RUNNER)
 
   it('from 768', async () => {
     taken.halt = null
-    await expect(table(wideReads, wide)).toMatchFileSnapshot('./__fixtures__/homeWords.wide.txt')
+    await expect(table(sections(wideReads, wideReads, wideAgain, wideAgain), wide)).toMatchFileSnapshot('./__fixtures__/homeWords.wide.txt')
   }, SLOW_RUNNER)
 })

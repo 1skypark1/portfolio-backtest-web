@@ -12,7 +12,7 @@ import { askedAfter } from '../../api/reads'
 import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenDetail } from './haltMessage'
 import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, checkCodeOf } from './blocked'
-import { STALE_DETAIL, STALE_TITLE, homeNow, type HomeNow } from './homeNow'
+import { ACCOUNT_LOADING_TEXT, EXECUTING_TEXT, EXECUTING_TITLE, IDLE_TITLE, NO_PLAN_TEXT, QUIET_TITLE, STALE_DETAIL, STALE_TITLE, homeNow, outsideText, type HomeNow } from './homeNow'
 import { PushToggle } from './PushToggle'
 import { HaltCodes, RangeBar, rangeWords } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
@@ -41,8 +41,8 @@ const STATE_TEXT: Record<'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'u
   halted: { glyph: '■', title: HALTED_TITLE, detail: `${NO_NEW_PLAN_TEXT} ${RESUME_ON_MAC}` },
   short: { glyph: '!', title: '달러 부족', detail: `${SHORT_PLAN_TEXT} 리밸런스 탭에서 두 가지 길을 확인하세요.` },
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
-  executing: { glyph: '◐', title: '실행 중', detail: '모든 다리가 묶였습니다.', help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
-  idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
+  executing: { glyph: '◐', title: EXECUTING_TITLE, detail: EXECUTING_TEXT, help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
+  idle: { glyph: '✓', title: IDLE_TITLE, detail: NO_PLAN_TEXT },
   unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.' },
 }
 
@@ -58,29 +58,27 @@ function planDetail(plan: Plan, now: Date): string | null {
 }
 
 const WEIGHTS_UNKNOWN = '비중을 알 수 없습니다.'
-const NO_PLAN_TO_LOOK_AT = '지금 검토할 계획이 없습니다.'
-const outText = (out: number): string => (out > 0 ? `${out}종목이 허용 범위 밖입니다.` : NO_PLAN_TO_LOOK_AT)
 
 /** Why the wide home has nothing to place and still does not say that all is well. */
-const quiet = (detail: string): Line => ({ state: 'quiet', glyph: '–', title: '지금 낼 계획 없음', detail })
+const quiet = (detail: string): Line => ({ state: 'quiet', glyph: '–', title: QUIET_TITLE, detail })
 
 /** The words and the shape of what comes first (homeNow.ts). */
-function lineOf(current: HomeNow, now: Date): Line {
-  switch (current.kind) {
+function lineOf(first: HomeNow, now: Date): Line {
+  switch (first.kind) {
     case 'taken':
-      return { state: 'unknown', glyph: STATE_TEXT.unknown.glyph, title: HALT_TAKEN_TITLE, detail: haltTakenDetail(current.unread) }
+      return { state: 'unknown', glyph: STATE_TEXT.unknown.glyph, title: HALT_TAKEN_TITLE, detail: haltTakenDetail(first.unread) }
     case 'halted':
       return { state: 'halted', ...STATE_TEXT.halted }
     case 'blocked':
-      return { state: 'blocked', glyph: '!', title: BLOCKED_TITLE, detail: current.why }
+      return { state: 'blocked', glyph: '!', title: BLOCKED_TITLE, detail: first.why }
     // This screen drops the plan of a read that failed (`unsure`), so it has no line of its own for one.
     case 'unread':
     case 'checking':
       return { state: 'unknown', ...STATE_TEXT.unknown }
     case 'plan':
     case 'short': {
-      const line = { state: current.kind, ...STATE_TEXT[current.kind] }
-      const detail = planDetail(current.plan, now)
+      const line = { state: first.kind, ...STATE_TEXT[first.kind] }
+      const detail = planDetail(first.plan, now)
       return detail === null ? line : { ...line, detail }
     }
     case 'executing':
@@ -90,14 +88,21 @@ function lineOf(current: HomeNow, now: Date): Line {
     case 'neverRead':
     case 'neverReadOver':
     case 'unweighed':
-    case 'staleUnweighed':
       return quiet(WEIGHTS_UNKNOWN)
     case 'stale':
       return { state: 'stale', glyph: '!', title: STALE_TITLE, detail: STALE_DETAIL }
     case 'quiet':
-      if (current.weights === 'loading') return quiet('계좌를 읽는 중이라 비중은 아직 알 수 없습니다.')
-      if (current.weights === 'failed' || current.weights === 'unknown') return quiet(WEIGHTS_UNKNOWN)
-      return quiet(current.weights === 'out' ? outText(current.out) : NO_PLAN_TO_LOOK_AT)
+      switch (first.weights) {
+        case 'loading':
+          return quiet(ACCOUNT_LOADING_TEXT)
+        case 'failed':
+        case 'unknown':
+          return quiet(WEIGHTS_UNKNOWN)
+        case 'out':
+          return quiet(outsideText(first.out))
+        case 'known':
+          return quiet(NO_PLAN_TEXT)
+      }
   }
 }
 
@@ -159,7 +164,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   return (
     <HomeView
       status={status}
-      taken={status.halted ? null : halt}
+      taken={halt}
       sending={sending}
       account={account.state}
       plan={plan.state}
@@ -203,7 +208,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
 
 export interface HomeViewProps {
   status: Status
-  /** A halt taken and not read back: nothing says what there is to do until it is. */
+  /** A halt taken and not read back: nothing says what there is to do until it is. One that is read says nothing here. */
   taken?: { unread: boolean } | null
   /** A halt on its way; `slow` once it may be sent again. */
   sending?: { slow: boolean } | null
@@ -253,7 +258,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
   const pendingView = waits?.view ?? null
   const healthy = ledgerOk(status)
   // Gone only where it is known that there is nothing to halt, as in the phone's menu (docs/CONTRACT.md §8.10 H2).
-  const haltable = !taken && !(status.halted && !unread)
+  const haltable = first.kind !== 'taken' && !(status.halted && !unread)
   const waiting = sending !== null && !sending.slow
   // Log out ends the session that a cancel needs: neither answer to the question is taken while it is on its way.
   const keepHeld = ui.busy || (cancelling?.shown ?? false)
@@ -275,7 +280,7 @@ export function HomeView({ status, taken = null, sending = null, account, plan, 
           </p>
           {(first.kind === 'checking' ? reading : first.kind === 'taken' && (reading || !first.unread)) && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
           {/* The notice above the screen gives way to this card (AccountScreen), so the retry is here. */}
-          {taken?.unread && !reading && onRetry ? (
+          {first.kind === 'taken' && first.unread && !reading && onRetry ? (
             <button type="button" className="btn" onClick={onRetry} data-testid="halt-reread">
               다시 시도
             </button>

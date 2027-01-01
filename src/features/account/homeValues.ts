@@ -45,14 +45,13 @@ export const weightKnown = (p: Position, values: HomeValues): boolean => values.
 export const priceKnown = (p: Position, values: HomeValues): boolean => !values.unpriced.includes(p.symbol) && Number(p.priceUsd) !== 0
 
 /**
- * What the weights say about having nothing to do. `settled` is the only ground for a green "nothing to do": every target
- * weight was read, is known, is not old and is inside its range or is known to have none. `out` counts the known ones
- * outside theirs.
+ * What the weights say about having nothing to do, for an account whose weights are known (`homeValues`). `settled` is the
+ * only ground for a green "nothing to do": every target weight is not old and is inside its range or is known to have
+ * none. `out` counts the ones outside theirs.
  */
-export function weightVerdict(account: Account | null, values: HomeValues | null): { known: boolean; out: number; settled: boolean } {
-  const targets = account?.positions.filter((p) => p.band !== 'untracked') ?? []
-  const known = values?.weights === true
-  const out = known ? targets.filter((p) => p.band !== 'inside').length : 0
-  const unsure = account !== null && targets.some((p) => weightRange(account, p).kind === 'unknown')
-  return { known, out, settled: known && account?.stale === false && targets.length > 0 && out === 0 && !unsure }
+export function weightVerdict(account: Account): { out: number; settled: boolean } {
+  const targets = account.positions.filter((p) => p.band !== 'untracked')
+  const out = targets.filter((p) => p.band !== 'inside').length
+  const unsure = targets.some((p) => weightRange(account, p).kind === 'unknown')
+  return { out, settled: !account.stale && targets.length > 0 && out === 0 && !unsure }
 }

@@ -8,7 +8,7 @@ import { StatusIcon } from '../components/controls'
 import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
 import { HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, RESUME_ON_MAC, haltTakenDetail } from '../features/account/haltMessage'
-import { STALE_DETAIL, STALE_TITLE, homeNow, type HomeNow } from '../features/account/homeNow'
+import { ACCOUNT_LOADING_TEXT, EXECUTING_TEXT, EXECUTING_TITLE, IDLE_TITLE, NO_PLAN_TEXT, QUIET_TITLE, STALE_DETAIL, STALE_TITLE, failedRead, homeNow, outsideText, type HomeNow } from '../features/account/homeNow'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar, rangeWords } from '../features/account/parts'
@@ -65,7 +65,6 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const now = useNow()
   // A halt the gateway took and the status on the screen does not have yet: nothing says what there is to do until it has.
   const { halt } = useFlight()
-  const taken = status.halted ? null : halt
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const healthy = ledgerOk(status)
@@ -197,13 +196,13 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     )
   const first = homeNow({
     status,
-    taken,
+    taken: halt,
     account,
     plan,
     checkCode,
     unread: { status: Boolean(said.status), account: Boolean(said.account), plan: Boolean(said.plan) },
-    // The service on the Mac is down only when the status read itself is out, and nothing else answered.
-    serviceDown: outage(said.status) && !answered,
+    statusOutage: outage(said.status),
+    answered,
   })
   const todo = first.kind === 'taken' ? (
     <HaltTaken unread={first.unread} failure={said.status} answered={answered} onRetry={onRetry} />
@@ -221,7 +220,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
       {title}
 
       {/* A taken halt stands before every card. The total is a number, so it stays on top; the account's cards do not. */}
-      {taken && !(data && values) ? slots.reverse() : slots}
+      {first.kind === 'taken' && !(data && values) ? slots.reverse() : slots}
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -315,7 +314,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         ) : null}
         {values?.why ? <p className="acct-muted">{values.why}</p> : null}
       </Sheet>
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} read={data && data.asOf !== null ? { asOf: data.asOf, stale: data.stale } : null} halted={status.halted || taken !== null} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} read={data && data.asOf !== null ? { asOf: data.asOf, stale: data.stale } : null} halted={status.halted || first.kind === 'taken'} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} range={weightRange(data!, position)} values={values!} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -478,9 +477,8 @@ interface Said {
   detail: string
 }
 
-const NO_PLAN_TO_LOOK_AT = '지금 검토할 계획이 없습니다.'
 const todays = (current: Plan | null, otherwise: string): string => (current ? `오늘의 계획: ${codeLabel(current.state)}` : otherwise)
-const nothing = (current: Plan | null, known: string): Said => ({ tone: 'quiet', title: '지금 낼 계획 없음', detail: current ? `${known} ${todays(current, '')}` : known })
+const nothing = (current: Plan | null, known: string): Said => ({ tone: 'quiet', title: QUIET_TITLE, detail: current ? `${known} ${todays(current, '')}` : known })
 const OLD: Said = { tone: 'stale', title: STALE_TITLE, detail: STALE_DETAIL }
 
 /** What the words about the open plan need: the plan's orders, how many rows are left and by when. */
@@ -507,29 +505,28 @@ function saidOf(first: StateProps['first'], { orders, left, due }: Orders): Said
     case 'plan':
       return { tone: 'plan', title: orders ? (left === null ? `주문 ${orders.legs.length}건` : `남은 주문 ${left}건`) : '계획 있음', detail: due }
     case 'executing':
-      return { tone: 'executing', title: '실행 중', detail: '모든 다리가 묶였습니다.' }
-    case 'neverReadOver':
-      return { tone: 'idle', title: '할 일 없음', detail: todays(first.current, '') }
+      return { tone: 'executing', title: EXECUTING_TITLE, detail: EXECUTING_TEXT }
+    // Never read: the data is not only old. With a plan of today that is over, the card says that it is old.
     case 'neverRead':
-      // Never read: the data is not only old.
-      return { tone: first.old ? 'stale' : 'idle', title: '계좌를 아직 읽지 못함', detail: 'Mac이 켜져 있고 연결됐는지 확인하세요.' }
+      return { tone: 'stale', title: '계좌를 아직 읽지 못함', detail: 'Mac이 켜져 있고 연결됐는지 확인하세요.' }
     case 'unweighed':
-      return { tone: 'unknown', title: '비중을 알 수 없음', detail: first.ranged ? '범위 안인지 판정할 수 없습니다.' : NO_PLAN_TO_LOOK_AT }
+      return { tone: 'unknown', title: '비중을 알 수 없음', detail: first.ranged ? '범위 안인지 판정할 수 없습니다.' : NO_PLAN_TEXT }
+    case 'neverReadOver':
     case 'stale':
-    case 'staleUnweighed':
       return OLD
     case 'idle':
-      return { tone: 'idle', title: '할 일 없음', detail: todays(first.current, first.ranged ? '비중이 모두 범위 안입니다.' : NO_PLAN_TO_LOOK_AT) }
+      return { tone: 'idle', title: IDLE_TITLE, detail: todays(first.current, first.ranged ? '비중이 모두 범위 안입니다.' : NO_PLAN_TEXT) }
     case 'quiet':
       switch (first.weights) {
         case 'out':
-          return nothing(first.current, `${first.out}종목이 허용 범위 밖입니다.`)
+          return nothing(first.current, outsideText(first.out))
         case 'loading':
-          return nothing(first.current, '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.')
+          return nothing(first.current, ACCOUNT_LOADING_TEXT)
         case 'failed':
           return nothing(first.current, '계좌를 읽지 못해 비중은 알 수 없습니다.')
-        default:
-          return nothing(first.current, first.kept ? '비중은 마지막으로 읽은 값입니다.' : NO_PLAN_TO_LOOK_AT)
+        case 'unknown':
+        case 'known':
+          return nothing(first.current, first.kept ? '비중은 마지막으로 읽은 값입니다.' : NO_PLAN_TEXT)
       }
   }
 }
@@ -539,7 +536,8 @@ function StateCard({ first, answered, status, account, plan, reload, unread, hel
   const current = plan.status === 'ready' ? plan.data : null
   const doubt = Boolean(unread.status ?? unread.plan)
   const failure = unread.status ?? unread.plan ?? unread.account
-  const failedRead = unread.status ? 'status' : unread.plan ? 'plan' : 'account'
+  // Read only where a read failed.
+  const which = failedRead(unread) ?? 'account'
   const down = first.kind === 'unread' && first.what === 'down'
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
@@ -666,7 +664,7 @@ function StateCard({ first, answered, status, account, plan, reload, unread, hel
       {down ? null : failure ? (
         <div className="phome__unread" data-testid="home-unread">
           <p>다시 읽지 못했습니다. 화면의 값은 마지막으로 읽은 것입니다.</p>
-          <ReadFailure error={failure} failed={failedRead} answered={answered} onRetry={onRetry} titled={!(tone === 'unknown' && failedRead !== 'account')} />
+          <ReadFailure error={failure} failed={which} answered={answered} onRetry={onRetry} titled={!(tone === 'unknown' && which !== 'account')} />
         </div>
       ) : plan.status === 'error' ? (
         <ReadFailure error={plan.error} failed="plan" first onRetry={reload} />
