@@ -21,7 +21,8 @@ export interface PlanStore {
 
 /**
  * `forget` ends what still holds the plan when it is taken off the screen: it goes with the store, not with one screen.
- * `onWipe` is the screen's own part of that.
+ * `onWipe` is the screen's own part of that, and comes second: what the screen takes back then finds no request running,
+ * so no timer is left holding one with the plan in it.
  */
 export function createPlanStore(gateway: PlanGateway, now: () => Date = () => new Date(), timeoutMs = ANSWER_TIMEOUT_MS, forget: () => void = forgetComputations, onWipe: (wipes: number) => void = () => {}): PlanStore {
   let state = initialState(monthOf(now()))
@@ -34,8 +35,8 @@ export function createPlanStore(gateway: PlanGateway, now: () => Date = () => ne
       const wiped = next.wipes !== state.wipes
       state = next
       if (wiped) {
-        onWipe(next.wipes)
         forget()
+        onWipe(next.wipes)
       }
       listeners.forEach((listener) => listener())
     }

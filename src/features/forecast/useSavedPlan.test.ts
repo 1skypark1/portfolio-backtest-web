@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError } from '../../api/gateway'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { getForecastClient } from '../../engine-client'
+import { EngineClient } from '../../engine-client/client'
+import { createSearchWorkers } from '../../engine-client/search'
+import { fakeHost, type FakeHost } from '../../engine-client/testing'
+import type { LifePlan, Scenario } from '../../engine/forecastTypes'
+import { makeDataset } from '../../test-support/fixtures'
 import { examples } from '../../test-support/gatewayExamples'
+import { DEBOUNCE_MS } from './computed'
+import { ForecastSession } from './forecastSession'
 import { documentText } from './planDocument'
 import { FULL_FORM } from './planSample.testkit'
 import { createPlanStore, type PlanGateway } from './useSavedPlan'
@@ -117,5 +124,89 @@ describe('the plan store', () => {
     listener.mockClear()
     store.send({ type: 'check' })
     expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * The store, the session and the engine clients as a screen wires them, with stand-ins for the workers only: what a log
+ * out leaves behind is decided by the order in which the store ends them and tells the session.
+ */
+async function forecasting(cores: number) {
+  const figuresHost = fakeHost()
+  const searchHost = fakeHost()
+  const client = new EngineClient({ transport: figuresHost.factory })
+  const workers = createSearchWorkers(
+    () => cores,
+    () => new EngineClient({ transport: searchHost.factory }),
+  )
+  const session = new ForecastSession({ forecast: (...request) => client.forecast(...request), search: workers.search, searchWorker: workers.forecasts })
+  const store = createPlanStore(
+    memory(),
+    NOW,
+    undefined,
+    () => {
+      client.forget()
+      workers.forget()
+    },
+    session.wipe,
+  )
+  store.send({ type: 'check' })
+  await settle()
+  // a logout wipes only what the gateway holds
+  store.send({ type: 'replace', form: FULL_FORM, paths: [] })
+  store.send({ type: 'save' })
+  await settle()
+  session.submit({
+    dataset: makeDataset({ dates: ['2020-01-31'], assets: { A: [null] } }),
+    planState: { status: 'ready', plan: { name: 'secret' } as unknown as LifePlan, scenarios: [{ id: 's1', name: 's1', changes: {} } as Scenario], invalid: {}, blank: {} },
+    wipes: 0,
+  })
+  return { session, store, figuresHost, searchHost }
+}
+
+/** Answers the forecast a worker was last given. */
+async function answerForecast(host: FakeHost, outcome: object) {
+  const { posted } = host.transports[0]!
+  const asked = posted.findLast((message) => message.type === 'forecast')!
+  host.reply({ type: 'forecasted', id: (asked as { id: number }).id, outcome: outcome as never }, 0)
+  await settle()
+}
+
+describe('a logout while a long computation runs', () => {
+  const ages = { status: 'ok', base: { main: { retirement: {} }, lowered: { retirement: {} } } }
+
+  async function loggedOut({ session, store, figuresHost, searchHost }: Awaited<ReturnType<typeof forecasting>>) {
+    store.send({ type: 'ended' })
+    // no timer is left holding a request, and so the plan in it
+    expect(vi.getTimerCount()).toBe(0)
+    const hosts = [...figuresHost.transports, ...searchHost.transports]
+    expect(hosts.map((host) => host.terminated)).toEqual(hosts.map(() => true))
+    const emptied = session.getSnapshot()
+    expect(emptied.wipes).toBe(1)
+    expect(JSON.stringify(session)).not.toContain('secret')
+    for (const host of hosts) {
+      for (const message of host.posted) if (message.type !== 'load' && 'id' in message) host.handlers.message({ type: 'forecasted', id: message.id, outcome: { status: 'ok', marker: 'late', scenarios: [] } as never })
+    }
+    await vi.advanceTimersByTimeAsync(10 * DEBOUNCE_MS)
+    expect(session.getSnapshot()).toBe(emptied)
+  }
+
+  it('leaves no timer with the plan when the ages are being searched', async () => {
+    const screen = await forecasting(2)
+    await answerForecast(screen.figuresHost, { status: 'ok', scenarios: [] })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+    expect(screen.searchHost.transports.map((host) => host.posted.at(-1)!.type)).toEqual(['searchShard', 'searchShard'])
+    await loggedOut(screen)
+  })
+
+  it('leaves no timer with the plan when the comparison’s ages are being counted', async () => {
+    const screen = await forecasting(1)
+    await answerForecast(screen.figuresHost, { status: 'ok', scenarios: [] })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+    await answerForecast(screen.figuresHost, { status: 'ok', scenarios: [] })
+    await answerForecast(screen.searchHost, ages)
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+    expect(screen.searchHost.transports[0]!.posted.filter((message) => message.type === 'forecast')).toHaveLength(2)
+    await loggedOut(screen)
   })
 })
