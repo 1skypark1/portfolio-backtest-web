@@ -31,6 +31,8 @@ const table: readonly (readonly [string, Partial<HomeFacts>, HomeNow])[] = [
   ['nothing to do', {}, idle],
   ['a halt before a taken one, a plan and old values', { status: { halted: true }, taken: { unread: false }, plan: planned(plan), account: ready(old) }, { kind: 'halted' }],
   ['a taken halt before a plan', { taken: { unread: true }, plan: planned(plan) }, { kind: 'taken', unread: true }],
+  ['a halt before a refused target', { status: { halted: true }, checkCode: 'CONFIG_INVALID' }, { kind: 'halted' }],
+  ['a taken halt before a refused target', { taken: { unread: false }, checkCode: 'CONFIG_INVALID' }, { kind: 'taken', unread: false }],
   ['a funded plan', { plan: planned(plan), account: ready(old) }, { kind: 'plan', plan }],
   ['a plan short of dollars', { plan: planned({ ...plan, funded: false }) }, { kind: 'short', plan: { ...plan, funded: false } }],
   ['an executing plan', { plan: planned({ ...plan, state: 'EXECUTING' }) }, { kind: 'executing' }],
