@@ -14,7 +14,16 @@ import { PhoneHomeView } from './PhoneHomeView'
 const taken = vi.hoisted(() => ({ halt: null as { unread: boolean } | null }))
 vi.mock('./useFlight', () => ({ useFlight: () => ({ halt: taken.halt, sending: null }) }))
 // A retry that shows after a while shows at once, so that a card says whether it has one.
-vi.mock('../features/account/ui', async (importOriginal) => ({ ...(await importOriginal<object>()), SlowRetry: () => <i data-slow-retry="">[slow retry]</i> }))
+// Only the card is read, and the table renders each home tens of thousands of times: what stands beside the card is left
+// out, which a slow runner needs to finish in time.
+vi.mock('../features/account/ValueTrend', () => ({ ValueTrend: () => null }))
+vi.mock('../components/Sheet', () => ({ Sheet: () => null }))
+vi.mock('../features/account/TargetDialog', () => ({ TargetDialog: () => null }))
+vi.mock('../features/account/PushToggle', () => ({ PushToggle: () => null }))
+vi.mock('./PhoneHomePlan', async (importOriginal) => ({ ...(await importOriginal<object>()), PlanSheet: () => null }))
+vi.mock('./CardList', () => ({ CardList: () => null, CardRow: () => null }))
+vi.mock('./BigNumber', () => ({ BigNumber: () => null }))
+vi.mock('../features/account/ui', async (importOriginal) => ({ ...(await importOriginal<object>()), Columns: () => null, SlowRetry: () => <i data-slow-retry="">[slow retry]</i> }))
 
 const NOW = new Date('2000-01-03T16:00:00.000Z')
 const AS_OF = '2000-01-03T14:30:00.000Z'
@@ -188,16 +197,19 @@ function table<R>(reads: Record<string, R>, render: (s: Status, a: Resource<Acco
   return [head, '', ...lines, '', ...[...cards].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, text]) => `${id} ${text}`), ''].join('\n')
 }
 
+/** A GitHub runner with the whole suite beside it renders these some twenty times slower than a Mac does. */
+const SLOW_RUNNER = 240_000
+
 describe('what each home says there is to do', () => {
   beforeAll(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }))
   afterAll(() => void vi.useRealTimers())
 
   it('on a phone', async () => {
     await expect(table(phoneReads, phone)).toMatchFileSnapshot('./__fixtures__/homeWords.phone.txt')
-  }, 60_000)
+  }, SLOW_RUNNER)
 
   it('from 768', async () => {
     taken.halt = null
     await expect(table(wideReads, wide)).toMatchFileSnapshot('./__fixtures__/homeWords.wide.txt')
-  }, 60_000)
+  }, SLOW_RUNNER)
 })
