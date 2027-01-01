@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2027-01-01 · 나눠 센 은퇴 나이 탐색의 마무리를 Rust가 한다 (#235)
+
+- 워커 여럿이 센 조각의 합산, 기준 비교, 가장 이른 나이, 95% 구간을 Rust(`finish_search_shards`, wasm `finishSearch`)가 한다. 단일 길과 같은 함수를 지난다. TypeScript의 사본은 지웠다. 결과의 값과 모양, 경로 수, 씨앗, 화면의 말은 바꾸지 않았다.
+- 조각이 나이, 경로 수, 기준이 다르거나 `0..paths`를 겹침과 빈틈 없이 덮지 않거나 횟수가 조각 크기를 넘으면 숫자를 내지 않고 실패한다.
+- `check:data`와 `tests/test_forecast_crosscheck.py`가 탐색 사례를 앱의 나눈 길(`searchSharded`, 워커 4개)로도 계산해 독립 계산기, 네이티브 엔진과 대조한다. `ops/ci-workflow.test.mjs`의 단계 목록에 두 비교를 더했다.
+- 검사: 새 vitest `searchSharded` 11건(고치기 전 7건 실패, 4건 통과), `pbl-engine`·`pbl-wasm` 시험과 workspace clippy, typecheck 통과. 합성 데이터 대조 3건 통과. `node --test ops/ci-workflow.test.mjs` 31건 통과. 마무리 식, 합산, 조각 범위를 하나씩 일부러 바꾸면 대조가 실패했다(#235 댓글). 전체 검사와 `check:data`는 `ops/land.sh`가 돌린다. 워크트리에는 실제 데이터가 없어 실제 데이터 시험은 건너뛴다.
+- 독립 검토(`data-auditor`): 차단 1건(게이트 시험의 기대 단계가 그대로였다)을 고치고 다시 확인받았다. 비차단: `paths`가 0이면 단일 길과 거절 문구가 다르다(화면은 닿지 않는다). 조각이 같은 계획의 것인지는 나이, 경로 수, 기준까지만 본다.
+- 보지 못한 것: 브라우저의 실제 워커로 나눈 탐색, 실제 iPhone.
+
 ## 2027-01-01 · 느린 러너가 탐색 시험의 시간 제한을 넘지 않게 한다 (#224)
 
 - `planSync.explore` 시험의 기본 시간 제한을 120초에서 300초로 올렸다. `develop` CI가 러너의 속도 때문에 세 번 실패했다([F75](harness/friction-log.md)). 탐색의 범위, 기대한 상태 수, `PBL_EXPLORE`의 제한은 그대로다.
