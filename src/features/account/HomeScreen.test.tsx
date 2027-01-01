@@ -300,6 +300,39 @@ describe('Home on the example answers', () => {
   })
 })
 
+describe('the wide home says that the values are old, as the phone does (#240)', () => {
+  const old = async (more: Partial<Account>, position: Partial<Account['positions'][number]> = {}, options: Parameters<typeof renderHome>[2] = {}, plan = examplesNoPlan): Promise<string> => {
+    const gw = createMemoryGateway(plan)
+    const read = await gw.getAccount()
+    gw.getAccount = async () => ({ ...read, stale: true, positions: read.positions.map((p) => ({ ...p, ...position })), ...more })
+    return renderHome(gw, idle, options)
+  }
+
+  it.each([
+    ['every weight inside', { band: 'inside' }],
+    ['a weight outside its range', { band: 'above', weightPct: 30 }],
+  ])('with %s', async (_name, position) => {
+    const html = await old({}, position)
+    expect(html).toContain('data-state="stale"')
+    expect(banner(html)).toContain('데이터가 오래됨')
+    expect(banner(html)).toContain('예정된 점검에서 계좌를 읽지 못했습니다. 계속되면 Mac의 인터넷 연결을 확인하세요.')
+    expect(banner(html)).not.toContain('지금 낼 계획 없음')
+    expect(html).toContain('마지막으로 읽은 값')
+  })
+
+  it('but never of an account that was never read', async () => {
+    const html = await old({ asOf: null })
+    expect(banner(html)).toContain('비중을 알 수 없습니다.')
+    expect(html).not.toContain('데이터가 오래됨')
+  })
+
+  it('and what comes before old values stays first: weights not known, a plan, a refused target', async () => {
+    expect(banner(await old({}, { priceUsd: '0.00' }))).toContain('비중을 알 수 없습니다.')
+    expect(banner(await old({}, {}, {}, examples))).toContain('달러 부족')
+    expect(banner(await old({}, {}, { checkCode: 'CONFIG_INVALID' }))).toContain(REFUSED_TEXT)
+  })
+})
+
 describe('Home after the session expired (X5)', () => {
   async function expireDuring(act: (gw: Gateway) => Promise<void>): Promise<{ phase: Phase; html: string }> {
     const memory = createMemoryGateway(examples)

@@ -8,7 +8,7 @@ import { StatusIcon } from '../components/controls'
 import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
 import { HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, RESUME_ON_MAC, haltTakenDetail } from '../features/account/haltMessage'
-import { homeNow, type HomeNow } from '../features/account/homeNow'
+import { STALE_DETAIL, STALE_TITLE, homeNow, type HomeNow } from '../features/account/homeNow'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar, rangeWords } from '../features/account/parts'
@@ -481,8 +481,7 @@ interface Said {
 const NO_PLAN_TO_LOOK_AT = '지금 검토할 계획이 없습니다.'
 const todays = (current: Plan | null, otherwise: string): string => (current ? `오늘의 계획: ${codeLabel(current.state)}` : otherwise)
 const nothing = (current: Plan | null, known: string): Said => ({ tone: 'quiet', title: '지금 낼 계획 없음', detail: current ? `${known} ${todays(current, '')}` : known })
-// The gateway answered, so the Mac is on: what is missing is its read of the account.
-const OLD: Said = { tone: 'stale', title: '데이터가 오래됨', detail: '예정된 점검에서 계좌를 읽지 못했습니다. 계속되면 Mac의 인터넷 연결을 확인하세요.' }
+const OLD: Said = { tone: 'stale', title: STALE_TITLE, detail: STALE_DETAIL }
 
 /** What the words about the open plan need: the plan's orders, how many rows are left and by when. */
 interface Orders {

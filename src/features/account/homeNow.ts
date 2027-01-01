@@ -2,15 +2,19 @@
 // reason; each says it in its own words and shapes, and neither decides anything about it. A new state is added here, and
 // the compiler then asks both screens for its words.
 //
-// The order: a halt that was taken, a halt that was read, no plan is made, a read that failed or has not answered, what
-// the open plan asks for, and then what the account and its weights say. Whether an order may be placed is not asked here
-// (placing.ts).
+// The order: a halt that was read, a halt that was taken, a read that failed or has not answered, what the open plan asks
+// for, why no plan is made, and then what the account and its weights say. Whether an order may be placed is not asked
+// here (placing.ts).
 
 import type { Account, Plan, Status } from '../../api/gateway'
 import { blockedText } from './blocked'
 import { homeValues, weightVerdict } from './homeValues'
 import type { Resource } from './useResource'
 import { hasRanges } from './weightRange'
+
+/** What both homes say of old values. The gateway answered, so the Mac is on: what is missing is its read of the account. */
+export const STALE_TITLE = '데이터가 오래됨'
+export const STALE_DETAIL = '예정된 점검에서 계좌를 읽지 못했습니다. 계속되면 Mac의 인터넷 연결을 확인하세요.'
 
 export interface HomeFacts {
   status: Pick<Status, 'halted'>
@@ -61,20 +65,15 @@ export function homeNow({ status, taken, account, plan, checkCode, unsure = fals
   if (status.halted) return { kind: 'halted' }
   if (taken) return { kind: 'taken', unread: taken.unread }
 
-  const doubt = Boolean(unread.status || unread.plan)
-  const read = plan.status === 'ready' && !unsure
-  const current = read ? plan.data : null
-  const data = account.status === 'ready' ? account.data : null
-  const open = current?.state === 'PROPOSED' || current?.state === 'EXECUTING'
-  if (read && !doubt && !open) {
-    const why = blockedText(data?.positions ?? null, checkCode)
-    if (why !== null) return { kind: 'blocked', why }
-  }
-  if (doubt) return { kind: 'unread', what: serviceDown ? 'down' : unread.status ? 'status' : 'plan' }
-  if (!read) return { kind: 'checking', planFailed: plan.status === 'error' }
+  if (unread.status || unread.plan) return { kind: 'unread', what: serviceDown ? 'down' : unread.status ? 'status' : 'plan' }
+  if (plan.status !== 'ready' || unsure) return { kind: 'checking', planFailed: plan.status === 'error' }
+  const current = plan.data
   if (current?.state === 'PROPOSED') return { kind: current.funded ? 'plan' : 'short', plan: current }
   if (current?.state === 'EXECUTING') return { kind: 'executing' }
 
+  const data = account.status === 'ready' ? account.data : null
+  const why = blockedText(data?.positions ?? null, checkCode)
+  if (why !== null) return { kind: 'blocked', why }
   if (!data) return { kind: 'quiet', current, weights: account.status === 'error' ? 'failed' : 'loading', kept: false }
   if (data.asOf === null) return { kind: 'neverRead', current, old: data.stale }
   const values = homeValues(data)

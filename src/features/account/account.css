@@ -291,12 +291,14 @@
   opacity: 0.9;
 }
 
-.acct-state[data-state="short"] {
+.acct-state[data-state="short"],
+.acct-state[data-state="stale"] {
   border-color: var(--status-warning);
   background: var(--status-warning-wash);
 }
 
-.acct-state[data-state="short"] .acct-state__glyph {
+.acct-state[data-state="short"] .acct-state__glyph,
+.acct-state[data-state="stale"] .acct-state__glyph {
   color: var(--status-warning);
 }
 

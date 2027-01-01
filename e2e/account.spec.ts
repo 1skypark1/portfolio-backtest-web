@@ -251,6 +251,23 @@ test.describe('home', () => {
     await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
   })
 
+  for (const width of [768, 1280]) {
+    test(`says in the state line that the data is old, and no word lies on another at ${width} (#240)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      const gw = freshGateway()
+      gw.plan = clone(examples.plansNone)
+      gw.account.stale = true
+      await start(page, gw)
+      await goTab(page, 'home')
+      const line = page.getByTestId('home-status')
+      await expect(line).toHaveAttribute('data-state', 'stale')
+      await expect(line).toContainText('데이터가 오래됨')
+      await expect(line).toContainText('Mac의 인터넷 연결을 확인하세요')
+      expect(await overlapOffenders(page, '.acct-state')).toEqual([])
+      expect(await overflowOffenders(page)).toEqual([])
+    })
+  }
+
   test('the halt button asks twice, then sends the marked request and shows the halt', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)

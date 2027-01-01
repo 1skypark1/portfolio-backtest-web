@@ -12,7 +12,7 @@ import { askedAfter } from '../../api/reads'
 import { HALT_QUESTION, HALT_SENDING_TEXT, HALT_TAKEN_TITLE, HALTED_TITLE, NO_NEW_PLAN_TEXT, ORDERS_STAY_TEXT, RESUME_ON_MAC, haltTakenDetail } from './haltMessage'
 import { UNKNOWN, homeValues, priceKnown, weightKnown, type HomeValues } from './homeValues'
 import { BLOCKED_TITLE, checkCodeOf } from './blocked'
-import { homeNow, type HomeNow } from './homeNow'
+import { STALE_DETAIL, STALE_TITLE, homeNow, type HomeNow } from './homeNow'
 import { PushToggle } from './PushToggle'
 import { HaltCodes, RangeBar, rangeWords } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
@@ -30,7 +30,7 @@ import { hasRanges, weightRange } from './weightRange'
 /** `help` is the part of the line that explains how it ends (not a fact about now): it opens from a "?" after the line. */
 interface Line {
   /** `data-state` of the line. */
-  state: 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown' | 'quiet' | 'blocked'
+  state: 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown' | 'quiet' | 'blocked' | 'stale'
   glyph: string
   title: string
   detail: string
@@ -92,7 +92,7 @@ function lineOf(current: HomeNow, now: Date): Line {
     case 'staleUnweighed':
       return quiet(WEIGHTS_UNKNOWN)
     case 'stale':
-      return quiet(outText(current.out))
+      return { state: 'stale', glyph: '!', title: STALE_TITLE, detail: STALE_DETAIL }
     case 'quiet':
       if (current.weights === 'loading') return quiet('계좌를 읽는 중이라 비중은 아직 알 수 없습니다.')
       if (current.weights === 'failed' || current.weights === 'unknown') return quiet(WEIGHTS_UNKNOWN)
