@@ -23,7 +23,8 @@
 | `tests/internals.rs` | TS 엔진 시절 `xirr`, `computeDrawdown`, `solvePostTradeValue` 테스트를 옮긴 것(무작위 상태 2000건, XIRR 4000건 포함) |
 | `tests/result_meta.rs` | `BacktestResult::meta()`가 날짜·일별 시계열(`DAILY_SERIES`)을 뺀 나머지와 키 순서까지 같은지, null 숫자(NaN) 읽기 |
 | `tests/ts_shape.rs` | TS 결과 타입과 맞대는 결과 모양 표본 `src/engine/resultShape.generated.ts`가 최신인지(갱신: `PBL_UPDATE_SHAPE=1 cargo test -p pbl-engine --test ts_shape`) |
-| `tests/single_equals_run.rs` | 한 건짜리 `compare_backtests`가 `run_backtest`와 완전히 같은지(불변식 케이스 152건과 골든 벡터) |
+| `tests/single_equals_run.rs` | 한 건짜리 `compare_backtests`가 `run_backtest`와 완전히 같은지(불변식 케이스 208건과 읽히는 골든 벡터 68건) |
+| `tests/summary_equals_run.rs` | 탐색 요약(`evaluate_summary`)이 `run_backtest`와 비트까지 같은지, 거절도 같은지(위와 같은 사례) |
 
 ### API
 

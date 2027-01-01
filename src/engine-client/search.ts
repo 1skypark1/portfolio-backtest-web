@@ -99,7 +99,6 @@ export async function searchSharded(
   plan: LifePlan,
   options: ForecastOptions,
   pool: readonly EngineClient[],
-  channel: string = FORECAST_CHANNEL,
 ): Promise<SearchReply> {
   const total = options.paths
   const workers = Math.max(1, Math.min(pool.length, total))
@@ -109,7 +108,7 @@ export async function searchSharded(
     const start = i * chunk
     const end = Math.min(total, start + chunk)
     if (start >= end) break
-    jobs.push(pool[i]!.searchShard(dataset, plan, options, start, end, channel))
+    jobs.push(pool[i]!.searchShard(dataset, plan, options, start, end))
   }
   const replies = await Promise.all(jobs)
   if (replies.some((r) => r.status === 'stale')) return { status: 'stale' }

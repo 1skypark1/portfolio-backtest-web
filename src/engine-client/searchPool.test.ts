@@ -1,4 +1,4 @@
-// A logout, through the app's own search workers: a fake `Worker` stands in for the browser's.
+// The app's own search workers: a logout, where a fake `Worker` stands in for the browser's, and a page without one.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -46,5 +46,20 @@ describe('when the plan is wiped', () => {
     const { started, forgetComputations } = await app()
     forgetComputations()
     expect(started).toHaveLength(0)
+  })
+})
+
+describe('without workers', () => {
+  it('asks one client for the whole search, however many cores there are', async () => {
+    vi.stubGlobal('Worker', undefined)
+    vi.stubGlobal('navigator', { hardwareConcurrency: 4 })
+    const { EngineClient } = await import('./client')
+    const forecast = vi.spyOn(EngineClient.prototype, 'forecast').mockResolvedValue({ status: 'stale' })
+    const shard = vi.spyOn(EngineClient.prototype, 'searchShard').mockResolvedValue({ status: 'stale' })
+    const { searchRetirementAges } = await import('./index')
+    const dataset = makeDataset({ dates: ['2020-01-31'], assets: { A: [null] } })
+    await searchRetirementAges(dataset, { kind: 'life-plan' } as unknown as LifePlan, { paths: 100, seed: 7, retirementSearch: true }).reply
+    expect(forecast).toHaveBeenCalledOnce()
+    expect(shard).not.toHaveBeenCalled()
   })
 })

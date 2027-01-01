@@ -9,6 +9,10 @@
 | `Engine::new()` | 빈 엔진 |
 | `Engine::load(dataset_json)` | 데이터셋을 `PreparedDataset`으로 한 번 검사하고 쥔다. 틀리면 한국어 `invalid_dataset` 메시지의 `Error`를 던지고 이전 데이터셋도 버린다 |
 | `Engine::compare(portfolios_json, options_json)` | `Comparison`을 돌려준다. 거절된 포트폴리오는 결과 안의 failure다. 옵션 모양이 틀리면 포트폴리오마다 `invalid_options` 실패, 포트폴리오 목록을 못 읽거나 데이터셋이 없을 때만 `Error` |
+| `Engine::forecast(plan_json, options_json)` | 전망 한 번(CONTRACT §10)을 `ForecastOutcome` JSON으로 준다. 거절은 outcome 안의 failure다. 요청을 JSON으로 못 읽거나 데이터셋이 없을 때만 `Error`. 한 곳이 전체를 센 은퇴 나이 탐색은 엔진 캐시에 남는다 |
+| `Engine::searchShard(plan_json, options_json, path_start, path_end)` | 은퇴 나이 탐색의 경로 한 조각(§10.12)을 JSON으로 준다. 탐색 캐시를 읽지도 채우지도 않는다 |
+| `Engine::evaluateSummaries(jobs_json)` | 요약만 읽는 탐색 작업 여러 건을 `(ExploreSummary \| null)[]` JSON으로 준다 |
+| `finishSearch(shards_json)` | 조각 결과 배열을 합산해 `{ main, lowered }` JSON을 준다. 데이터셋도 계획도 받지 않는다. 조각이 서로 맞지 않으면 `Error` |
 | `Comparison::meta()` | JSON 문자열: `start`, `end`, `dates`(한 번), `results`(각 결과에서 날짜와 일별 시계열을 뺀 것), `failures`, `warnings`. 결과 쪽은 `pbl-engine`의 `BacktestResult::meta()` |
 | `dailySeriesKeys()` | 일별 시계열 이름 목록(`pbl-engine`의 `DAILY_SERIES`). TS 어댑터는 이 목록으로 결과를 조립한다 |
 | `Comparison::series(index, key)` | 목록의 이름 하나(`weights`는 일자 우선 평면)를 JS가 소유한 `Float64Array` 복사본으로 준다. wasm 메모리의 뷰가 아니다. 목록에 없는 이름은 `Error` |

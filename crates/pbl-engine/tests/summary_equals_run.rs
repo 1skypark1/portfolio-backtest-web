@@ -18,7 +18,7 @@ use serde_json::Value;
 struct Coverage {
     computed: usize,
     refused: usize,
-    /// Per-asset bounds under a rule that reads them.
+    /// Cases whose full result changes when the per-asset bounds are taken away.
     bounds: usize,
     /// A band or composite rule.
     band: usize,
@@ -26,7 +26,7 @@ struct Coverage {
 }
 
 impl Coverage {
-    fn count(&mut self, case: &Case) {
+    fn count(&mut self, case: &Case, full: &BacktestResult) {
         self.computed += 1;
         let rule = case
             .portfolio
@@ -37,14 +37,8 @@ impl Coverage {
             rule,
             RebalanceRule::Band { .. } | RebalanceRule::Composite { .. }
         );
-        let bounds = case
-            .portfolio
-            .bounds
-            .as_ref()
-            .and_then(Value::as_object)
-            .is_some_and(|b| !b.is_empty());
         self.band += usize::from(band);
-        self.bounds += usize::from(band && bounds);
+        self.bounds += usize::from(bounds_change_the_result(case, full));
         self.real += usize::from(case.options.real);
     }
 
@@ -64,6 +58,23 @@ impl Coverage {
                 && self.real >= real,
             "fewer cases than before: {self:?}, expected at least {floor:?}"
         );
+    }
+}
+
+/// A bound that never binds, or an empty entry, leaves the result as it is and says nothing about the summary.
+/// Warnings are left out: a rule that does not read bounds only warns about them.
+fn bounds_change_the_result(case: &Case, full: &BacktestResult) -> bool {
+    if case.portfolio.bounds.is_none() {
+        return false;
+    }
+    let mut unbounded = case.portfolio.clone();
+    unbounded.bounds = None;
+    match run_backtest(&case.prepared, &unbounded, &case.options) {
+        BacktestOutcome::Ok(mut result) => {
+            result.warnings.clone_from(&full.warnings);
+            *result != *full
+        }
+        BacktestOutcome::Failure(_) => true,
     }
 }
 
@@ -118,7 +129,7 @@ fn compare(cases: &[Case]) -> Coverage {
         let summary = evaluate_summary(&case.prepared, &case.portfolio, &case.options);
         let found = match (full, summary) {
             (BacktestOutcome::Ok(result), Some(summary)) => {
-                coverage.count(case);
+                coverage.count(case, &result);
                 differences(summary, &result)
             }
             (BacktestOutcome::Failure(_), None) => {
@@ -145,7 +156,7 @@ fn the_summary_equals_the_full_result_on_the_invariant_cases() {
     coverage.assert_at_least(&Coverage {
         computed: 192,
         refused: 16,
-        bounds: 12,
+        bounds: 10,
         band: 80,
         real: 34,
     });

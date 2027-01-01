@@ -1,6 +1,6 @@
 # engine-client: 엔진 경계
 
-UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진은 Rust(`crates/pbl-engine`)를 `crates/pbl-wasm`이 감싼 WASM이고, 어댑터는 `wasmEngine.ts` 하나다. 결과 타입의 집은 `src/engine/types.ts`이다(TS 엔진은 M2에서 지웠고 이 파일만 남았다). `EngineApi`를 거치지 않는 wasm 호출은 데이터셋도 계획도 받지 않는 두 함수뿐이다: 데이터셋 검사(`validateDataset`)와 나눠 센 탐색의 마무리(`finishSearch`). 아래 "wasm 경계"를 본다.
+UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진은 Rust(`crates/pbl-engine`)를 `crates/pbl-wasm`이 감싼 WASM이고, 어댑터는 `wasmEngine.ts` 하나다. 결과 타입의 집은 `src/engine/types.ts`이다(TS 엔진은 M2에서 지웠고 이 파일만 남았다). `EngineApi`를 거치지 않는 wasm 호출은 둘뿐이다: 데이터셋만 받는 데이터셋 검사(`validateDataset`)와, 데이터셋도 계획도 받지 않는 나눠 센 탐색의 마무리(`finishSearch`). 아래 "wasm 경계"를 본다.
 
 ## 구성
 
@@ -70,7 +70,7 @@ UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(�
 - `abortChannel(channel)`은 그 채널의 요청만 `stale`로 끝낸다. 곧 끝날 계산은 두어 워커를 데운 채로 남기고, `ABORT_GRACE_MS` 뒤에도 돌고 있으면 워커를 버린다.
 - 탐색의 `cancel`은 쓴 워커마다 `abortChannel`을 부른다. 같은 채널에서 돌던 비교도 함께 끝난다. 시나리오 비교는 끝나지 않은 자기 요청만 취소한다.
 - `forget()`은 `cancel()` 뒤에 놀고 있는 워커까지 버린다. 워커는 받은 계획을 쥐고 있을 수 있으므로(한 곳이 센 탐색의 캐시는 인생 계획 전체다), 계획이 화면에서 걷힐 때(로그아웃, `useSavedPlan`의 `wipes`) 전망의 클라이언트와 탐색 워커 모두에 부른다(`features/forecast/computed.ts`의 `forgetComputations`).
-- `compare`는 SCHD 민감도처럼 화면이 직접 옵션(시작·종료일 포함)을 정하는 곳이 쓴다. 한 요청에 여러 건을 담아 왕복 한 번에 끝낸다. 한 건짜리 비교는 단일 실행과 같은 값이다(`crates/pbl-engine/tests/single_equals_run.rs`가 152+32건으로 확인).
+- `compare`는 SCHD 민감도처럼 화면이 직접 옵션(시작·종료일 포함)을 정하는 곳이 쓴다. 한 요청에 여러 건을 담아 왕복 한 번에 끝낸다. 한 건짜리 비교는 단일 실행과 같은 값이다(`crates/pbl-engine/tests/single_equals_run.rs`가 불변식 208건과 골든 68건으로 확인).
 - 워커가 죽거나(`onerror`, `onmessageerror`) `timeoutMs`(기본 30초) 안에 답이 없으면 그 요청은 거절되고 워커를 새로 띄운다(다음 요청에서 데이터셋을 다시 보낸다). 화면은 이전 결과를 흐리게 두고 신뢰도 줄과 실행 상태에 `view.error`를 보인다.
 - wasm이 트랩(`unreachable`, 메모리 부족)으로 죽으면 그 인스턴스는 다시 쓰지 않는다. 엔진이 `EngineCrashedError`를 던지고, 호스트가 `fatal` 오류 응답을 보내고, 클라이언트가 워커를 버린다. 다음 요청은 새 워커를 띄우고 데이터셋을 다시 보낸다. 엔진은 입력 때문에 패닉하지 않는다는 계약이라 이 길은 닿지 않아야 한다. 인-프로세스 전송에서는 wasm 모듈 인스턴스를 스레드 안에서 공유하고 글루가 모듈을 다시 만들지 않으므로(새 `Engine`을 만들어도 모듈은 그대로다) 그 충돌은 최종이다. 클라이언트는 이후 요청을 "페이지를 새로 고쳐 주세요"로 거절한다(`client.ts`).
 - 데이터셋 `load`가 실패하면(wasm을 못 불러옴 등) 호스트는 다음 요청에 `datasetLost` 오류로 답하고, 클라이언트는 데이터셋을 보냈다고 표시하지 않는다. 다음 요청이 데이터셋을 다시 올리며 wasm 초기화도 다시 시도한다.

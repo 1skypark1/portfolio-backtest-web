@@ -5,7 +5,7 @@
 // a search that ran there whole is not repeated.
 
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
-import { FORECAST_CHANNEL, getForecastClient, searchWorkerForecasts, type EngineClient } from '../../engine-client'
+import { getForecastClient, searchWorkerForecasts, type EngineClient } from '../../engine-client'
 import type { ForecastResult, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
@@ -121,6 +121,6 @@ export function ask(
     live = false
     clearTimeout(timer)
     // A search for a plan that is gone would hold up the one that follows; one that is nearly done keeps its worker warm.
-    if (pending && search) client.abortChannel(channel ?? FORECAST_CHANNEL)
+    if (pending && search) client.abortChannel(channel)
   }
 }

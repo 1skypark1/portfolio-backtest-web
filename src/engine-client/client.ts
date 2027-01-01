@@ -1,6 +1,7 @@
 // Main-thread side of the engine. One request is in flight at a time and, per channel, at most one waits behind it, so
 // dragging a slider never queues up a backlog in the worker: the waiting request is replaced by every newer one.
-// The `main` channel is the screen's run and goes first; other channels (a "what if" preview) wait their turn.
+// The `main` channel is the screen's run and goes first; other channels (the weight explorer, the sensitivity, ...) wait
+// their turn.
 //   - A replaced request resolves as `stale`, and so does a response older than one already applied on its channel.
 //   - The dataset goes over once per worker (a structured clone; the frozen original on this side is left alone).
 //   - A failed run rejects with a Korean message. A worker that dies, stalls or reports a crashed engine is replaced on

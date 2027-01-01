@@ -19,6 +19,7 @@
 - 검사: 새 vitest `searchSharded` 11건(고치기 전 7건 실패, 4건 통과), `pbl-engine`·`pbl-wasm` 시험과 workspace clippy, typecheck 통과. 합성 데이터 대조 3건 통과. `node --test ops/ci-workflow.test.mjs` 31건 통과. 마무리 식, 합산, 조각 범위를 하나씩 일부러 바꾸면 대조가 실패했다(#235 댓글). 전체 검사와 `check:data`는 `ops/land.sh`가 돌린다. 워크트리에는 실제 데이터가 없어 실제 데이터 시험은 건너뛴다.
 - 독립 검토(`data-auditor`): 차단 1건(게이트 시험의 기대 단계가 그대로였다)을 고치고 다시 확인받았다. 비차단: `paths`가 0이면 단일 길과 거절 문구가 다르다(화면은 닿지 않는다). 조각이 같은 계획의 것인지는 나이, 경로 수, 기준까지만 본다.
 - 보지 못한 것: 브라우저의 실제 워커로 나눈 탐색, 실제 iPhone.
+
 ## 2027-01-01 · 탐색 요약과 전체 결과를 벡터 사례 전부에서 대조한다 (#237)
 
 - 새 시험 `crates/pbl-engine/tests/summary_equals_run.rs`: `vectors/golden`과 `vectors/invariants`의 모든 사례에서 `evaluate_summary`의 모든 값이 `run_backtest`와 비트까지 같고, 전체가 거절하면 요약도 거절한다. 계산 240건, 거절 36건, 읽히지 않는 골든 2건(데이터셋 거절), 어긋난 사례 0건. 상하한, 밴드, 실질 가치 사례 수에 하한이 있다. 사례 읽기는 `tests/common`으로 나눠 `single_equals_run`과 같이 쓴다. 제품 코드는 고치지 않았다.

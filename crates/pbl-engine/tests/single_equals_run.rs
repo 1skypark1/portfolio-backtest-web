@@ -1,7 +1,7 @@
 //! A comparison of one portfolio is a single run: `compare_backtests(&[p])` returns exactly what `run_backtest(p)`
 //! returns (CONTRACT section 4). The page runs its SCHD sensitivity variants as one-portfolio comparisons through the
 //! wasm engine, which has no separate single-run entry point, so this is what makes that equal to the former runs.
-//! Checked on every case of `vectors/invariants/cases.json` (152 cases, successes and refusals) and the golden vectors.
+//! Checked on every case of `vectors/invariants/cases.json` (208 cases, successes and refusals) and the 68 golden vectors that can be read.
 
 mod common;
 
