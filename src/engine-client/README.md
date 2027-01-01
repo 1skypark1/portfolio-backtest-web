@@ -1,6 +1,6 @@
 # engine-client: 엔진 경계
 
-UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진은 Rust(`crates/pbl-engine`)를 `crates/pbl-wasm`이 감싼 WASM이고, 어댑터는 `wasmEngine.ts` 하나다. 결과 타입의 집은 `src/engine/types.ts`이다(TS 엔진은 M2에서 지웠고 이 파일만 남았다).
+UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진은 Rust(`crates/pbl-engine`)를 `crates/pbl-wasm`이 감싼 WASM이고, 어댑터는 `wasmEngine.ts` 하나다. 결과 타입의 집은 `src/engine/types.ts`이다(TS 엔진은 M2에서 지웠고 이 파일만 남았다). `EngineApi`를 거치지 않는 wasm 호출은 데이터셋도 계획도 받지 않는 두 함수뿐이다: 데이터셋 검사(`validateDataset`)와 나눠 센 탐색의 마무리(`finishSearch`). 아래 "wasm 경계"를 본다.
 
 ## 구성
 
@@ -15,7 +15,7 @@ UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진�
 | `inProcess.ts` | 같은 `host`를 호출 스레드에서 돌리는 전송(wasm 엔진도 그 스레드에서 돈다). vitest(Worker 없음)와 워커를 못 띄우는 환경의 대체 |
 | `client.ts` | 메인 스레드 쪽. 번호 붙은 요청, 오래된 응답 버리기, 오류 노출, 시간 초과 |
 | `transfer.ts` | 결과의 `Float64Array` 버퍼를 복사 없이 넘길 목록을 만든다 |
-| `index.ts` | 앱이 쓰는 공유 클라이언트(`getEngineClient`, 전망의 `getForecastClient`·`getSearchClient`) |
+| `index.ts` | 앱이 쓰는 공유 클라이언트(`getEngineClient`, 전망의 `getForecastClient`·`getSearchClient`)와 탐색을 워커 여럿에 나누는 `searchSharded` |
 | `scenarios/` | 손으로 계산한 시나리오 테스트(밴드, 달력, 비용, 현금흐름, 선행 편향, 지표, 모드, 회귀, 실제 데이터). TS 엔진 때 쓰던 것을 엔진 호출만 wasm으로 바꿔 그대로 돌린다(`src/test-support/engine.ts`). 실제 배포물(wasm)과 JSON·시계열 경계까지 함께 검증한다 |
 
 UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(화면이 읽는 `BacktestView`), `useBacktest.ts`(얇은 훅), `useComparisonRun.ts`(신뢰도 패널의 "전환하면 어떻게 되나" 미리보기, 낮은 우선순위 채널), 신뢰도 패널의 SCHD 민감도(`lib/reliability.ts`의 `computeSensitivity`, 채널 `sensitivity`)이다.
@@ -29,12 +29,14 @@ UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(�
               Comparison.meta()       JSON: start, end, dates(한 번만), results(시계열 뺀 메타), failures, warnings
               Comparison.series(i, k) value, twr, drawdown, dailyReturns, weights, cashWeight를 Float64Array로 복사해 줌
               Comparison.free()       wasmEngine이 읽고 나서 바로 해제
+탐색 마무리  searchShard 결과 배열 JSON -> finishSearch -> { main, lowered } JSON (데이터셋·계획 없음)
 ```
 
 - 시계열은 wasm 메모리의 뷰가 아니다. wasm-bindgen이 `Vec<f64>`를 JS가 소유한 새 `Float64Array`로 복사해 주므로 `transferResults: true`이고, 워커는 결과를 postMessage로 넘길 때 버퍼를 옮긴다(복사 없음). 결과를 옮긴 뒤에도 다음 계산은 멀쩡하다(`wasmEngine.test.ts`).
 - `dates` 배열은 한 비교의 결과들이 같은 배열을 공유한다(structured clone도 공유를 지킨다).
 - NaN·무한대는 JSON에서 `null`이 되고, 엔진은 그것을 `invalid_options`·`invalid_weights`로 거절한다. 옵션 모양이 틀리면(날짜 자리에 숫자 등) 예외가 아니라 `invalid_options` 실패다. 포트폴리오 목록을 읽지 못할 때만 예외다.
 - 데이터셋 검사는 한 곳이다: Rust의 `PreparedDataset`. 페이지는 `src/data/datasetCheck.ts`의 `datasetShapeError`(비동기)로 같은 검사를 불러, 통과한 데이터셋을 깊은 동결한다. 워커는 값의 사본을 쥐고 있으므로, 동결하지 않으면 객체를 고쳐도 엔진이 조용히 옛 값으로 계산하기 때문이다. 이 검사는 메인 스레드에서도 wasm을 한 번 올리며(데이터가 도착한 뒤에만, 공개 빌드의 "데이터 없음" 화면에서는 올리지 않는다), 그 선형 메모리는 페이지가 닫힐 때까지 남는다.
+- 은퇴 나이 탐색을 나눠 세면(`searchSharded`) 조각의 합산, 기준 비교, 95% 구간은 Rust의 `finishSearch`가 한다. 워커가 아니라 페이지 스레드에서 부른다(이미 올린 wasm을 쓰고, 횟수만 더해 바로 끝난다). 조각들이 같은 나이·경로 수·기준을 답하고 `0..paths`를 겹침과 빈틈 없이 덮지 않으면 예외를 던지고, 화면은 탐색 실패 문구를 보인다. 취소한 탐색의 늦은 답은 hook이 버린다.
 - 날짜 도우미(`lowerBound`, `upperBound`, `dayNumberOf`)는 wasm이 아니라 `src/lib/dates.ts`의 작은 TS이다. 화면 쪽 기간·환산 논리가 동기로 쓰고, 값은 `dates.test.ts`가 고정한다. 엔진은 Rust `calendar.rs`의 자기 사본을 쓴다.
 
 ## 메시지 프로토콜

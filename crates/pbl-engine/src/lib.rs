@@ -27,7 +27,7 @@ pub use engine::{
     evaluate_summary, run_backtest,
 };
 pub use forecast::{
-    ForecastOutcome, SearchCache, SearchShardOutcome, SearchShardResult, run_forecast,
-    run_forecast_cached, run_search_shard,
+    ForecastOutcome, SearchCache, SearchShardOutcome, SearchShardResult, SearchSides,
+    finish_search_shards, run_forecast, run_forecast_cached, run_search_shard,
 };
 pub use types::*;

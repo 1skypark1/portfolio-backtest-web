@@ -1,9 +1,10 @@
 // The app's engine client: a worker where there is one, the same host in-process where there is not.
 
 import { EngineClient, FORECAST_CHANNEL } from './client'
-import type { ForecastFailure, ForecastOptions, LifePlan, Probability, RetirementSearch, SearchShardResult } from '../engine/forecastTypes'
+import type { ForecastFailure, ForecastOptions, LifePlan, RetirementSearch, SearchShardResult } from '../engine/forecastTypes'
 import type { Dataset } from '../engine/types'
 import { inProcessTransport } from './inProcess'
+import { loadWasm } from './wasm'
 import { workerTransport } from './workerTransport'
 
 export type { EngineApi, RunOutcome } from './types'
@@ -69,40 +70,15 @@ export function forgetSearches(): void {
   for (const client of searchPool ?? [getSearchClient()]) client.forget()
 }
 
-const Z95 = 1.959963984540054
-
-/** Exact Wilson 95% interval matching `crates/pbl-engine/src/forecast/stats.rs`. */
-function wilsonProbability(successes: number, paths: number): Probability {
-  const n = paths
-  const q = successes / n
-  const z2 = Z95 * Z95
-  const d = 1 + z2 / n
-  const centre = (q + z2 / (2 * n)) / d
-  const half = (Z95 / d) * Math.sqrt((q * (1 - q)) / n + z2 / (4 * n * n))
-  return {
-    successes,
-    paths,
-    value: q,
-    low95: Math.min(1, Math.max(0, centre - half)),
-    high95: Math.min(1, Math.max(0, centre + half)),
-  }
-}
-
-function buildRetirementSearch(ages: readonly number[], successes: readonly number[], paths: number, thresholdPct: number): RetirementSearch {
-  const earliestIdx = successes.findIndex((n) => n * 100 >= thresholdPct * paths)
-  return {
-    thresholdPct,
-    earliestAge: earliestIdx >= 0 ? ages[earliestIdx]! : null,
-    byAge: ages.map((age, i) => ({ age, success: wilsonProbability(successes[i]!, paths) })),
-  }
-}
-
 export type ShardedSearchReply =
   | { status: 'ok'; main: RetirementSearch; lowered: RetirementSearch }
   | { status: 'stale' }
   | { status: 'failure'; message: string }
 
-/** Splits `0..options.paths` across `pool` workers and aggregates the exact integer success counts. */
+/**
+ * Splits `0..options.paths` across `pool` workers. The engine sums and finishes their counts on this thread: that needs
+ * no dataset and no plan, and takes no time. Rejects when the shards do not add up to one search.
+ */
 export async function searchSharded(
   dataset: Dataset,
   plan: LifePlan,
@@ -125,20 +101,7 @@ export async function searchSharded(
   const outcomes = replies.map((r) => (r as { status: 'ok'; outcome: SearchShardResult | ForecastFailure }).outcome)
   const failed = outcomes.find((o): o is ForecastFailure => o.status === 'failure')
   if (failed) return { status: 'failure', message: failed.message }
-  const shards = outcomes as SearchShardResult[]
-  const ages = shards[0]!.ages
-  const mainSum = new Array<number>(ages.length).fill(0)
-  const loweredSum = new Array<number>(ages.length).fill(0)
-  for (const shard of shards) {
-    for (let i = 0; i < ages.length; i++) {
-      mainSum[i]! += shard.mainSuccesses[i]!
-      loweredSum[i]! += shard.loweredSuccesses[i]!
-    }
-  }
-  const { thresholdPct } = shards[0]!
-  return {
-    status: 'ok',
-    main: buildRetirementSearch(ages, mainSum, total, thresholdPct),
-    lowered: buildRetirementSearch(ages, loweredSum, total, thresholdPct),
-  }
+  const wasm = await loadWasm()
+  const sides = JSON.parse(wasm.finishSearch(JSON.stringify(outcomes))) as { main: RetirementSearch; lowered: RetirementSearch }
+  return { status: 'ok', ...sides }
 }

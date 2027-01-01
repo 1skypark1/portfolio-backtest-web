@@ -20,7 +20,7 @@
 use pbl_engine::{
     BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, ExploreJob,
     FailureReason, Portfolio, PreparedDataset, ResultMeta, SearchCache, compare_backtests,
-    evaluate_summaries, run_forecast_cached, run_search_shard,
+    evaluate_summaries, finish_search_shards, run_forecast_cached, run_search_shard,
 };
 use serde::Serialize;
 use std::cell::RefCell;
@@ -39,6 +39,20 @@ pub fn validate_dataset(dataset_json: &str) -> Option<String> {
 #[wasm_bindgen(js_name = dailySeriesKeys)]
 pub fn daily_series_keys() -> Vec<String> {
     DAILY_SERIES.iter().map(|key| (*key).to_string()).collect()
+}
+
+fn try_finish_search(shards_json: &str) -> Result<String, String> {
+    let shards = serde_json::from_str(shards_json)
+        .map_err(|e| format!("나눠 센 탐색 결과를 읽지 못했습니다: {e}"))?;
+    let sides = finish_search_shards(shards)?;
+    serde_json::to_string(&sides).map_err(|e| format!("전망 결과를 쓰지 못했습니다: {e}"))
+}
+
+/// The retirement-age search from the `searchShard` results of all its shards, as `{ main, lowered }` in JSON
+/// (CONTRACT 10.12). It needs neither a dataset nor the plan.
+#[wasm_bindgen(js_name = finishSearch)]
+pub fn finish_search(shards_json: &str) -> Result<String, JsError> {
+    try_finish_search(shards_json).map_err(|m| JsError::new(&m))
 }
 
 #[wasm_bindgen]

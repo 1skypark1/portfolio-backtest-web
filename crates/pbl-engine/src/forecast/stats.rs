@@ -85,6 +85,11 @@ pub struct Probability {
     pub high95: f64,
 }
 
+/// Whether `successes` of `paths` reach `threshold_pct` (10.12, 10.18 item 20): double precision, without a division.
+pub fn reaches(successes: usize, paths: usize, threshold_pct: f64) -> bool {
+    successes as f64 * 100.0 >= threshold_pct * paths as f64
+}
+
 const Z95: f64 = 1.959963984540054;
 
 /// The Wilson 95 % interval of the error that comes from the number of paths.

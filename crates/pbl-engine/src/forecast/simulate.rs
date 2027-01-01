@@ -1070,14 +1070,13 @@ fn arrival_step(reached: &[usize], pct: usize, paths: usize) -> Option<usize> {
     })
 }
 
-/// Smallest integer `required` in `0..=paths` such that `required as f64 * 100.0 >= threshold * paths as f64`.
-fn required_successes(threshold_pct: f64, paths: usize) -> usize {
-    let rhs = threshold_pct * paths as f64;
-    let mut required = ((rhs / 100.0).ceil() as usize).min(paths);
-    while required > 0 && (required - 1) as f64 * 100.0 >= rhs {
+/// Smallest `required` that [`stats::reaches`] the threshold; above `paths` when no count does.
+pub(crate) fn required_successes(threshold_pct: f64, paths: usize) -> usize {
+    let mut required = ((threshold_pct * paths as f64 / 100.0).ceil() as usize).min(paths);
+    while required > 0 && stats::reaches(required - 1, paths, threshold_pct) {
         required -= 1;
     }
-    while required <= paths && (required as f64) * 100.0 < rhs {
+    while required <= paths && !stats::reaches(required, paths, threshold_pct) {
         required += 1;
     }
     required
@@ -1224,25 +1223,39 @@ fn search(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
         return search_earliest_age(input, market);
     }
     let Input { plan, options, .. } = *input;
-    let current_age = plan.age_months / 12;
-    let ages = current_age..plan.end_age;
     let successes = search_range(input, market, 0, options.paths);
-    let threshold = plan.success_threshold_pct;
+    finish_search(
+        plan.age_months / 12..plan.end_age,
+        &successes,
+        options.paths,
+        plan.success_threshold_pct,
+    )
+}
+
+/// What the success counts over all `paths`, one for each of `ages` in order, say (10.12). One worker's search and the
+/// counts summed over shards both end here.
+pub(crate) fn finish_search(
+    ages: impl IntoIterator<Item = i64>,
+    successes: &[usize],
+    paths: usize,
+    threshold_pct: f64,
+) -> RetirementSearch {
+    let by_age: Vec<AgeSuccess> = ages
+        .into_iter()
+        .zip(successes)
+        .map(|(age, &n)| AgeSuccess {
+            age,
+            success: stats::probability(n, paths),
+        })
+        .collect();
     RetirementSearch {
-        threshold_pct: threshold,
-        // Compared without a division, and the first one wins even if a later one falls short again.
-        earliest_age: ages
-            .clone()
-            .zip(&successes)
-            .find(|&(_, &n)| n as f64 * 100.0 >= threshold * options.paths as f64)
-            .map(|(age, _)| age),
-        by_age: ages
-            .zip(&successes)
-            .map(|(age, &n)| AgeSuccess {
-                age,
-                success: stats::probability(n, options.paths),
-            })
-            .collect(),
+        threshold_pct,
+        // The first one wins even if a later one falls short again.
+        earliest_age: by_age
+            .iter()
+            .find(|c| stats::reaches(c.success.successes, paths, threshold_pct))
+            .map(|c| c.age),
+        by_age,
     }
 }
 

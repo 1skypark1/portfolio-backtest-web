@@ -1,5 +1,5 @@
 """The forecast cross-check of `npm run check:data` on a synthetic dataset, so that it also runs without the real data:
-the case matrix through the calculator, the native engine and the wasm engine, compared path by path (CONTRACT 10.15).
+the case matrix through the calculator, the native engine, the wasm engine and the app's sharded search, compared path by path (CONTRACT 10.15).
 
 Needs what `npm run check` needs anyway: cargo, the wasm target and `npm ci`. It does not skip without them."""
 
@@ -98,7 +98,7 @@ def test_the_comparison_fails_on_what_it_must_not_accept(tmp_path: Path) -> None
 
 
 def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
-    data, py, rust, wasm = (tmp_path / name for name in ("dataset.json", "py.json", "rust.json", "wasm.json"))
+    data, py, rust, wasm, sharded = (tmp_path / name for name in ("dataset.json", "py.json", "rust.json", "wasm.json", "sharded.json"))
     data.write_text(json.dumps(synthetic_dataset()), encoding="utf-8")
 
     def run_rust() -> None:
@@ -108,7 +108,7 @@ def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: P
     def run_wasm() -> None:
         run(["node", "tools/build-wasm.mjs"])
         run(["npx", "--no-install", "vitest", "run", "src/engine-client/scenarios/wasmForecastCases.test.ts"],
-            PBL_FORECAST_DATASET=str(data), PBL_FORECAST_WASM_OUTPUT=str(wasm))
+            PBL_FORECAST_DATASET=str(data), PBL_FORECAST_WASM_OUTPUT=str(wasm), PBL_FORECAST_SHARDED_OUTPUT=str(sharded))
 
     # The Python calculator, native Rust binary, and WASM engine read the same dataset and write independent outputs.
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -122,9 +122,11 @@ def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: P
         main(["--compare", "--reference-output", str(py), "--engine-output", str(rust)]),
         main(["--compare", "--reference-output", str(py), "--engine-output", str(wasm), "--engine-label", "wasm"]),
         main(["--compare", "--reference-output", str(rust), "--reference-label", "rust", "--engine-output", str(wasm), "--engine-label", "wasm"]),
+        main(["--compare", "--reference-output", str(py), "--engine-output", str(sharded), "--engine-label", "sharded"]),
+        main(["--compare", "--reference-output", str(rust), "--reference-label", "rust", "--engine-output", str(sharded), "--engine-label", "sharded"]),
     ]
     report = capsys.readouterr().out
-    assert codes == [0, 0, 0], report
+    assert codes == [0, 0, 0, 0, 0], report
     # The matrix must walk both sides of a failure, or "no differences" says little.
     runs = [result["base"]["main"] for result in json.loads(py.read_text(encoding="utf-8"))["results"].values() if result["status"] == "ok"]
     assert any(0 < run_["success"]["successes"] < run_["success"]["paths"] for run_ in runs)

@@ -3,7 +3,7 @@
 //! [`run_forecast`] takes the plan and the options as loose JSON, because which violation is reported first depends on
 //! the declared field order (10.4). It never returns a partial result.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dataset::PreparedDataset;
 
@@ -307,11 +307,12 @@ fn base_run_key(search_key: &str, options: &input::Options) -> String {
     )
 }
 
-/// One path shard of the retirement-age search (CONTRACT 10.12). Summing the integer success counts across disjoint
-/// shards covering `0..paths` yields the exact single-threaded result.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// One path shard of the retirement-age search (CONTRACT 10.12). [`finish_search_shards`] turns disjoint shards covering
+/// `0..paths` into the exact single-threaded result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchShardResult {
+    #[serde(skip_deserializing)]
     pub status: &'static str,
     pub ages: Vec<i64>,
     pub main_successes: Vec<usize>,
@@ -331,6 +332,58 @@ pub enum SearchShardOutcome {
         #[serde(flatten)]
         failure: ForecastFailure,
     },
+}
+
+/// The base plan's search on both sides, finished.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SearchSides {
+    pub main: RetirementSearch,
+    pub lowered: RetirementSearch,
+}
+
+/// Sums the counts of `shards`, in any order, and finishes them as one search. It gives no number unless the shards
+/// answer the same question and cover `0..paths` without a gap or an overlap.
+pub fn finish_search_shards(mut shards: Vec<SearchShardResult>) -> Result<SearchSides, String> {
+    let refused = |why: &str| Err(format!("나눠 센 탐색 결과가 서로 맞지 않습니다: {why}"));
+    shards.sort_by_key(|s| (s.path_start, s.path_end));
+    let Some(first) = shards.first() else {
+        return refused("조각이 없습니다.");
+    };
+    let (ages, paths, threshold_pct) = (first.ages.clone(), first.paths, first.threshold_pct);
+    let mut main = vec![0; ages.len()];
+    let mut lowered = vec![0; ages.len()];
+    let mut covered = 0;
+    for shard in &shards {
+        if shard.ages != ages
+            || shard.paths != paths
+            || shard.threshold_pct.to_bits() != threshold_pct.to_bits()
+        {
+            return refused("조각마다 다른 계획을 셌습니다.");
+        }
+        if shard.path_start != covered || shard.path_end < covered || shard.path_end > paths {
+            return refused("경로에 빈틈이나 겹침이 있습니다.");
+        }
+        covered = shard.path_end;
+        let size = shard.path_end - shard.path_start;
+        for (sum, counts) in [
+            (&mut main, &shard.main_successes),
+            (&mut lowered, &shard.lowered_successes),
+        ] {
+            if counts.len() != ages.len() || counts.iter().any(|&n| n > size) {
+                return refused("성공 횟수가 나이나 경로 수와 맞지 않습니다.");
+            }
+            sum.iter_mut().zip(counts).for_each(|(s, &n)| *s += n);
+        }
+    }
+    if covered != paths || paths == 0 {
+        return refused("전체 경로를 덮지 않습니다.");
+    }
+    let finish =
+        |counts: &[usize]| simulate::finish_search(ages.clone(), counts, paths, threshold_pct);
+    Ok(SearchSides {
+        main: finish(&main),
+        lowered: finish(&lowered),
+    })
 }
 
 /// Runs the retirement-age search for `path_start..path_end` on the base plan (both `main` and `lowered`).
@@ -839,43 +892,43 @@ mod kernel_tests {
         let ForecastOutcome::Ok(full) = run_forecast(&dataset, &plan, &opts) else {
             panic!("full forecast failed");
         };
-        let want_main: Vec<usize> = full
-            .base
-            .main
-            .retirement
-            .as_ref()
-            .unwrap()
-            .by_age
-            .iter()
-            .map(|a| a.success.successes)
+        let want = SearchSides {
+            main: full.base.main.retirement.unwrap(),
+            lowered: full.base.lowered.retirement.unwrap(),
+        };
+        // In any order, and with shards of unequal length.
+        let shards: Vec<SearchShardResult> = [(67, 100), (0, 34), (34, 67)]
+            .into_iter()
+            .map(
+                |(start, end)| match run_search_shard(&dataset, &plan, &opts, start, end) {
+                    SearchShardOutcome::Ok(shard) => shard,
+                    SearchShardOutcome::Failure { .. } => panic!("shard {start}..{end} failed"),
+                },
+            )
             .collect();
-        let want_lowered: Vec<usize> = full
-            .base
-            .lowered
-            .retirement
-            .as_ref()
-            .unwrap()
-            .by_age
-            .iter()
-            .map(|a| a.success.successes)
-            .collect();
-        let mut got_main = vec![0usize; want_main.len()];
-        let mut got_lowered = vec![0usize; want_lowered.len()];
-        for (start, end) in [(0, 25), (25, 50), (50, 75), (75, 100)] {
-            let SearchShardOutcome::Ok(shard) =
-                run_search_shard(&dataset, &plan, &opts, start, end)
-            else {
-                panic!("shard {start}..{end} failed");
-            };
-            for (dst, &n) in got_main.iter_mut().zip(&shard.main_successes) {
-                *dst += n;
-            }
-            for (dst, &n) in got_lowered.iter_mut().zip(&shard.lowered_successes) {
-                *dst += n;
-            }
+        assert_eq!(finish_search_shards(shards.clone()), Ok(want));
+        assert!(finish_search_shards(shards[..2].to_vec()).is_err());
+        assert!(finish_search_shards(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn the_early_exit_count_is_the_first_one_that_reaches_the_threshold() {
+        // 55.00000000000001 percent of 100 is more than 55 paths; a threshold above 100 percent is reached by none.
+        for (threshold, paths) in [
+            (90.0, 5000),
+            (55.00000000000001, 100),
+            (100.0, 3),
+            (0.0, 7),
+            (101.0, 4),
+        ] {
+            let required = simulate::required_successes(threshold, paths);
+            let first = (0..=paths).find(|&n| stats::reaches(n, paths, threshold));
+            assert_eq!(
+                required,
+                first.unwrap_or(paths + 1),
+                "{threshold} of {paths}"
+            );
         }
-        assert_eq!(got_main, want_main);
-        assert_eq!(got_lowered, want_lowered);
     }
 
     #[test]
