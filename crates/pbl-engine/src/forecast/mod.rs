@@ -358,7 +358,7 @@ pub fn finish_search_shards(mut shards: Vec<SearchShardResult>) -> Result<Search
             || shard.paths != paths
             || shard.threshold_pct.to_bits() != threshold_pct.to_bits()
         {
-            return refused("조각마다 다른 계획을 셌습니다.");
+            return refused("조각마다 나이, 경로 수, 기준이 다릅니다.");
         }
         if shard.path_start != covered || shard.path_end < covered || shard.path_end > paths {
             return refused("경로에 빈틈이나 겹침이 있습니다.");

@@ -7,6 +7,7 @@
 | 사례(계획, 옵션, 데이터셋 변형, 기대 종류) | `build_cases()` → `vectors/forecast-crosscheck/cases.json` |
 | 네이티브 엔진 | `run_cases -- --forecast` |
 | WASM 엔진 | `src/engine-client/scenarios/wasmForecastCases.test.ts` |
+| 앱의 나눈 탐색(`searchSharded`, 조각 둘 이상) | 같은 시험이 탐색 사례의 기본 계획 탐색을 바꿔 넣어 따로 쓴다(`PBL_FORECAST_SHARDED_OUTPUT`) |
 | 비교(§10.15, §10.18의 13) | `verify_forecast.py --compare` |
 | 실제 데이터 | `npm run check:data` |
 | 합성 데이터(실제 데이터 크기) | `tests/test_forecast_crosscheck.py`(`pytest`, cargo와 `npm ci`가 필요하다) |

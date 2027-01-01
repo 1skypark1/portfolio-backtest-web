@@ -233,16 +233,19 @@ test('check:data, which CI cannot run, also runs the tests that need the real da
   for (const step of ['npm test', 'npm run test:py', 'PBL_REQUIRE_REAL_DATA=1 cargo test --release --locked -p pbl-engine --test realdata']) {
     assert.ok(chain.includes(step), `check:data does not run ${step}`)
   }
-  // The forecast cross-check (CONTRACT section 10): calculator, native engine, wasm engine and their three comparisons.
+  // The forecast cross-check (CONTRACT section 10): calculator, native engine, wasm engine and the app's sharded search,
+  // and the comparisons between them.
   const py = '.venv/bin/python scripts/verify_forecast.py'
   const out = (name) => `data/verification/forecast_output_${name}.json`
   assert.deepEqual(chain.filter((step) => /verify_forecast\.py|--forecast|wasmForecastCases/.test(step)), [
     py,
     'cargo run --release --locked -p pbl-engine --bin run_cases -- --forecast',
     `${py} --compare --engine-output ${out('rust')} --engine-label rust`,
-    `PBL_FORECAST_WASM_OUTPUT=${out('wasm')} vitest run src/engine-client/scenarios/wasmForecastCases.test.ts`,
+    `PBL_FORECAST_WASM_OUTPUT=${out('wasm')} PBL_FORECAST_SHARDED_OUTPUT=${out('sharded')} vitest run src/engine-client/scenarios/wasmForecastCases.test.ts`,
     `${py} --compare --engine-output ${out('wasm')} --engine-label wasm`,
     `${py} --compare --reference-output ${out('rust')} --reference-label rust --engine-output ${out('wasm')} --engine-label wasm`,
+    `${py} --compare --engine-output ${out('sharded')} --engine-label sharded`,
+    `${py} --compare --reference-output ${out('rust')} --reference-label rust --engine-output ${out('sharded')} --engine-label sharded`,
   ])
   // It still stamps the tree it passed on, for ops/post-check-data-status.sh; `check` leaves no stamp.
   assert.match(chain[0], /gate-stamp\.sh begin check-data/)
