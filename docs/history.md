@@ -4,9 +4,10 @@
 
 ## 2027-01-02 · `land.yml`의 도구 버전도 시험이 보고, 미룬 후보를 적는다 (#228)
 
-- `ops/ci-workflow.test.mjs`의 버전 시험이 `ci.yml`과 `land.yml`을 함께 본다. 설치 줄은 모든 작업의 것을 보므로 `land.yml`의 wasm-bindgen 세 곳이 다 든다. `cargo-nextest`는 `land.yml`에만 있어 견줄 곳이 없다. 워크플로 파일은 고치지 않았다.
+- `ops/ci-workflow.test.mjs`의 버전 시험이 `ci.yml`과 `land.yml`을 함께 본다. 작업마다 설치하는 도구와 버전을 그대로 견주므로 `land.yml`의 wasm-bindgen 세 곳이 다 든다. `ops/`에 핀이 없는 `cargo-nextest`는 `docs/harness/ci.md`에 적힌 버전과 견준다. gitleaks와 shellcheck의 해시는 두 파일이 같은지 본다. 워크플로 파일은 고치지 않았다.
 - 두 파일에서 네 버전이 적힌 26곳을 사본에서 하나씩 바꾸면 모두 실패했다. 고치기 전에는 `land.yml`을 보지 않았다.
 - 2026-12-31 아키텍처 검토에서 미룬 후보 아홉과 다시 볼 때를 [결정](decisions.md)에 적었다.
+- 검토(`reviewer`): 차단 1건(버전 없이 더한 도구가 통과했다. 옛 시험은 `ci.yml`에서 잡았다)을 고쳤다.
 
 ## 2027-01-01 · 명세 #227 전체 검토의 수정
 

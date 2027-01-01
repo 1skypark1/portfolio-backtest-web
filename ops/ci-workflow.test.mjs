@@ -265,12 +265,17 @@ test('ci.yml and land.yml pin the tool versions that ops/ names', () => {
     shellcheck: read('ops.test.mjs').match(/const shellcheckVersion = '([^']+)'/)[1],
     'cargo-deny': versions.match(/^cargo_deny_version=(\S+)$/m)[1],
     'wasm-bindgen-cli': read('../tools/build-wasm.mjs').match(/WASM_BINDGEN_VERSION = '([^']+)'/)[1],
+    'cargo-nextest': read('../docs/harness/ci.md').match(/cargo-nextest (\d+\.\d+\.\d+)/)[1], // no pin in ops/
   }
   const escapeDots = (v) => v.replace(/\./g, '\\.')
   const gitleaks = escapeDots(pins.gitleaks)
   const shellcheck = escapeDots(pins.shellcheck)
-  // Each file with its job that runs the tool tests.
-  for (const [file, source, toolJob] of [['ci.yml', ci, 'linux'], ['land.yml', landWf, 'tools']]) {
+  // Each file with its job that runs the tool tests, and every job that installs prebuilt tools with what it installs.
+  const files = [
+    ['ci.yml', ci, 'linux', { linux: ['cargo-deny', 'wasm-bindgen-cli'] }],
+    ['land.yml', landWf, 'tools', { web: ['wasm-bindgen-cli'], tools: ['cargo-deny', 'wasm-bindgen-cli'], rust: ['cargo-nextest'], e2e: ['wasm-bindgen-cli'] }],
+  ]
+  for (const [file, source, toolJob, installs] of files) {
     const secrets = job(source, 'secrets')
     assert.match(secrets, new RegExp(`releases/download/v${gitleaks}/gitleaks_${gitleaks}_linux_x64\\.tar\\.gz`), file)
     assert.match(secrets, /echo "[0-9a-f]{64} {2}\$tarball" \| sha256sum -c -/, file)
@@ -287,13 +292,16 @@ test('ci.yml and land.yml pin the tool versions that ops/ names', () => {
     assert.ok(shellcheckAt >= 0 && testsAt > shellcheckAt, file)
     // No other line of the file (a step name, a path) names another version of the two.
     for (const [text, tool, version] of source.matchAll(/(gitleaks|shellcheck)[ _-]v?(\d+\.\d+\.\d+)/g)) assert.equal(version, pins[tool], `${file}: ${text}`)
-    // Every job that installs prebuilt tools. cargo-nextest is in land.yml only, so nothing else names its version.
-    const installs = [...source.matchAll(/^ +tool: (.*)$/gm)].flatMap((m) => m[1].split(',')).map((t) => t.split('@'))
-    for (const tool of ['cargo-deny', 'wasm-bindgen-cli']) assert.ok(installs.some(([name]) => name === tool), `${file}: ${tool}`)
-    for (const [tool, version] of installs) if (tool !== 'cargo-nextest') assert.equal(version, pins[tool], `${file}: ${tool}`)
-    // A pinned tool that is missing fails the step instead of building from source.
-    assert.equal(source.match(/^ +fallback: none$/gm).length, source.match(/uses: taiki-e\/install-action@/g).length, file)
+    // `fallback: none`: a pinned tool that is missing fails the step instead of building from source.
+    for (const [name, names] of Object.entries(installs)) {
+      const lines = [...job(source, name).matchAll(/^ +tool: (.*)\n +fallback: none$/gm)].map((m) => m[1])
+      assert.deepEqual(lines, [names.map((tool) => `${tool}@${pins[tool]}`).join(',')], `${file}: ${name}`)
+    }
+    assert.equal(source.match(/uses: taiki-e\/install-action@/g).length, Object.keys(installs).length, file)
   }
+  const hash = (source, name) => job(source, name).match(/echo "([0-9a-f]{64}) /)[1]
+  assert.equal(hash(landWf, 'secrets'), hash(ci, 'secrets'), 'gitleaks hash')
+  assert.equal(hash(landWf, 'tools'), hash(ci, 'linux'), 'shellcheck hash')
 })
 
 // The data-gate workflow: its shell runs here with the real ops/paths.sh and a stub `gh`; its jq filters run on sample JSON.
