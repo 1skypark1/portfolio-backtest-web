@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import { overflowOffenders } from './overflow'
 import { recordCanvasText } from './canvas-text'
 import { ASSET, INCOME, LIVING, fillPlan, openForecast, stubSearchFailure, typeForecastField } from './fixtures/forecast'
+import { forecastWorkers, REFUSED } from './fixtures/forecast-workers'
 
 // Below 768 the forecast is the phone's (#162), which phone-lab-future.spec.ts checks; these are the wide screen's.
 const TABLET = { width: 768, height: 1024 } as const
@@ -516,6 +517,59 @@ test('says on the first line that the search failed, and drops that once the pla
   await expect(earliest(page)).toHaveText(found!, { timeout: 30_000 })
   await expect(page.getByTestId('forecast-search').getByRole('alert')).toHaveCount(0)
 })
+
+/** Below the side-by-side width the inputs and the results share one place, behind two keys. */
+async function showPanel(page: Page, id: 'input' | 'result'): Promise<void> {
+  const key = page.locator(`#fc-key-${id}`)
+  if (await key.isVisible()) await key.click()
+}
+
+const STOPS = [
+  {
+    stopped: 'a field is cleared',
+    stop: async (page: Page) => typeForecastField(page, 'fc-asset-a1-amount', ''),
+    says: async (page: Page) => expect(page.getByTestId('forecast-missing')).toContainText('투자자산'),
+  },
+  {
+    stopped: 'the engine refuses the plan',
+    stop: async (page: Page, set: Awaited<ReturnType<typeof forecastWorkers>>) => {
+      await set({ forecast: 'refuse' })
+      await typeForecastField(page, 'fc-retirement-age', '56')
+    },
+    says: async (page: Page) => expect(page.getByTestId('forecast-failure')).toContainText(REFUSED),
+  },
+  {
+    stopped: 'the next run fails',
+    stop: async (page: Page, set: Awaited<ReturnType<typeof forecastWorkers>>) => {
+      await set({ forecast: 'fail' })
+      await typeForecastField(page, 'fc-retirement-age', '56')
+    },
+    says: async (page: Page) => expect(page.getByTestId('forecast-error')).toBeVisible(),
+  },
+] as const
+
+for (const viewport of [TABLET, { width: 1280, height: 800 }]) {
+  for (const { stopped, stop, says } of STOPS) {
+    test(`says it cannot compute the ages, not that it is looking, when ${stopped} before the search answered, at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport)
+      const set = await forecastWorkers(page, { search: 'hold' })
+      await openForecast(page)
+      await fillPlan(page)
+      await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+      await showPanel(page, 'result')
+      await expect(earliest(page)).toHaveText('찾는 중')
+      await expect(page.getByTestId('forecast-search')).toContainText('모든 은퇴 나이를 계산하는 중입니다.')
+
+      await showPanel(page, 'input')
+      await stop(page, set)
+      await says(page)
+      await expect(earliest(page)).toHaveText('계산할 수 없습니다')
+      await showPanel(page, 'result')
+      await expect(page.getByTestId('forecast-search')).toHaveText('계산할 수 없습니다')
+      await expect(page.getByTestId('forecast')).not.toContainText(/찾는 중|은퇴 나이를 계산하는 중/)
+    })
+  }
+}
 
 for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
   test(`does not move the chart when the retirement answer arrives at ${viewport.width}px`, async ({ page }) => {

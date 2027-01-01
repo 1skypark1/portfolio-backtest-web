@@ -4,6 +4,7 @@ import { logAxisBounds } from '../../components/charts/dataZones'
 import type { Dataset } from '../../engine/types'
 import type { Bands, ForecastResult, ForecastRow, ForecastRun, Growth, Housing, LifePlan, Probability, RetirementSearch } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
+import type { SearchView } from './forecastSession'
 import { firstStepOf } from './planModel'
 
 export type Unit = 'real' | 'nominal'
@@ -128,13 +129,18 @@ export function spyAnnualReturn({ dates, assets }: Dataset, { firstMonth, lastMo
 export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, currentAge: number): string =>
   earliestAge === null ? `${thresholdPct}% 이상인 나이 없음` : earliestAge === currentAge ? '지금 바로 가능' : `${earliestAge}세부터`
 
-/** What a search for the ages says of one of its two runs, at every width: that it failed, that it is under way, or the age. */
-export function searchedText(
-  { last, error }: { last: { main: RetirementSearch; lowered: RetirementSearch; plan: { currentAge: number } } | null; error: string | null },
-  which: 'main' | 'lowered',
-): string {
-  if (error) return '계산하지 못했습니다'
-  return last ? earliestText(last[which], last.plan.currentAge) : '찾는 중'
+/** What the retirement ages say of one of their two runs, at every width: that the search failed, cannot be made or is under way, or the age. */
+export function searchedText(search: SearchView, which: 'main' | 'lowered'): string {
+  switch (search.state) {
+    case 'failed':
+      return '계산하지 못했습니다'
+    case 'unavailable':
+      return '계산할 수 없습니다'
+    case 'computing':
+      return '찾는 중'
+    default:
+      return earliestText(search.last[which], search.last.plan.currentAge)
+  }
 }
 
 /**

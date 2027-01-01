@@ -9,8 +9,8 @@ import { HelpTip } from '../../components/HelpTip'
 import type { FinancialIndependence, LifePlan, Probability } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
+import { isOld, type Searched, type SearchView } from './forecastSession'
 import { arrivalText, earliestText, hasIndependenceBasis, plainError, searchedText } from './resultModel'
-import type { SearchView } from './useRetirementSearch'
 
 const FI_HELP = [
   '투자자산(현금, 연금, 집은 빼고)이 그때 은퇴한다면 쓸 1년 지출의 정해 둔 배수에 처음 닿는 시점입니다. 소득은 빼지 않습니다.',
@@ -31,7 +31,7 @@ const rangeText = (p: Probability): string => `${sharePct(p.low95, 1)}~${sharePc
 const ageRate = (p: Probability): string => sharePct(p.value, 2)
 const rateText = (p: Probability): string => `${ageRate(p)} (${rangeText(p)})`
 
-function searchTable(last: NonNullable<SearchView['last']>): ChartTable {
+function searchTable(last: Searched): ChartTable {
   return {
     columns: ['은퇴 나이', '입력한 가정', '95% 구간', '−2%p', '−2%p 95% 구간'],
     rows: last.main.byAge.map((candidate, i) => {
@@ -41,7 +41,7 @@ function searchTable(last: NonNullable<SearchView['last']>): ChartTable {
   }
 }
 
-function ageChart(last: NonNullable<SearchView['last']>, theme: ChartTheme): EChartsOption {
+function ageChart(last: Searched, theme: ChartTheme): EChartsOption {
   const base = baseOption(theme)
   const [main, lowered] = [theme.series[0]!, theme.series[1]!]
   const ages = last.main.byAge.map((c) => `${c.age}세`)
@@ -89,10 +89,10 @@ export function RetirementPanel({ search, theme }: { search: SearchView; theme: 
   const { last } = search
   const option = useMemo(() => (last ? ageChart(last, theme) : null), [last, theme])
   return (
-    <div className="forecast-search" data-testid="forecast-search" data-stale={search.stale}>
-      {search.error ? (
+    <div className="forecast-search" data-testid="forecast-search" data-stale={isOld(search)}>
+      {search.state === 'failed' ? (
         <p className="field__problem" role="alert">
-          {plainError(search.error)}
+          {plainError(search.message)}
         </p>
       ) : null}
       {last ? (
@@ -106,9 +106,9 @@ export function RetirementPanel({ search, theme }: { search: SearchView; theme: 
           table={searchTable(last)}
           exportName="전망-은퇴-나이"
         />
-      ) : search.error ? null : (
+      ) : search.state === 'failed' ? null : (
         <p className="plate panel note" role="status">
-          모든 은퇴 나이를 계산하는 중입니다.
+          {search.state === 'unavailable' ? '계산할 수 없습니다' : '모든 은퇴 나이를 계산하는 중입니다.'}
         </p>
       )}
     </div>
@@ -159,10 +159,10 @@ export function IndependencePanel({ fi, lowered, plan }: { fi: FinancialIndepend
 }
 
 /** The first line of the answer: the earliest retirement age that reaches the threshold, and with 2 %p less. */
-export function EarliestAge({ search, stale }: { search: SearchView; stale: boolean }) {
+export function EarliestAge({ search }: { search: SearchView }) {
   const { last } = search
   return (
-    <div className="forecast-answer" data-testid="forecast-answer" data-stale={stale || search.stale}>
+    <div className="forecast-answer" data-testid="forecast-answer" data-stale={isOld(search)}>
       <span className="read__name">은퇴 가능 시점</span>
       <HelpTip title="은퇴 가능 시점" paragraphs={[...(last ? [`성공 확률이 ${last.main.thresholdPct}% 이상인 가장 이른 은퇴 나이입니다.`] : []), ...SEARCH_HELP]} />
       <strong className="forecast-answer__value" data-testid="forecast-earliest">
@@ -170,7 +170,7 @@ export function EarliestAge({ search, stale }: { search: SearchView; stale: bool
       </strong>
       {/* The line holds its place while the answer is being found, so that the chart below does not move. */}
       <span className="forecast-read__detail" data-testid="forecast-earliest-lowered">
-        {last && !search.error ? (
+        {last && search.state !== 'failed' ? (
           <>
             −2%p {earliestText(last.lowered, last.plan.currentAge)}
             <span className="forecast-answer__bar"> · 기준 {last.main.thresholdPct}%</span>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { newStay } from '../features/forecast/housingModel'
 import { DEFAULT_TAX, EMPTY_FORM, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { initialState, step, type SyncEvent, type SyncState } from '../features/forecast/planSync'
+import type { Searched, SearchView } from '../features/forecast/forecastSession'
 import { documentText } from '../features/forecast/planDocument'
 import { saveStatus } from '../features/forecast/saveText'
 import { answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
@@ -130,18 +131,24 @@ describe('noPlan', () => {
 
 describe('answerWords', () => {
   const found = (earliestAge: number | null) => ({ earliestAge, thresholdPct: 99.5, byAge: [] })
-  const search = (earliestAge: number | null, error: string | null = null) => ({ last: { main: found(earliestAge), lowered: found(null), plan: { currentAge: 35 } }, error })
+  const last = (earliestAge: number | null) => ({ main: found(earliestAge), lowered: found(null), plan: { currentAge: 35 } }) as unknown as Searched
+  const search = (earliestAge: number | null, state: 'current' | 'stale' = 'current'): SearchView => ({ state, last: last(earliestAge) })
 
   it('is one short word in every case, with the sentence beside it for a screen reader', () => {
     expect(answerWords(search(58), 'main')).toEqual({ short: '58세부터', full: '58세부터' })
     expect(answerWords(search(35), 'main')).toEqual({ short: '지금 가능', full: '지금 바로 가능' })
     expect(answerWords(search(null), 'main')).toEqual({ short: '없음', full: '99.5% 이상인 나이 없음' })
     expect(answerWords(search(58), 'lowered')).toEqual({ short: '없음', full: '99.5% 이상인 나이 없음' })
-    expect(answerWords({ last: null, error: null }, 'main')).toEqual({ short: '찾는 중', full: '찾는 중' })
+    expect(answerWords({ state: 'computing', last: null }, 'main')).toEqual({ short: '찾는 중', full: '찾는 중' })
+    expect(answerWords(search(58, 'stale'), 'main')).toEqual({ short: '58세부터', full: '58세부터' })
   })
 
   it('says of both runs that a search failed, over an earlier answer too', () => {
-    for (const which of ['main', 'lowered'] as const) expect(answerWords(search(58, 'boom'), which)).toEqual({ short: '계산 못 함', full: '계산하지 못했습니다' })
+    for (const which of ['main', 'lowered'] as const) expect(answerWords({ state: 'failed', last: last(58), message: 'boom' }, which)).toEqual({ short: '계산 못 함', full: '계산하지 못했습니다' })
+  })
+
+  it('says that ages nobody is looking for cannot be computed', () => {
+    for (const which of ['main', 'lowered'] as const) expect(answerWords({ state: 'unavailable', last: null }, which)).toEqual({ short: '계산 못 함', full: '계산할 수 없습니다' })
   })
 })
 

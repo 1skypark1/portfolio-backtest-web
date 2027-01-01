@@ -6,7 +6,7 @@ import type { ChartTheme } from '../../lib/theme'
 import { screenText } from '../../test-support/screenText'
 import { RetirementPanel } from './RetirementPanel'
 
-const shown = (error: string): string => screenText(renderToString(<RetirementPanel search={{ last: null, error, stale: false }} theme={{} as ChartTheme} />)).trim()
+const shown = (error: string): string => screenText(renderToString(<RetirementPanel search={{ state: 'failed', last: null, message: error }} theme={{} as ChartTheme} />)).trim()
 
 describe('a failed search on the wide screen', () => {
   it('is said without what a browser added', () => {

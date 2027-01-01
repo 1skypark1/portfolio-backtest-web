@@ -1,5 +1,5 @@
-// What the three hooks that compute from the plan share: when an answer belongs to what is on screen, when what was
-// computed is dropped, and how the workers that keep a plan are ended.
+// What the computations made from the plan share (forecastSession.ts, useScenarios.ts): when an answer belongs to what is
+// on screen, when what was computed is dropped, and how the workers that keep a plan are ended.
 
 import { useCallback, useState, type Dispatch, type SetStateAction } from 'react'
 import { forgetSearches, getForecastClient } from '../../engine-client'

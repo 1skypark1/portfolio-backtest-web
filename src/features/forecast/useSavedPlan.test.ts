@@ -82,6 +82,7 @@ describe('the plan store', () => {
     await settle()
     expect(store.getState().wipes).toBe(1)
     expect(forget).toHaveBeenCalledTimes(1)
+    expect(forget).toHaveBeenCalledWith(store.getState().wipes)
   })
 
   it('tells its subscribers, and only of changes', async () => {

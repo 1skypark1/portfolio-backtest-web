@@ -8,6 +8,7 @@ import { documentText } from '../src/features/forecast/planDocument'
 import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
 import { recordCanvasText } from './canvas-text'
 import { syntheticForecastForm } from './fixtures/forecast-form'
+import { forecastWorkers, type WorkerMode } from './fixtures/forecast-workers'
 import { expect, test, holdLaterWasm } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -790,43 +791,6 @@ for (const width of [320, 390]) {
   })
 }
 
-type Mode = 'run' | 'hold' | 'fail'
-
-/**
- * Puts the two workers under the test's hand, before the page is opened: what is asked of the forecast or of the search of
- * the ages is answered, kept back until released, or fails as a worker that stopped does. It stops only once it is up:
- * a worker that never started is no failure, the client then computes in the page (src/engine-client/client.ts).
- */
-async function workers(page: Page, start: { forecast?: Mode; search?: Mode } = {}): Promise<(change: { forecast?: Mode; search?: Mode }) => Promise<void>> {
-  await page.addInitScript((from) => {
-    type Kind = 'forecast' | 'search'
-    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void
-    const modes: Record<Kind, string> = { forecast: 'run', search: 'run', ...from }
-    const held: { kind: Kind; worker: Worker; args: unknown[] }[] = []
-    const up = new WeakMap<Worker, Promise<void>>()
-    const send = (kind: Kind, worker: Worker, args: unknown[]) => {
-      if (modes[kind] === 'hold') held.push({ kind, worker, args })
-      else if (modes[kind] === 'fail') void up.get(worker)!.then(() => setTimeout(() => worker.dispatchEvent(new ErrorEvent('error', { message: 'stopped', cancelable: true })), 0))
-      else post.apply(worker, args)
-    }
-    Object.assign(window, {
-      setWorkers(change: Partial<Record<Kind, string>>) {
-        Object.assign(modes, change)
-        for (const job of held.splice(0)) send(job.kind, job.worker, job.args)
-      },
-    })
-    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
-      // The first message goes out as the worker is made, before it can have said that it is ready.
-      if (!up.has(this)) up.set(this, new Promise((resolve) => this.addEventListener('message', () => resolve(), { once: true })))
-      const message = args[0] as { type?: string; options?: { retirementSearch?: boolean } }
-      // The search of the ages goes to a pool of workers as shards of its paths, where there is more than one core.
-      if (message.type !== 'forecast' && message.type !== 'searchShard') return post.apply(this, args)
-      send(message.options?.retirementSearch ? 'search' : 'forecast', this, args)
-    } as typeof Worker.prototype.postMessage
-  }, start)
-  return (change) => page.evaluate((next) => (window as unknown as { setWorkers(c: object): void }).setWorkers(next), change)
-}
-
 /** Where everything from the first card down to the plot stands. Nothing is scrolled between two calls. */
 async function layout(page: Page) {
   await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeVisible()
@@ -852,7 +816,7 @@ const SIZES = [
 const NEVER: ForecastForm = { ...PLAN, expenses: [{ ...PLAN.expenses[0]!, monthlyKrw: 90_000_000 }] }
 const RICH: ForecastForm = { ...PLAN, assets: [{ ...PLAN.assets[0]!, amountKrw: 90_000_000_000 }] }
 
-const ANSWERS: [name: string, plan: ForecastForm, bar: number, mode: Mode, short: RegExp | string, full: RegExp | string][] = [
+const ANSWERS: [name: string, plan: ForecastForm, bar: number, mode: WorkerMode, short: RegExp | string, full: RegExp | string][] = [
   ['an age reaches the bar', PLAN, 99.5, 'run', /^\d+세부터$/, /^\d+세부터$/],
   ['no age reaches the bar', NEVER, 100, 'run', '없음', '100% 이상인 나이 없음'],
   ['it can be left now', RICH, 99.5, 'run', '지금 가능', '지금 바로 가능'],
@@ -866,7 +830,7 @@ for (const [name, plan, bar, mode, short, full] of ANSWERS) {
       await page.setViewportSize({ width, height: 844 })
       await gateway(page, { ...plan, successThresholdPct: bar })
       // Held before the page asks: a search posted ahead of the hold would answer by itself.
-      const set = await workers(page, { search: 'hold' })
+      const set = await forecastWorkers(page, { search: 'hold' })
       await page.goto('/#/forecast')
       await page.addStyleTag({ content: `html { font-size: ${size} }` })
       await expect(success(page)).toContainText('%', { timeout: 30_000 })
@@ -897,7 +861,7 @@ for (const [width, size] of SIZES) {
   test(`dims an answer of earlier conditions and says so in its caption, moving nothing, at ${width} and text ${size}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await gateway(page, { ...PLAN, successThresholdPct: 99.5 })
-    const set = await workers(page)
+    const set = await forecastWorkers(page)
     await open(page, size)
     const card = page.getByTestId('forecast-answer')
     const names = card.locator('dt')
@@ -928,7 +892,7 @@ for (const [stopped, stop] of [
   ['a field is cleared', async (page: Page) => clearExpense(page)],
   [
     'the next run fails',
-    async (page: Page, set: Awaited<ReturnType<typeof workers>>) => {
+    async (page: Page, set: Awaited<ReturnType<typeof forecastWorkers>>) => {
       await set({ forecast: 'fail' })
       await page.getByTestId('phone-age-up').click()
     },
@@ -936,7 +900,7 @@ for (const [stopped, stop] of [
 ] as const) {
   test(`says it could not compute, not that it is still looking, when ${stopped} before the search answered`, async ({ page }) => {
     await gateway(page)
-    const set = await workers(page, { search: 'hold' })
+    const set = await forecastWorkers(page, { search: 'hold' })
     await page.goto('/#/forecast')
     await expect(success(page)).toContainText('%', { timeout: 30_000 })
     await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
@@ -947,7 +911,7 @@ for (const [stopped, stop] of [
 
   test(`keeps the ages the search had answered, as of earlier conditions, when ${stopped} after it`, async ({ page }) => {
     await gateway(page)
-    const set = await workers(page)
+    const set = await forecastWorkers(page)
     await open(page)
     const found = (await page.getByTestId('forecast-earliest').textContent())!
     expect(found).toMatch(/세부터$/)
@@ -960,7 +924,7 @@ for (const [stopped, stop] of [
 
 test('keeps the chosen age on screen when a later search fails, and calls no failure the answer of earlier conditions', async ({ page }) => {
   await gateway(page)
-  const set = await workers(page)
+  const set = await forecastWorkers(page)
   await open(page)
   await pressPlot(page, 0.5)
   const chosen = await page.getByTestId('forecast-reading').locator('b').textContent()

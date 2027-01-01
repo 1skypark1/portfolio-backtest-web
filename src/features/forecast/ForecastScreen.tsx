@@ -32,10 +32,10 @@ import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingT
 import { compactAmount, sharePct } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
 import { TaxPanel } from './TaxPanel'
-import { useForecast, type ForecastView } from './useForecast'
-import { useRetirementSearch, type SearchView } from './useRetirementSearch'
+import { isOld, refusalOf, type ForecastView, type SearchView } from './forecastSession'
+import { useForecastAnswers, useForecastSession } from './useForecastAnswers'
 import { useSavedPlan } from './useSavedPlan'
-import { useScenarios, type ScenarioView } from './useScenarios'
+import type { ScenarioView } from './useScenarios'
 
 interface Props {
   load: LoadResult | null
@@ -108,7 +108,8 @@ const PANELS = [
 type PanelId = (typeof PANELS)[number]['id']
 
 function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, screen: Screen }: Omit<Props, 'load' | 'again' | 'onLoaded'> & { data: LoadedData }) {
-  const { state: saved, send } = useSavedPlan(visible)
+  const session = useForecastSession()
+  const { state: saved, send } = useSavedPlan(visible, session.wipe)
   const { form, generation } = saved
   // Read on every render: the tab stays mounted, and an app left open over a month end must not keep the old month.
   const month = monthOf(new Date())
@@ -128,26 +129,20 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
   const changeForm = (patch: Partial<ForecastForm> | ((form: ForecastForm) => Partial<ForecastForm>)) =>
     send({ type: 'edit', update: (previous) => ({ ...previous, ...(typeof patch === 'function' ? patch(previous) : patch) }) })
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
-  const plan = planState.status === 'ready' ? planState.plan : null
-  const view = useForecast(data.dataset, plan, saved.wipes)
-  // Searched once the forecast has answered this very plan, so the first result never waits for it.
-  const answered = view.last !== null && !view.stale && !view.computing && view.failure === null
-  const search = useRetirementSearch(data.dataset, plan, answered, saved.wipes)
-  // The scenarios follow the base plan: their figures after its first result, their retirement ages after its search.
-  const scenarios = planState.status === 'ready' ? planState.scenarios : null
-  const compared = useScenarios(data.dataset, plan, scenarios, answered, answered && search.last !== null && !search.stale, saved.wipes)
+  const { view, search, compared } = useForecastAnswers(session, data.dataset, planState, saved.wipes)
   const result = view.last?.result ?? null
   const points = useMemo(() => (result ? chartPoints(result, unit) : []), [result, unit])
   // Log once the values differ by enough to flatten the early decades, unless the owner chose.
   const scale: Scale = chosenScale ?? (prefersLog(points.map((p) => [...BAND_KEYS.map((k) => chartSeries(p, chartView).bands[k])])) ? 'log' : 'linear')
   const axis: LogAxis | null = useMemo(() => (scale === 'log' ? logAxis(points, chartView) : null), [points, chartView, scale])
 
-  const failedAt = view.failure ? failureKey(view.failure.path, form) : null
+  const refusal = refusalOf(view)
+  const failedAt = refusal ? failureKey(refusal.path, form) : null
   const errors: FieldErrors = {
     of: (key) =>
       planState.invalid[key] ??
       (view.last !== null || touched.has(key) ? planState.blank[key] : undefined) ??
-      (key === failedAt ? view.failure!.message : null),
+      (key === failedAt ? refusal!.message : null),
     touch: (key) => setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key))),
     scenario: (id) => {
       const at = compared.last?.scenarios.findIndex((s) => s.id === id) ?? -1
@@ -177,8 +172,8 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
     <div
       className="lab forecast"
       data-folded={!sideBySide && panel === 'result'}
-      data-stale={view.stale}
-      data-computing={view.computing}
+      data-stale={isOld(view)}
+      data-computing={view.state === 'computing'}
       data-elapsed-ms={view.elapsedMs === null ? undefined : Math.round(view.elapsedMs)}
       data-testid="forecast"
     >
@@ -191,10 +186,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
             <GearIcon />
           </button>
         </div>
-        <div className="display__fixed" data-stale={view.stale}>
-          <Readout planState={planState} view={view} search={search} month={month} />
+        <div className="display__fixed" data-stale={isOld(view)}>
+          <Readout view={view} search={search} month={month} />
         </div>
-        <div className="display__charts" data-stale={view.stale}>
+        <div className="display__charts" data-stale={isOld(view)}>
           <div className="display__chartbar">
             <Segmented<Unit> label="금액 단위" hideLabel value={unit} options={UNITS} onChange={setUnit} testId="forecast-unit" />
             <select className="select forecast-viewpick" aria-label="차트 내용" value={chartView} data-testid="forecast-view" onChange={(e) => setChartView(e.currentTarget.value as ChartView)}>
@@ -289,11 +284,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
               points={points}
               unit={unit}
               search={search}
-              searchStale={view.stale}
               theme={chartTheme}
               compared={form.scenarios.length > 0 ? compared : null}
               // the base plan itself has to be put right before anything is compared with it
-              baseBlocked={planState.status !== 'ready' || view.failure !== null || view.error !== null}
+              baseBlocked={view.state !== 'current' && view.state !== 'computing'}
               spyReturn={view.last ? spyAnnualReturn(data.dataset, view.last.result.material) : null}
             />
           </div>
@@ -304,24 +298,36 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
 }
 
 /** Why the plan on screen has no result of its own, or `null`. A card with a mark of its own asks for none here. */
-export function forecastProblem(planState: PlanState, view: ForecastView, mark = true) {
-  return view.error !== null ? (
-    <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
-      {mark ? <StatusIcon kind="critical" /> : null} {plainError(view.error)}
-    </p>
-  ) : view.failure ? (
-    <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
-      {mark ? <StatusIcon kind="critical" /> : null} {view.failure.message}
-    </p>
-  ) : planState.status === 'invalid' ? (
-    <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
-      {mark ? <StatusIcon kind="warning" /> : null} {planState.message}
-    </p>
-  ) : planState.status === 'incomplete' ? (
-    <p className="read__none" data-testid="forecast-missing">
-      {`${planState.missing.join(', ')}${objectParticle(planState.missing.at(-1) ?? '')} 채우면 계산합니다.`}
-    </p>
-  ) : null
+export function forecastProblem(view: ForecastView, mark = true) {
+  if (view.state === 'failed') {
+    return (
+      <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
+        {mark ? <StatusIcon kind="critical" /> : null} {plainError(view.message)}
+      </p>
+    )
+  }
+  if (view.state !== 'stale' && view.state !== 'unavailable') return null
+  const { problem } = view
+  switch (problem.kind) {
+    case 'refused':
+      return (
+        <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
+          {mark ? <StatusIcon kind="critical" /> : null} {problem.failure.message}
+        </p>
+      )
+    case 'invalid':
+      return (
+        <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
+          {mark ? <StatusIcon kind="warning" /> : null} {problem.message}
+        </p>
+      )
+    case 'incomplete':
+      return (
+        <p className="read__none" data-testid="forecast-missing">
+          {`${problem.missing.join(', ')}${objectParticle(problem.missing.at(-1) ?? '')} 채우면 계산합니다.`}
+        </p>
+      )
+  }
 }
 
 export const SUCCESS_HELP = [
@@ -330,21 +336,21 @@ export const SUCCESS_HELP = [
   '“기대수익률 −2%p” 값은 기대수익률 조정에서 2를 더 빼고(초단기 국채 SGOV 제외) 같은 경로로 다시 계산한 것입니다.',
 ]
 
-function Readout({ planState, view, search, month }: { planState: PlanState; view: ForecastView; search: SearchView; month: string }) {
+function Readout({ view, search, month }: { view: ForecastView; search: SearchView; month: string }) {
   const last = view.last
   // the figures and the chart's "지금" are of that month, which a phone on the results tab would not otherwise see
   const since = last && last.plan.asOf !== month ? `${last.plan.asOf} 말 기준 · ` : ''
-  const problem = forecastProblem(planState, view)
+  const problem = forecastProblem(view)
   return (
     <div className="read forecast-read" data-testid="forecast-readout" aria-live="polite">
-      {last ? <EarliestAge search={search} stale={view.stale} /> : null}
+      {last ? <EarliestAge search={search} /> : null}
       <div className="read__who">
         <span className="read__name">{last ? `${last.plan.retirementAge}세 은퇴 때 ` : ''}돈이 떨어지지 않을 확률</span>
         <HelpTip title="성공 확률" paragraphs={SUCCESS_HELP} />
         {last ? (
           <span className="read__period" data-testid="forecast-period">
             {since}
-            {view.computing ? '계산하는 중' : `${last.plan.endAge}세까지`}
+            {view.state === 'computing' ? '계산하는 중' : `${last.plan.endAge}세까지`}
           </span>
         ) : null}
       </div>
@@ -366,11 +372,11 @@ function Readout({ planState, view, search, month }: { planState: PlanState; vie
             <dd className="forecast-read__detail">{intervalText(last.result.base.lowered.success)}</dd>
           </div>
         </dl>
-      ) : problem ? null : (
+      ) : view.state === 'computing' ? (
         <p className="read__none" role="status" data-testid="forecast-computing">
           계산하는 중입니다.
         </p>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -406,14 +412,13 @@ interface DetailsProps {
   points: readonly ChartPoint[]
   unit: Unit
   search: SearchView
-  searchStale: boolean
   theme: ChartTheme
   compared: ScenarioView | null
   baseBlocked: boolean
   spyReturn: number | null
 }
 
-function Details({ last, points, unit, search, searchStale, theme, compared, baseBlocked, spyReturn }: DetailsProps) {
+function Details({ last, points, unit, search, theme, compared, baseBlocked, spyReturn }: DetailsProps) {
   const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
   // The tax panel states the assumption about cost beside the tax it affects, so it is not repeated here.
@@ -425,8 +430,8 @@ function Details({ last, points, unit, search, searchStale, theme, compared, bas
         <>
           {/* first, so that a purchase the money does not reach is seen before anything else */}
           <HousingPanel result={result} plan={last.plan} unit={unit} />
-          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={search.error !== null} /> : null}
-          <RetirementPanel search={{ ...search, stale: search.stale || searchStale }} theme={theme} />
+          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={search.state === 'failed'} /> : null}
+          <RetirementPanel search={search} theme={theme} />
           <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
           <CashflowPanels result={result} plan={last.plan} unit={unit} />
           <TaxPanel result={result} plan={last.plan} unit={unit} />

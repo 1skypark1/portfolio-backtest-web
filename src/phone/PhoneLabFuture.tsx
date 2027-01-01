@@ -11,6 +11,7 @@ import { NumberField, StatusIcon } from '../components/controls'
 import { DataFreshness } from '../components/shell/DataFreshness'
 import { StaleDataWarning } from '../components/shell/DataUpdateNotice'
 import { ForecastChart } from '../features/forecast/ForecastChart'
+import { isOld, refusalOf } from '../features/forecast/forecastSession'
 import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP, type PlanViewProps } from '../features/forecast/ForecastScreen'
 import { fieldKey, failureKey, portfolioSummary, type AssetDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { SaveBar } from '../features/forecast/SaveBar'
@@ -71,8 +72,8 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
   return (
     <div
       className="pfut"
-      data-stale={view.stale}
-      data-computing={view.computing}
+      data-stale={isOld(view)}
+      data-computing={view.state === 'computing'}
       data-elapsed-ms={view.elapsedMs === null ? undefined : Math.round(view.elapsedMs)}
       data-testid="forecast"
     >
@@ -82,7 +83,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
         {none ? (
           <NoPlanYet none={none} tone={TONE_OF[saveStatus(saved).tone]} status={status} onLogin={onLogin} onRecheck={() => send({ type: 'check' })} />
         ) : (
-          <Result data={data} saved={saved} planState={planState} view={view} search={search} month={month} onChange={onChange} onOpen={show} />
+          <Result data={data} saved={saved} view={view} search={search} month={month} onChange={onChange} onOpen={show} />
         )}
         <DataFreshness data={data} dateOnly />
       </div>
@@ -109,6 +110,10 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
     </div>
   )
 }
+
+/** A failed or refused run stops; a wrong value warns; a value that is still to be typed is neither. */
+const toneOfProblem = (view: PlanViewProps['view']): 'plain' | 'warn' | 'stop' =>
+  view.state === 'failed' || refusalOf(view) ? 'stop' : (view.state === 'stale' || view.state === 'unavailable') && view.problem.kind === 'invalid' ? 'warn' : 'plain'
 
 /** A card that says what there is to do, or why there is nothing to show. */
 function StateCard({ tone, busy, testId, children, action }: { tone: 'plain' | 'warn' | 'stop'; busy?: boolean; testId?: string; children: React.ReactNode; action?: React.ReactNode }) {
@@ -177,13 +182,11 @@ function WithHelp({ text, title, paragraphs }: { text: string; title: string; pa
  * same size whatever it says, so that nothing under the card moves. An answer of the conditions before the last change is
  * dimmed and its caption says so.
  */
-function Earliest({ search, stale, none, threshold }: { search: PlanViewProps['search']; stale: boolean; none: boolean; threshold: number }) {
-  const { last } = search
-  const percent = last?.main.thresholdPct ?? threshold
-  const old = !none && last !== null && !search.error && (stale || search.stale)
+function Earliest({ search, threshold }: { search: PlanViewProps['search']; threshold: number }) {
+  const percent = search.last?.main.thresholdPct ?? threshold
+  const old = search.state === 'stale'
   const answer = (which: 'main' | 'lowered', name: string, testId: string) => {
-    // A plan that cannot be computed is not being searched.
-    const { short, full } = none ? { short: '계산 못 함', full: '계산할 수 없습니다' } : answerWords(search, which)
+    const { short, full } = answerWords(search, which)
     return (
       <div>
         <dt>{name}</dt>
@@ -211,9 +214,9 @@ function Earliest({ search, stale, none, threshold }: { search: PlanViewProps['s
   )
 }
 
-type ResultProps = Pick<PlanViewProps, 'data' | 'saved' | 'planState' | 'view' | 'search' | 'month' | 'onChange'> & { onOpen(sheet: SheetId): void }
+type ResultProps = Pick<PlanViewProps, 'data' | 'saved' | 'view' | 'search' | 'month' | 'onChange'> & { onOpen(sheet: SheetId): void }
 
-function Result({ saved, planState, view, search, month, onChange, onOpen }: ResultProps) {
+function Result({ saved, view, search, month, onChange, onOpen }: ResultProps) {
   const { form } = saved
   const { last } = view
   const { chartTheme } = useTheme()
@@ -221,8 +224,8 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   // A phone draws one thing: the assets that can be spent, in today's money.
   const points = useMemo(() => (result ? chartPoints(result, 'real') : []), [result])
   const axis = useMemo(() => (prefersLog(points.map((p) => BAND_KEYS.map((k) => chartSeries(p, 'spendable').bands[k]))) ? logAxis(points, 'spendable') : null), [points])
-  const problem = forecastProblem(planState, view, false)
-  const searchError = search.error ? plainError(search.error) : null
+  const problem = forecastProblem(view, false)
+  const searchError = search.state === 'failed' ? plainError(search.message) : null
   const hidden = hiddenConditions(form)
   const unused = unusedFlows(form)
   // The list of limits already says what a fixed rate hides.
@@ -233,16 +236,16 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   const note = saved.note?.kind === 'updated' || saved.note?.kind === 'reappeared' ? noteText(saved.note) : null
   const unread = unreadText(saved.unread)
   // Figures that are still up for conditions that have changed say so.
-  const old = view.stale ? '이전 조건' : ''
+  const old = isOld(view) ? '이전 조건' : ''
 
   return (
     <>
-      <Earliest search={search} stale={view.stale} none={problem !== null && !search.last} threshold={form.successThresholdPct} />
+      <Earliest search={search} threshold={form.successThresholdPct} />
 
       <section className="pcard pfut__mine" aria-label="내 은퇴 나이">
-        <RetirementAge form={form} computing={view.computing} onChange={onChange} />
+        <RetirementAge form={form} computing={view.state === 'computing'} onChange={onChange} />
         {last ? (
-          <div className="pfut__chances" data-stale={view.stale} data-testid="forecast-readout" aria-live="polite">
+          <div className="pfut__chances" data-stale={isOld(view)} data-testid="forecast-readout" aria-live="polite">
             <WithHelp
               text={`${last.plan.retirementAge}세에 은퇴하면 ${last.plan.endAge}세까지 돈이 남을 확률`}
               title="성공 확률"
@@ -280,7 +283,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
           </p>
         ) : null}
         {result ? (
-          <div className="pfut__plot" data-stale={view.stale}>
+          <div className="pfut__plot" data-stale={isOld(view)}>
             {/* Another plan loaded drops the age that was pressed. */}
             <ForecastChart key={saved.generation} points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge, notice: old }} />
           </div>
@@ -294,8 +297,8 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
 
       {/* Under the age, all of it: a card that comes and goes above the buttons would move them under a finger. */}
       {problem ? (
-        <StateCard tone={view.error !== null || view.failure ? 'stop' : planState.status === 'invalid' ? 'warn' : 'plain'}>{problem}</StateCard>
-      ) : !last ? (
+        <StateCard tone={toneOfProblem(view)}>{problem}</StateCard>
+      ) : view.state === 'computing' && !view.last ? (
         <StateCard tone="plain" busy>
           <p className="pfut__said" role="status" data-testid="forecast-computing">
             계산하는 중입니다.
@@ -433,8 +436,9 @@ const flowSummary = (label: string, flows: readonly FlowDraft[]): string =>
 type AssumptionsProps = Pick<PlanViewProps, 'data' | 'planState' | 'view' | 'month' | 'onChange'> & { form: ForecastForm }
 
 function Assumptions({ data, form, planState, view, month, onChange }: AssumptionsProps) {
-  const failedAt = view.failure ? failureKey(view.failure.path, form) : null
-  const errorOf = (key: string): string | null => planState.invalid[key] ?? planState.blank[key] ?? (key === failedAt ? view.failure!.message : null)
+  const refusal = refusalOf(view)
+  const failedAt = refusal ? failureKey(refusal.path, form) : null
+  const errorOf = (key: string): string | null => planState.invalid[key] ?? planState.blank[key] ?? (key === failedAt ? refusal!.message : null)
 
   /** One item is changed here; several are only read, and are changed where each can be told apart. */
   const flows = (list: 'expense' | 'income', label: string, items: readonly FlowDraft[]) => {

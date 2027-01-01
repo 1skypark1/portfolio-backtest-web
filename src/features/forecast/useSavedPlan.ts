@@ -20,7 +20,7 @@ export interface PlanStore {
 }
 
 /** `forget` ends what still holds the plan when it is taken off the screen: it goes with the store, not with one screen. */
-export function createPlanStore(gateway: PlanGateway, now: () => Date = () => new Date(), timeoutMs = ANSWER_TIMEOUT_MS, forget: () => void = forgetComputations): PlanStore {
+export function createPlanStore(gateway: PlanGateway, now: () => Date = () => new Date(), timeoutMs = ANSWER_TIMEOUT_MS, forget: (wipes: number) => void = forgetComputations): PlanStore {
   let state = initialState(monthOf(now()))
   const listeners = new Set<() => void>()
 
@@ -30,7 +30,7 @@ export function createPlanStore(gateway: PlanGateway, now: () => Date = () => ne
       // before anyone is told, so that nothing asked for the old plan outlives this step
       const wiped = next.wipes !== state.wipes
       state = next
-      if (wiped) forget()
+      if (wiped) forget(next.wipes)
       listeners.forEach((listener) => listener())
     }
     if (request) void run(request)
@@ -75,9 +75,17 @@ export function createPlanStore(gateway: PlanGateway, now: () => Date = () => ne
   }
 }
 
-/** The plan of the forecast screen. It reads the gateway when the screen is shown, and again when the app comes back. */
-export function useSavedPlan(visible: boolean, gateway: PlanGateway = httpGateway): { state: SyncState; send(event: SyncEvent): void } {
-  const [store] = useState(() => createPlanStore(gateway))
+/**
+ * The plan of the forecast screen. It reads the gateway when the screen is shown, and again when the app comes back.
+ * `onWipe` is told as the plan is taken off the screen, before anything is drawn without it.
+ */
+export function useSavedPlan(visible: boolean, onWipe: (wipes: number) => void, gateway: PlanGateway = httpGateway): { state: SyncState; send(event: SyncEvent): void } {
+  const [store] = useState(() =>
+    createPlanStore(gateway, undefined, undefined, (wipes) => {
+      onWipe(wipes)
+      forgetComputations()
+    }),
+  )
   const state = useSyncExternalStore(store.subscribe, store.getState)
   const send = useCallback((event: SyncEvent) => store.send(event), [store])
 

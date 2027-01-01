@@ -1,6 +1,7 @@
 // What the phone's future screen (#162) decides from the plan and the save state. Pure: the screen draws it.
 
 import { isPristine } from '../features/forecast/planDocument'
+import type { SearchView } from '../features/forecast/forecastSession'
 import { FIELD_LABEL, HOME_KINDS, type StayDraft } from '../features/forecast/housingModel'
 import { compactAmount } from '../lib/format'
 import { TAX_FIELDS, appliesAtAnotherAge, neverApplies, type AssetDraft, type BoundDraft, type FlowDraft, type ForecastForm, type TaxDraft } from '../features/forecast/planModel'
@@ -52,13 +53,13 @@ export function hiddenConditions({ returnAdjustPct, tax, stays }: ForecastForm):
  * What the first card writes for one of the two runs of the search of the ages: a word short enough to stay on one line,
  * and the sentence a screen reader gets.
  */
-export function answerWords(search: Parameters<typeof searchedText>[0], which: 'main' | 'lowered'): { short: string; full: string } {
+export function answerWords(search: SearchView, which: 'main' | 'lowered'): { short: string; full: string } {
   const full = searchedText(search, which)
-  if (search.error) return { short: '계산 못 함', full }
-  const found = search.last?.[which]
-  if (!found) return { short: full, full }
+  if (search.state === 'failed' || search.state === 'unavailable') return { short: '계산 못 함', full }
+  if (search.state === 'computing') return { short: full, full }
+  const found = search.last[which]
   if (found.earliestAge === null) return { short: '없음', full }
-  return { short: found.earliestAge === search.last!.plan.currentAge ? '지금 가능' : full, full }
+  return { short: found.earliestAge === search.last.plan.currentAge ? '지금 가능' : full, full }
 }
 
 export interface NoPlan {
