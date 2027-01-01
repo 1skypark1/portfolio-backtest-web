@@ -126,16 +126,18 @@ export interface ForecastSnapshot {
   last: Forecasted | null
   elapsedMs: number | null
   searched: (Asked & { last: Searched }) | null
-  /** The last search that failed, by plan: it says nothing about any other. */
-  searchFailed: { key: string; message: string } | null
+  /** Why the search on screen failed. Like every failure, it goes when something else is asked. */
+  searchFailed: Failure | null
   /** The last comparison without retirement ages, and the last one with them. */
   quick: Comparison | null
   full: Comparison | null
   /** Whichever of the two arrived last: what stays on screen until the next one. */
   latest: Compared | null
-  /** Why the last comparison failed, by plan and scenarios. */
-  compareFailed: { key: string; message: string } | null
+  /** Why the comparison on screen failed: its figures or its ages. */
+  compareFailed: Failure | null
 }
+
+type Failure = Asked & { message: string }
 
 type Comparison = Asked & { compared: Compared }
 
@@ -199,17 +201,24 @@ export class ForecastSession {
     this.request = request
     const key = keyOf(planState)
     // the scenarios alone can have changed: the base plan is not computed again for them
-    if (this.submitted && this.submitted.key === key && this.submitted.dataset === dataset) return this.follow()
+    if (this.submitted && this.submitted.key === key && this.submitted.dataset === dataset) {
+      // a comparison that failed for the scenarios of before is over; one for these stays, and is not sent again
+      const { compareFailed } = this.snapshot
+      if (compareFailed && compareFailed.key !== comparisonKeyOf(planState)) return this.set({ compareFailed: null })
+      return this.follow()
+    }
     this.submitted = { key, dataset }
     this.takeBack()
+    // a failure is of the request it came from: what is asked now starts with none
+    const unfailed = { searchFailed: null, compareFailed: null }
     if (key === null) {
-      this.set({ asked: null })
+      this.set({ asked: null, ...unfailed })
       return
     }
     const round = this.round
     const asked = { key, dataset }
     const plan = JSON.parse(key) as LifePlan
-    this.set({ asked, outcome: { status: 'pending' } })
+    this.set({ asked, outcome: { status: 'pending' }, ...unfailed })
     const started = performance.now()
     this.engine.forecast(dataset, plan, { ...FORECAST_OPTIONS, cashflow: true }).then(
       (reply) => {
@@ -248,9 +257,8 @@ export class ForecastSession {
 
   private search(asked: Asked, plan: LifePlan): void {
     const round = this.round
-    const { key, dataset } = asked
-    this.set({ searchFailed: null })
-    const failed = (message: string) => this.set({ searchFailed: { key, message } })
+    const { dataset } = asked
+    const failed = (message: string) => this.set({ searchFailed: { ...asked, message } })
     const run = this.engine.search(dataset, plan, { ...FORECAST_OPTIONS, retirementSearch: true })
     this.run = run
     run.reply.then(
@@ -258,7 +266,7 @@ export class ForecastSession {
         if (round !== this.round || reply.status === 'stale') return
         this.run = null
         if (reply.status !== 'ok') failed(reply.message)
-        else this.set({ searched: { ...asked, last: { main: reply.main, lowered: reply.lowered, plan } }, searchFailed: null })
+        else this.set({ searched: { ...asked, last: { main: reply.main, lowered: reply.lowered, plan } } })
       },
       (error: unknown) => {
         // `run` stays: one worker stopping leaves the others counting, and the next change takes them back
@@ -304,9 +312,8 @@ export class ForecastSession {
     let live = true
     let pending = false
     const [plan, scenarios] = JSON.parse(key) as [LifePlan, Scenario[]]
-    const failed = (message: string) => this.set({ compareFailed: { key, message } })
+    const failed = (message: string) => this.set({ compareFailed: { key, dataset, message } })
     const timer = setTimeout(() => {
-      this.set({ compareFailed: null })
       pending = true
       const options = {
         ...FORECAST_OPTIONS,
@@ -370,7 +377,7 @@ function agesAnswer({ searched, searchFailed }: ForecastSnapshot, first: FirstAn
   const last = searched?.last ?? null
   // no first result is coming, so no search will follow
   if (first !== 'current' && first !== 'computing') return last ? { state: 'stale', last } : { state: 'unavailable', last }
-  if (searchFailed !== null && searchFailed.key === key) return { state: 'failed', last, message: searchFailed.message }
+  if (answers(searchFailed, key, dataset)) return { state: 'failed', last, message: searchFailed!.message }
   if (first === 'current' && answers(searched, key, dataset)) return { state: 'current', last: last! }
   return last ? { state: 'stale', last } : { state: 'computing', last }
 }
@@ -387,7 +394,7 @@ function comparisonAnswer(
   // the answer with the ages first: its quick figures can have been replaced by those of other scenarios since
   const current = answers(full, key, dataset) ? full!.compared : answers(quick, key, dataset) ? quick!.compared : null
   const last = current ?? latest
-  const error = compareFailed && compareFailed.key === key ? compareFailed.message : null
+  const error = answers(compareFailed, key, dataset) ? compareFailed!.message : null
   const blocked = first !== 'current' && first !== 'computing'
   if (!last) {
     if (error !== null) return { state: 'failed', last, error }

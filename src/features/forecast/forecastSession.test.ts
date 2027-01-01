@@ -358,14 +358,45 @@ describe('a search that fails', () => {
   it('is searched again when its plan is changed back to', async () => {
     const s = await failedB()
     s.show(ready('C'))
+    expect(s.render(ready('B')).search.state).toBe('stale') // before the session is told
     s.show(ready('B'))
-    expect(s.shown().search.state).toBe('failed')
+    expect(s.states()).toEqual(['computing', 'stale'])
     await s.firsts.at(-1)!.answer(firstReply('B'))
     await s.wait()
     expect(s.searches.map((f) => f.name)).toEqual(['A', 'B', 'B'])
     expect(s.shown().search.state).toBe('stale')
     await s.searches[2]!.answer(ages('B'))
     expect(s.states()).toEqual(['current', 'current'])
+  })
+
+  it('is being computed again, not failed, with no ages from before', async () => {
+    const s = screen()
+    s.show(ready('A'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    await s.searches[0]!.fail('탐색 워커가 멈췄습니다.')
+    s.show(ready('B'))
+    s.show(ready('A'))
+    expect(s.states()).toEqual(['computing', 'computing'])
+    await s.firsts.at(-1)!.answer(firstReply('A'))
+    expect(s.states()).toEqual(['current', 'computing'])
+  })
+
+  it('says nothing of the data before, not even before the session is told', async () => {
+    const s = await failedB()
+    const reloaded = { ...dataset }
+    expect(s.render(ready('B'), { dataset: reloaded }).search.state).toBe('stale')
+    s.show(ready('B'), { dataset: reloaded })
+    expect(s.states()).toEqual(['computing', 'stale'])
+  })
+
+  it('stays said while nothing is going to search again', async () => {
+    const s = await failedB()
+    s.show(ready('B'))
+    s.show(ready('B', 's1'))
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(s.states()).toEqual(['current', 'failed'])
+    expect(s.searches).toHaveLength(2)
   })
 
   it('leaves the ages found before usable for their own plan', async () => {
@@ -828,17 +859,66 @@ describe('a comparison that cannot be made', () => {
     })
   }
 
-  it('says nothing about any other plan, and asks again when changed back to', async () => {
+})
+
+describe('a failure of the comparison belongs to its request', () => {
+  /** The figures of `A` with `s1` have failed, with none from before. */
+  async function failedFigures() {
     const s = screen()
     s.show(ready('A', 's1'))
     await s.firsts[0]!.answer(firstReply('A'))
     await s.wait()
     await s.figures[0]!.fail('비교 실패')
-    s.show(ready('A', 's2'))
-    expect(s.compared()).toEqual({ state: 'computing', last: null })
+    return s
+  }
+  const computing = { state: 'computing', last: null }
+
+  for (const [how, change] of [
+    ['the scenarios', ready('A', 's2')],
+    ['the base plan', ready('B', 's1')],
+    ['an emptied field', emptied],
+    ['no complete scenario', ready('A')],
+  ] as const) {
+    it(`is not said again when what was asked about comes back after ${how}`, async () => {
+      const s = await failedFigures()
+      s.show(change)
+      s.show(ready('A', 's1'))
+      expect(s.compared()).toEqual(computing) // before the new request goes out
+      await s.wait(10 * DEBOUNCE_MS)
+      expect(s.compared()).toEqual(computing)
+    })
+  }
+
+  it('says nothing of the data before, not even before the session is told', async () => {
+    const s = await failedFigures()
+    const reloaded = { ...dataset }
+    expect(s.render(ready('A', 's1'), { dataset: reloaded }).compared).toEqual(computing)
+    s.show(ready('A', 's1'), { dataset: reloaded })
+    expect(s.compared()).toEqual(computing)
+  })
+
+  it('is not said of the ages when they are asked again', async () => {
+    const s = screen()
     s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
     await s.wait()
-    expect(s.figures.map((f) => f.scenarios)).toEqual([['s1'], ['s1']])
-    expect(s.compared()).toEqual({ state: 'computing', last: null }) // the old reason goes as the request does
+    await s.figures[0]!.answer(compareReply('A figures'))
+    await s.searches[0]!.answer(ages('A'))
+    await s.wait()
+    await s.ages[0]!.fail('비교 실패')
+    s.show(ready('A', 's2'))
+    s.show(ready('A', 's1'))
+    expect(s.compared()).toMatchObject({ state: 'current', ages: 'computing', error: null })
+    await s.wait()
+    expect(s.ages).toHaveLength(2)
+  })
+
+  it('stays said while nothing is going to ask again', async () => {
+    const s = await failedFigures()
+    s.show(ready('A', 's1'))
+    await s.searches[0]!.answer(ages('A'))
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(s.compared()).toEqual({ state: 'failed', last: null, error: '비교 실패' })
+    expect([s.figures.length, s.ages.length]).toEqual([1, 0])
   })
 })
