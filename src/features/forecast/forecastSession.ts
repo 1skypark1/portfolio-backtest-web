@@ -1,12 +1,17 @@
-// What the forecast computes for the plan on screen, outside React so it can be tested without a DOM: the first result
-// and, after it, the search of the retirement ages (CONTRACT 10.12). The session owns the order, the wait before the
-// search, taking back what is no longer wanted, dropping late answers and dropping everything when the plan is taken off
-// the screen. `buildAnswers` gives each of the two answers one state, which the screens read. `useForecastAnswers`
-// subscribes to it.
+// What the forecast computes for the plan on screen, outside React so it can be tested without a DOM: the first result,
+// after it the search of the retirement ages (CONTRACT 10.12), and the comparison of the scenarios (CONTRACT 10.10),
+// whose figures follow the first result and whose retirement ages follow the search. The session owns that order, the
+// wait before every request but the first, taking back what is no longer wanted, dropping late answers and dropping
+// everything when the plan is taken off the screen. `buildAnswers` gives each of the three answers one state, which the
+// screens read. `useForecastAnswers` subscribes to it.
+//
+// The ages of the comparison run on the search's first Worker, where the two take turns. A search that was split over
+// several Workers does not fill that engine's cache, so the comparison counts the base plan again unless an earlier one
+// left it there; a search that ran there whole is not repeated.
 
 import type { SearchRun, SearchWorkers } from '../../engine-client/search'
 import type { EngineClient } from '../../engine-client/client'
-import type { ForecastFailure, ForecastResult, LifePlan, RetirementSearch } from '../../engine/forecastTypes'
+import type { ForecastFailure, ForecastResult, LifePlan, RetirementSearch, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { answers, DEBOUNCE_MS, type Asked } from './computed'
 import { FORECAST_OPTIONS, type PlanState } from './planModel'
@@ -14,6 +19,8 @@ import { FORECAST_OPTIONS, type PlanState } from './planModel'
 export interface ForecastEngine {
   forecast: EngineClient['forecast']
   search: SearchWorkers['search']
+  /** The search's first Worker, for the ages of the comparison. */
+  searchWorker: SearchWorkers['forecasts']
 }
 
 /** What a screen asks about. `wipes` moves when the plan is taken off the screen (planSync.ts). */
@@ -34,6 +41,16 @@ export interface Searched {
   lowered: RetirementSearch
   /** The plan that was searched. */
   plan: LifePlan
+}
+
+export interface Compared {
+  result: ForecastResult
+  /** The scenarios asked, in the order of `result.scenarios`. */
+  scenarios: Scenario[]
+  /** The base plan they were compared with. */
+  plan: LifePlan
+  /** The result has the retirement ages. */
+  searched: boolean
 }
 
 /** Why the plan on screen cannot be computed. */
@@ -69,6 +86,28 @@ export type SearchView =
   | { state: 'failed'; last: Searched | null; message: string }
   | { state: 'unavailable'; last: null }
 
+/** What stands where a run of the comparison has no retirement ages of its own. */
+export type ComparedAges =
+  /** The comparison has its ages: this run has none to show. */
+  | 'found'
+  | 'computing'
+  | 'failed'
+  /** Nothing is going to ask for them. */
+  | 'unavailable'
+
+/**
+ * The comparison of the base plan with its scenarios. `current` is the figures of what is on screen, `stale` earlier
+ * ones; `error` is why the comparison for what is on screen failed, and `blocked` says that the base plan has to be put
+ * right before another comparison is made. With no figures at all it is `computing`, `failed` or `blocked`. `none` is no
+ * scenario on screen with all its values, so there is nothing to ask.
+ */
+export type ComparisonView =
+  | { state: 'none'; last: null }
+  | { state: 'current' | 'stale'; last: Compared; ages: ComparedAges; error: string | null; blocked: boolean }
+  | { state: 'computing'; last: null }
+  | { state: 'failed'; last: null; error: string }
+  | { state: 'blocked'; last: null }
+
 /** What is on screen is an earlier answer. */
 export const isOld = ({ state, last }: ForecastView | SearchView): boolean => last !== null && state !== 'current'
 
@@ -89,12 +128,43 @@ export interface ForecastSnapshot {
   searched: (Asked & { last: Searched }) | null
   /** The last search that failed, by plan: it says nothing about any other. */
   searchFailed: { key: string; message: string } | null
+  /** The last comparison without retirement ages, and the last one with them. */
+  quick: Comparison | null
+  full: Comparison | null
+  /** Whichever of the two arrived last: what stays on screen until the next one. */
+  latest: Compared | null
+  /** Why the last comparison failed, by plan and scenarios. */
+  compareFailed: { key: string; message: string } | null
 }
 
-const nothing = (wipes: number): ForecastSnapshot => ({ wipes, asked: null, outcome: { status: 'pending' }, last: null, elapsedMs: null, searched: null, searchFailed: null })
+type Comparison = Asked & { compared: Compared }
+
+/** A comparison asked for, or about to be; `drop` takes it back. */
+type ComparisonRequest = Asked & { drop(): void }
+
+const nothing = (wipes: number): ForecastSnapshot => ({
+  wipes,
+  asked: null,
+  outcome: { status: 'pending' },
+  last: null,
+  elapsedMs: null,
+  searched: null,
+  searchFailed: null,
+  quick: null,
+  full: null,
+  latest: null,
+  compareFailed: null,
+})
 
 /** Plans are compared by content: a render that builds the same plan again must not compute it again. */
 const keyOf = (planState: PlanState): string | null => (planState.status === 'ready' ? JSON.stringify(planState.plan) : null)
+
+/** The comparison is of the base plan and the scenarios together. `null` while there is nothing to compare. */
+const comparisonKeyOf = (planState: PlanState): string | null =>
+  planState.status === 'ready' && planState.scenarios.length > 0 ? JSON.stringify([planState.plan, planState.scenarios]) : null
+
+/** The comparison's figures have a channel of their own on the forecast's Worker. */
+const SCENARIO_CHANNEL = 'scenarios'
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -106,6 +176,10 @@ export class ForecastSession {
   private round = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private run: SearchRun | null = null
+  /** What is on screen, as last submitted. */
+  private request: ForecastRequest | null = null
+  private figures: ComparisonRequest | null = null
+  private ages: ComparisonRequest | null = null
 
   constructor(private readonly engine: ForecastEngine) {}
 
@@ -116,13 +190,16 @@ export class ForecastSession {
     return () => this.listeners.delete(listener)
   }
 
-  /** The first result waits for nothing; the search of the ages follows it. */
-  submit({ dataset, planState, wipes }: ForecastRequest): void {
+  /** The first result waits for nothing; the search of the ages and the comparison follow it. */
+  submit(request: ForecastRequest): void {
+    const { dataset, planState, wipes } = request
     // a render from before the plan was taken off must not ask about it again
     if (wipes < this.snapshot.wipes) return
     this.wipe(wipes)
+    this.request = request
     const key = keyOf(planState)
-    if (this.submitted && this.submitted.key === key && this.submitted.dataset === dataset) return
+    // the scenarios alone can have changed: the base plan is not computed again for them
+    if (this.submitted && this.submitted.key === key && this.submitted.dataset === dataset) return this.follow()
     this.submitted = { key, dataset }
     this.takeBack()
     if (key === null) {
@@ -156,8 +233,7 @@ export class ForecastSession {
   /** The plan was taken off the screen: nothing of it stays here, and nothing asked about it is heard again. */
   wipe = (wipes: number): void => {
     if (wipes <= this.snapshot.wipes) return
-    this.takeBack()
-    this.submitted = null
+    this.leave()
     this.snapshot = nothing(wipes)
     this.tell()
   }
@@ -166,6 +242,8 @@ export class ForecastSession {
   leave = (): void => {
     this.takeBack()
     this.submitted = null
+    this.request = null
+    this.follow()
   }
 
   private search(asked: Asked, plan: LifePlan): void {
@@ -196,8 +274,79 @@ export class ForecastSession {
     this.run = null
   }
 
+  /**
+   * Keeps the comparison's two requests to what is wanted now: its figures once the base plan has its first result, its
+   * ages once it has its search too and the figures are in. A request that failed stays, so that it is not sent again.
+   */
+  private follow(): void {
+    let figures: Asked | null = null
+    let ages: Asked | null = null
+    const key = this.request && comparisonKeyOf(this.request.planState)
+    if (this.request && key !== null) {
+      const { dataset } = this.request
+      const { view, search } = buildAnswers(this.snapshot, this.request)
+      const quick = answers(this.snapshot.quick, key, dataset)
+      if (view.state === 'current' && !quick) figures = { key, dataset }
+      if (search.state === 'current' && quick && !answers(this.snapshot.full, key, dataset)) ages = { key, dataset }
+    }
+    this.figures = this.keep(this.figures, figures, false)
+    this.ages = this.keep(this.ages, ages, true)
+  }
+
+  private keep(request: ComparisonRequest | null, wanted: Asked | null, search: boolean): ComparisonRequest | null {
+    if (request && wanted && answers(request, wanted.key, wanted.dataset)) return request
+    request?.drop()
+    return wanted && this.compare(wanted, search)
+  }
+
+  /** Sends one comparison after the wait; `search` asks for the retirement ages. */
+  private compare({ key, dataset }: Asked, search: boolean): ComparisonRequest {
+    let live = true
+    let pending = false
+    const [plan, scenarios] = JSON.parse(key) as [LifePlan, Scenario[]]
+    const failed = (message: string) => this.set({ compareFailed: { key, message } })
+    const timer = setTimeout(() => {
+      this.set({ compareFailed: null })
+      pending = true
+      const options = {
+        ...FORECAST_OPTIONS,
+        scenarioIds: scenarios.map((s) => s.id),
+        ...(search ? { retirementSearch: true, earliestAgeOnly: true, skipBase: true } : {}),
+      }
+      const sent = search
+        ? this.engine.searchWorker.forecast(dataset, { ...plan, scenarios }, options)
+        : this.engine.forecast(dataset, { ...plan, scenarios }, options, SCENARIO_CHANNEL)
+      sent.then(
+        (reply) => {
+          pending = false
+          if (!live || reply.status === 'stale') return
+          const { outcome } = reply
+          if (outcome.status !== 'ok') return failed(outcome.message)
+          const answer = { key, dataset, compared: { result: outcome, scenarios, plan, searched: search } }
+          this.set({ latest: answer.compared, ...(search ? { full: answer } : { quick: answer }) })
+        },
+        (error: unknown) => {
+          pending = false
+          if (live) failed(messageOf(error))
+        },
+      )
+    }, DEBOUNCE_MS)
+    return {
+      key,
+      dataset,
+      drop: () => {
+        live = false
+        clearTimeout(timer)
+        // ages counted for a plan that is gone would hold up what follows; one nearly done keeps its worker warm
+        if (pending && search) this.engine.searchWorker.abortChannel()
+      },
+    }
+  }
+
   private set(change: Partial<ForecastSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...change }
+    // before anyone is told, so that whatever takes this back also takes what follows from it
+    this.follow()
     this.tell()
   }
 
@@ -226,11 +375,37 @@ function agesAnswer({ searched, searchFailed }: ForecastSnapshot, first: FirstAn
   return last ? { state: 'stale', last } : { state: 'computing', last }
 }
 
-/** The two answers for what is on screen now. */
-export function buildAnswers(snapshot: ForecastSnapshot, { dataset, planState, wipes }: ForecastRequest): { view: ForecastView; search: SearchView } {
+function comparisonAnswer(
+  { quick, full, latest, compareFailed }: ForecastSnapshot,
+  planState: PlanState,
+  dataset: Dataset,
+  first: FirstAnswer['state'],
+  search: SearchView['state'],
+): ComparisonView {
+  if (planState.status === 'ready' && planState.scenarios.length === 0) return { state: 'none', last: null }
+  const key = comparisonKeyOf(planState)
+  // the answer with the ages first: its quick figures can have been replaced by those of other scenarios since
+  const current = answers(full, key, dataset) ? full!.compared : answers(quick, key, dataset) ? quick!.compared : null
+  const last = current ?? latest
+  const error = compareFailed && compareFailed.key === key ? compareFailed.message : null
+  const blocked = first !== 'current' && first !== 'computing'
+  if (!last) {
+    if (error !== null) return { state: 'failed', last, error }
+    return { state: blocked ? 'blocked' : 'computing', last }
+  }
+  const ages = last.searched ? 'found' : error !== null || search === 'failed' ? 'failed' : blocked ? 'unavailable' : 'computing'
+  return { state: current ? 'current' : 'stale', last, ages, error, blocked }
+}
+
+/** The three answers for what is on screen now. */
+export function buildAnswers(
+  snapshot: ForecastSnapshot,
+  { dataset, planState, wipes }: ForecastRequest,
+): { view: ForecastView; search: SearchView; compared: ComparisonView } {
   // what was computed before the plan was taken off is not drawn, not even in the render that takes it off
   const held = snapshot.wipes === wipes ? snapshot : nothing(wipes)
   const key = keyOf(planState)
   const first = firstAnswer(held, planState, key, dataset)
-  return { view: { ...first, elapsedMs: held.elapsedMs }, search: agesAnswer(held, first.state, key, dataset) }
+  const search = agesAnswer(held, first.state, key, dataset)
+  return { view: { ...first, elapsedMs: held.elapsedMs }, search, compared: comparisonAnswer(held, planState, dataset, first.state, search.state) }
 }

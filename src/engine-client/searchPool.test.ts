@@ -26,9 +26,9 @@ async function app() {
     },
   )
   vi.stubGlobal('navigator', { hardwareConcurrency: 4 })
-  const { searchRetirementAges } = await import('./index')
+  const { getForecastClient, searchRetirementAges, searchWorkerForecasts } = await import('./index')
   const { forgetComputations } = await import('../features/forecast/computed')
-  return { started, searchRetirementAges, forgetComputations }
+  return { started, getForecastClient, searchRetirementAges, searchWorkerForecasts, forgetComputations }
 }
 
 describe('when the plan is wiped', () => {
@@ -40,6 +40,19 @@ describe('when the plan is wiped', () => {
     forgetComputations()
     expect(started.map((worker) => worker.terminated)).toEqual([true, true, true, true])
     await expect(run.reply).resolves.toEqual({ status: 'stale' })
+  })
+
+  it('ends the workers that were given the comparison’s two requests', async () => {
+    const { started, getForecastClient, searchWorkerForecasts, forgetComputations } = await app()
+    const dataset = makeDataset({ dates: ['2020-01-31'], assets: { A: [null] } })
+    const plan = { kind: 'life-plan' } as unknown as LifePlan
+    const figures = getForecastClient().forecast(dataset, plan, { paths: 100, seed: 7 }, 'scenarios')
+    const ages = searchWorkerForecasts.forecast(dataset, plan, { paths: 100, seed: 7, retirementSearch: true })
+    expect(started).toHaveLength(2)
+    forgetComputations()
+    expect(started.map((worker) => worker.terminated)).toEqual([true, true])
+    await expect(figures).resolves.toEqual({ status: 'stale' })
+    await expect(ages).resolves.toEqual({ status: 'stale' })
   })
 
   it('starts no worker when there was no search', async () => {

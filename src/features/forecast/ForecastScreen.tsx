@@ -32,10 +32,9 @@ import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingT
 import { compactAmount, sharePct } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
 import { TaxPanel } from './TaxPanel'
-import { isOld, refusalOf, type ForecastView, type SearchView } from './forecastSession'
+import { isOld, refusalOf, type ComparisonView, type ForecastView, type SearchView } from './forecastSession'
 import { useForecastAnswers, useForecastSession } from './useForecastAnswers'
 import { useSavedPlan } from './useSavedPlan'
-import type { ScenarioView } from './useScenarios'
 
 interface Props {
   load: LoadResult | null
@@ -145,8 +144,9 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
       (key === failedAt ? refusal!.message : null),
     touch: (key) => setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key))),
     scenario: (id) => {
-      const at = compared.last?.scenarios.findIndex((s) => s.id === id) ?? -1
-      const outcome = at < 0 || compared.stale ? undefined : compared.last!.result.scenarios[at]
+      // what an earlier comparison said of a scenario is not said on its card
+      const now = compared.state === 'current' ? compared.last : null
+      const outcome = now?.result.scenarios[now.scenarios.findIndex((s) => s.id === id)]
       if (outcome?.status !== 'failure') return null
       // a scenario has up to ten homes: the message alone does not say which one
       const home = /housing\.stays\[(\d+)\]/.exec(outcome.path ?? '')
@@ -286,8 +286,6 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
               search={search}
               theme={chartTheme}
               compared={form.scenarios.length > 0 ? compared : null}
-              // the base plan itself has to be put right before anything is compared with it
-              baseBlocked={view.state !== 'current' && view.state !== 'computing'}
               spyReturn={view.last ? spyAnnualReturn(data.dataset, view.last.result.material) : null}
             />
           </div>
@@ -413,12 +411,11 @@ interface DetailsProps {
   unit: Unit
   search: SearchView
   theme: ChartTheme
-  compared: ScenarioView | null
-  baseBlocked: boolean
+  compared: ComparisonView | null
   spyReturn: number | null
 }
 
-function Details({ last, points, unit, search, theme, compared, baseBlocked, spyReturn }: DetailsProps) {
+function Details({ last, points, unit, search, theme, compared, spyReturn }: DetailsProps) {
   const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
   // The tax panel states the assumption about cost beside the tax it affects, so it is not repeated here.
@@ -430,7 +427,7 @@ function Details({ last, points, unit, search, theme, compared, baseBlocked, spy
         <>
           {/* first, so that a purchase the money does not reach is seen before anything else */}
           <HousingPanel result={result} plan={last.plan} unit={unit} />
-          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={search.state === 'failed'} /> : null}
+          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} /> : null}
           <RetirementPanel search={search} theme={theme} />
           <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
           <CashflowPanels result={result} plan={last.plan} unit={unit} />

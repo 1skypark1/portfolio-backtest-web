@@ -14,7 +14,7 @@ import type { ChartTheme } from '../../lib/theme'
 import { BAND_LABEL, type Unit, buysHome, earliestText, inUnit, intervalParts, plainError, probabilityText, shortfallText } from './resultModel'
 import { stayText } from './housingModel'
 import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashText, CUSTOM_CRASH_NOTE, fxEffects, lastRow, pointsText, scenarioColumns } from './scenarioModel'
-import type { ScenarioView } from './useScenarios'
+import type { ComparedAges, ComparisonView } from './forecastSession'
 
 const HELP = [
   '기본 계획과 모든 시나리오는 같은 미래 경로를 씁니다. 폭락은 정한 나이의 달부터 그 기간의 달을 덮어쓰고, 그 앞뒤는 기본 계획과 같습니다.',
@@ -44,25 +44,28 @@ const netWorthAt = (run: ForecastRun, unit: Unit): number => {
   return inUnit(row, row.netWorthKrw.p50, unit)
 }
 
+/** What a run without retirement ages says in their place. */
+const NO_AGE: Record<ComparedAges, string> = { found: '—', computing: '찾는 중', failed: '계산 못함', unavailable: '—' }
+
+/** A comparison with figures to draw. */
+type Figures = Extract<ComparisonView, { state: 'current' | 'stale' }>
+
 interface PanelProps {
-  view: ScenarioView
+  view: ComparisonView
   unit: Unit
   theme: ChartTheme
-  /** The base plan on screen cannot be computed, so no comparison is on its way. */
-  baseBlocked: boolean
-  /** The base plan's retirement search failed: the comparison's ages are not asked for after that. */
-  searchFailed: boolean
 }
 
-export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: PanelProps) {
+export function ScenarioPanel({ view, unit, theme }: PanelProps) {
   const { last } = view
+  const error = view.state === 'current' || view.state === 'stale' || view.state === 'failed' ? view.error : null
   const blocked = (
     <p className="note" role="status" data-testid="forecast-scenarios-blocked">
       기본 계획을 먼저 고쳐야 시나리오를 비교합니다.
     </p>
   )
   return (
-    <section className="plate panel forecast-scenarios" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.stale} data-searched={last?.searched ?? false}>
+    <section className="plate panel forecast-scenarios" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.state !== 'current' && view.state !== 'none'} data-searched={last?.searched ?? false}>
       <h2 className="panel__title">
         시나리오 비교
         <HelpTip title="시나리오" paragraphs={HELP} />
@@ -72,27 +75,27 @@ export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: 
           {CONDITION}
         </p>
       ) : null}
-      {view.error !== null ? (
+      {error !== null ? (
         <p className="field__problem" role="alert">
-          {plainError(view.error)}
+          {plainError(error)}
         </p>
       ) : null}
-      {view.none ? (
+      {view.state === 'none' ? (
         <p className="note" role="status" data-testid="forecast-scenarios-incomplete">
           비교할 시나리오가 없습니다. 입력 화면에서 시나리오의 값을 마저 적거나 바꿀 것을 켜면 비교합니다.
         </p>
-      ) : last ? (
+      ) : view.state === 'current' || view.state === 'stale' ? (
         <>
-          {baseBlocked ? blocked : null}
-          <Comparison view={view} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={searchFailed} />
+          {view.blocked ? blocked : null}
+          <Comparison view={view} unit={unit} theme={theme} />
         </>
-      ) : view.error !== null ? null : baseBlocked ? (
+      ) : view.state === 'blocked' ? (
         blocked
-      ) : (
+      ) : view.state === 'computing' ? (
         <p className="note" role="status" data-testid="forecast-scenarios-computing">
-          {view.stale ? '시나리오를 계산하는 중입니다.' : ''}
+          시나리오를 계산하는 중입니다.
         </p>
-      )}
+      ) : null}
     </section>
   )
 }
@@ -110,9 +113,9 @@ function Interval({ of }: { of: Probability }) {
   )
 }
 
-function Comparison({ view, unit, theme, baseBlocked, searchFailed }: PanelProps) {
-  const last = view.last!
-  const { result, plan, searched } = last
+function Comparison({ view, unit, theme }: PanelProps & { view: Figures }) {
+  const { last, ages } = view
+  const { result, plan } = last
   const base = result.base
   const asked = scenarioColumns(result, last.scenarios)
   const columns: Column[] = [
@@ -156,7 +159,7 @@ function Comparison({ view, unit, theme, baseBlocked, searchFailed }: PanelProps
   const ageRow = (key: 'main' | 'lowered', label: string) =>
     row(
       label,
-      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : searched ? '—' : searchFailed || view.error !== null ? '계산 못함' : baseBlocked ? '—' : '찾는 중'),
+      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : NO_AGE[ages]),
       (run) => [run === base || !run[key].retirement || !base[key].retirement ? '\u00a0' : ageDifferenceText(run[key].retirement!.earliestAge, base[key].retirement!.earliestAge)],
       `forecast-compare-age-${key}`,
     )
@@ -229,7 +232,7 @@ function Comparison({ view, unit, theme, baseBlocked, searchFailed }: PanelProps
       </p>
       {failed.length > 0 ? (
         <p className="forecast-read__problem" role="alert" data-testid="forecast-scenario-failures">
-          <StatusIcon kind="critical" /> {failed.join(', ')}: 계산하지 못했습니다.{view.stale ? '' : ' 이유는 “입력”의 시나리오 카드에 있습니다.'}
+          <StatusIcon kind="critical" /> {failed.join(', ')}: 계산하지 못했습니다.{view.state === 'stale' ? '' : ' 이유는 “입력”의 시나리오 카드에 있습니다.'}
         </p>
       ) : null}
       {asked.map(({ scenario, outcome }) => {

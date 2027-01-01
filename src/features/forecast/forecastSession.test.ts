@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchReply } from '../../engine-client'
 import type { ForecastReply } from '../../engine-client/types'
-import type { ForecastOptions, LifePlan } from '../../engine/forecastTypes'
+import type { ForecastOptions, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
 import { makeDataset } from '../../test-support/fixtures'
 import { DEBOUNCE_MS } from './computed'
@@ -13,25 +13,36 @@ import type { PlanState } from './planModel'
 
 const dataset = makeDataset({ dates: ['2020-01-31'], assets: { A: [null] } })
 
-const ready = (name: string): PlanState => ({ status: 'ready', plan: { name } as unknown as LifePlan, scenarios: [], invalid: {}, blank: {} })
+const ready = (name: string, ...ids: string[]): PlanState => ({
+  status: 'ready',
+  plan: { name } as unknown as LifePlan,
+  scenarios: ids.map((id) => ({ id, name: id, changes: {} }) as Scenario),
+  invalid: {},
+  blank: {},
+})
 const emptied: PlanState = { status: 'incomplete', missing: ['투자자산'], invalid: {}, blank: {} }
 const wrong: PlanState = { status: 'invalid', message: '끝 나이가 은퇴 나이보다 이릅니다.', invalid: {}, blank: {} }
 
 interface Asked<Reply> {
   dataset: Dataset
   name: string
+  /** The scenarios the plan was sent with, by id. */
+  scenarios: string[]
   options: ForecastOptions
+  channel: string | undefined
   answer(reply: Reply): Promise<void>
   fail(message: string): Promise<void>
 }
 
-function call<Reply>(dataset: Dataset, plan: LifePlan, options: ForecastOptions, list: Asked<Reply>[]): Promise<Reply> {
+function call<Reply>(dataset: Dataset, plan: LifePlan, options: ForecastOptions, list: Asked<Reply>[], channel?: string): Promise<Reply> {
   return new Promise<Reply>((resolve, reject) => {
     const settle = () => vi.advanceTimersByTimeAsync(0).then(() => {})
     list.push({
       dataset,
       name: (plan as unknown as { name: string }).name,
+      scenarios: (plan.scenarios ?? []).map((s) => s.id),
       options,
+      channel,
       answer: (reply) => (resolve(reply), settle()),
       fail: (message) => (reject(new Error(message)), settle()),
     })
@@ -41,8 +52,16 @@ function call<Reply>(dataset: Dataset, plan: LifePlan, options: ForecastOptions,
 function screen() {
   const firsts: Asked<ForecastReply>[] = []
   const searches: (Asked<SearchReply> & { cancelled: boolean })[] = []
+  /** The comparison's two requests: its figures, on the forecast's worker, and its ages, on the search's first one. */
+  const figures: Asked<ForecastReply>[] = []
+  const agesAsked: Asked<ForecastReply>[] = []
+  const aborted: (string | undefined)[] = []
   const session = new ForecastSession({
-    forecast: (data, plan, options) => call(data, plan, options, firsts),
+    forecast: (data, plan, options, channel) => call(data, plan, options, channel === undefined ? firsts : figures, channel),
+    searchWorker: {
+      forecast: (data, plan, options, channel) => call(data, plan, options, agesAsked, channel),
+      abortChannel: (channel) => void aborted.push(channel),
+    },
     search: (data, plan, options) => {
       const reply = call<SearchReply>(data, plan, options, searches)
       const asked = searches.at(-1)!
@@ -61,6 +80,10 @@ function screen() {
     session,
     firsts,
     searches,
+    figures,
+    ages: agesAsked,
+    aborted,
+    compared: () => shown().compared,
     show,
     shown,
     /** The request on screen before the session has been told of it. */
@@ -356,36 +379,46 @@ describe('a search that fails', () => {
 describe('a log out', () => {
   // everything the session holds, not only what it hands out
   const kept = (s: Screen) => JSON.stringify(s.session)
+  const first = (s: Screen) => s.firsts[0]!.answer(firstReply('secret'))
+  const figuresIn = async (s: Screen) => (await first(s), await s.wait(), await s.figures[0]!.answer(compareReply('secret')))
+  const agesAsked = async (s: Screen) => (await figuresIn(s), await s.searches[0]!.answer(ages('secret')), await s.wait())
 
   for (const [when, upTo, running] of [
-    ['the first result is on its way', async () => {}, false],
-    ['a search is waiting to start', async (s: Screen) => void (await s.firsts[0]!.answer(firstReply('secret'))), false],
-    ['a search is running', async (s: Screen) => (await s.firsts[0]!.answer(firstReply('secret')), await s.wait()), true],
-    ['the answers are up', async (s: Screen) => (await s.firsts[0]!.answer(firstReply('secret')), await s.wait(), await s.searches[0]!.answer(ages('secret'))), false],
+    ['the first result is on its way', async () => {}, { search: false, ages: false }],
+    ['a search is waiting to start', async (s: Screen) => void (await first(s)), { search: false, ages: false }],
+    ['a search is running and the figures of the comparison are on their way', async (s: Screen) => (await first(s), await s.wait()), { search: true, ages: false }],
+    ['the comparison fails', async (s: Screen) => (await first(s), await s.wait(), await s.figures[0]!.fail('secret')), { search: true, ages: false }],
+    ['the comparison’s ages are waiting to be asked', async (s: Screen) => (await figuresIn(s), await s.searches[0]!.answer(ages('secret'))), { search: false, ages: false }],
+    ['the comparison’s ages are being counted', agesAsked, { search: false, ages: true }],
+    ['the answers are up', async (s: Screen) => (await agesAsked(s), await s.ages[0]!.answer(compareReply('secret'))), { search: false, ages: false }],
   ] as const) {
     it(`leaves no plan, result or timer when ${when}, and no late answer changes it`, async () => {
       const s = screen()
-      s.show(ready('secret'))
+      s.show(ready('secret', 'secretScenario'))
       await upTo(s)
-      const searched = s.searches.length
+      const asked = counts(s)
 
       s.session.wipe(1)
       expect(kept(s)).not.toContain('secret')
       expect(vi.getTimerCount()).toBe(0)
-      if (running) expect(s.searches[0]!.cancelled).toBe(true)
+      if (running.search) expect(s.searches[0]!.cancelled).toBe(true)
+      expect(s.aborted).toEqual(running.ages ? [undefined] : [])
       const emptiedSnapshot = s.session.getSnapshot()
 
       await s.firsts[0]!.answer(firstReply('secret'))
       await s.searches[0]?.answer(ages('secret'))
+      await s.figures[0]?.answer(compareReply('secret'))
+      await s.ages[0]?.answer(compareReply('secret'))
       await s.wait(10 * DEBOUNCE_MS)
       expect(s.session.getSnapshot()).toBe(emptiedSnapshot)
-      expect(s.searches).toHaveLength(searched)
+      expect(counts(s)).toEqual(asked)
     })
   }
 
   it('is drawn by the render that empties the form, before the session is told', async () => {
-    const s = await settled()
+    const s = await comparedA()
     const after = s.render(emptied, { wipes: 1 })
+    expect(after.compared).toEqual({ state: 'blocked', last: null })
     expect(after.view).toMatchObject({ state: 'unavailable', last: null, elapsedMs: null })
     expect(after.search).toEqual({ state: 'unavailable', last: null })
   })
@@ -433,5 +466,353 @@ describe('a screen that is taken down', () => {
     expect(firstMarker(s)).toBeUndefined()
     await s.wait(10 * DEBOUNCE_MS)
     expect(s.searches).toHaveLength(0)
+  })
+})
+
+const compareReply = (marker: string): ForecastReply => ({ status: 'ok', outcome: { status: 'ok', marker, scenarios: [] } as never })
+const comparedMarker = (s: Screen) => marker(s.compared().last?.result)
+
+describe('the comparison follows the base plan', () => {
+  it('asks for its figures after the first result, and for its ages after the search', async () => {
+    const s = screen()
+    s.show(ready('A', 's1', 's2'))
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(s.figures).toHaveLength(0) // not before the first result
+
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait(DEBOUNCE_MS - 1)
+    expect(s.figures).toHaveLength(0)
+    await s.wait(1)
+    expect(s.figures[0]).toMatchObject({ name: 'A', scenarios: ['s1', 's2'], channel: 'scenarios' })
+    expect(s.figures[0]!.options).toMatchObject({ scenarioIds: ['s1', 's2'] })
+    expect(s.figures[0]!.options.retirementSearch).toBeUndefined()
+
+    await s.figures[0]!.answer(compareReply('figures'))
+    expect(s.compared()).toMatchObject({ state: 'current', ages: 'computing', error: null, blocked: false })
+    expect(s.compared().last).toMatchObject({ searched: false, plan: { name: 'A' } })
+    expect(comparedMarker(s)).toBe('figures')
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(s.ages).toHaveLength(0) // not before the base plan's search
+
+    await s.searches[0]!.answer(ages('A'))
+    await s.wait(DEBOUNCE_MS - 1)
+    expect(s.ages).toHaveLength(0)
+    await s.wait(1)
+    expect(s.ages[0]).toMatchObject({ name: 'A', scenarios: ['s1', 's2'], channel: undefined })
+    expect(s.ages[0]!.options).toMatchObject({ scenarioIds: ['s1', 's2'], retirementSearch: true, earliestAgeOnly: true, skipBase: true })
+
+    await s.ages[0]!.answer(compareReply('ages'))
+    expect(s.compared()).toMatchObject({ state: 'current', ages: 'found', error: null })
+    expect(s.compared().last).toMatchObject({ searched: true })
+    expect(comparedMarker(s)).toBe('ages')
+  })
+})
+
+/** A screen with everything of plan `A` and scenario `s1` up, the comparison's ages too. */
+async function comparedA() {
+  const s = screen()
+  s.show(ready('A', 's1'))
+  await s.firsts[0]!.answer(firstReply('A'))
+  await s.wait()
+  await s.figures[0]!.answer(compareReply('A figures'))
+  await s.searches[0]!.answer(ages('A'))
+  await s.wait()
+  await s.ages[0]!.answer(compareReply('A ages'))
+  return s
+}
+
+const counts = (s: Screen) => [s.firsts.length, s.searches.length, s.figures.length, s.ages.length]
+
+describe('a change of the scenarios alone', () => {
+  for (const [how, ids] of [
+    ['one is added', ['s1', 's2']],
+    ['one is replaced', ['s2']],
+  ] as const) {
+    it(`computes the comparison again and nothing of the base plan when ${how}`, async () => {
+      const s = await comparedA()
+      expect(s.render(ready('A', ...ids)).compared).toMatchObject({ state: 'stale' }) // before the session is told
+      s.show(ready('A', ...ids))
+      expect(s.states()).toEqual(['current', 'current'])
+      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'found' })
+      expect(comparedMarker(s)).toBe('A ages')
+      await s.wait()
+      await s.figures[1]!.answer(compareReply('new figures'))
+      expect(s.compared()).toMatchObject({ state: 'current', ages: 'computing' })
+      await s.wait()
+      await s.ages[1]!.answer(compareReply('new ages'))
+      expect(comparedMarker(s)).toBe('new ages')
+      expect(counts(s)).toEqual([1, 1, 2, 2])
+      expect(s.ages[1]!.scenarios).toEqual([...ids])
+    })
+  }
+
+  it('waits until the typing stops', async () => {
+    const s = await comparedA()
+    s.show(ready('A', 's2'))
+    await s.wait(DEBOUNCE_MS - 1)
+    s.show(ready('A', 's3'))
+    await s.wait(DEBOUNCE_MS - 1)
+    expect(s.figures).toHaveLength(1)
+    await s.wait(1)
+    expect(s.figures.map((f) => f.scenarios)).toEqual([['s1'], ['s3']])
+  })
+
+  it('leaves a running search of the base plan alone', async () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    s.show(ready('A', 's1', 's2'))
+    expect(s.searches[0]!.cancelled).toBe(false)
+    expect(s.aborted).toEqual([])
+    await s.searches[0]!.answer(ages('A'))
+    expect(s.states()).toEqual(['current', 'current'])
+    expect(s.searches).toHaveLength(1)
+  })
+
+  it('keeps the comparison that is up for the next one when no scenario is left complete', async () => {
+    const s = await comparedA()
+    s.show(ready('A'))
+    expect(s.compared()).toEqual({ state: 'none', last: null })
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(counts(s)).toEqual([1, 1, 1, 1])
+    s.show(ready('A', 's2'))
+    expect(s.compared()).toMatchObject({ state: 'stale' })
+    expect(comparedMarker(s)).toBe('A ages')
+  })
+})
+
+describe('the comparison on screen', () => {
+  it('drops the answer to a plan that is gone, however late it arrives', async () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    s.show(ready('B', 's1'))
+    await s.firsts[1]!.answer(firstReply('B'))
+    await s.wait()
+    await s.figures[1]!.answer(compareReply('B'))
+    await s.figures[0]!.answer(compareReply('A'))
+    expect(s.compared()).toMatchObject({ state: 'current' })
+    expect(comparedMarker(s)).toBe('B')
+  })
+
+  it('is the one that arrived last until the one for the plan on screen does', async () => {
+    const s = await comparedA()
+    s.show(ready('B', 's1'))
+    await s.firsts[1]!.answer(firstReply('B'))
+    await s.wait()
+    await s.figures[1]!.answer(compareReply('B'))
+    s.show(ready('C', 's1'))
+    expect(s.compared()).toMatchObject({ state: 'stale', ages: 'computing' })
+    expect(comparedMarker(s)).toBe('B') // not the first
+  })
+
+  it('is the one with the ages over the quick one of the same plan', async () => {
+    const s = await comparedA()
+    s.show(ready('A', 's2'))
+    await s.wait()
+    await s.figures[1]!.answer(compareReply('s2 figures'))
+    s.show(ready('A', 's1'))
+    // the ages found for it are still held, its quick figures are not
+    expect(s.compared()).toMatchObject({ state: 'current', ages: 'found' })
+    expect(comparedMarker(s)).toBe('A ages')
+    await s.wait()
+    await s.figures[2]!.answer(compareReply('A figures again'))
+    expect(comparedMarker(s)).toBe('A ages')
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(s.ages).toHaveLength(1)
+  })
+
+  it('is computed again when the dataset is another', async () => {
+    const s = await comparedA()
+    s.show(ready('A', 's1'), { dataset: { ...dataset } })
+    expect(s.compared()).toMatchObject({ state: 'stale' })
+    await s.firsts[1]!.answer(firstReply('A2'))
+    await s.wait()
+    await s.figures[1]!.answer(compareReply('A2'))
+    expect(s.compared()).toMatchObject({ state: 'current' })
+    expect(comparedMarker(s)).toBe('A2')
+  })
+})
+
+describe('a comparison that is taken back', () => {
+  /** The comparison's ages of `A` are on their way. */
+  async function countingAges() {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    await s.figures[0]!.answer(compareReply('A figures'))
+    await s.searches[0]!.answer(ages('A'))
+    await s.wait()
+    return s
+  }
+
+  for (const [how, change] of [
+    ['the scenarios change', ready('A', 's2')],
+    ['the base plan changes', ready('B', 's1')],
+    ['a field is emptied', emptied],
+    ['no scenario is left complete', ready('A')],
+  ] as const) {
+    it(`stops counting the ages when ${how}, and drops the late answer`, async () => {
+      const s = await countingAges()
+      s.show(change)
+      expect(s.aborted).toEqual([undefined])
+      await s.ages[0]!.answer(compareReply('late'))
+      expect(s.session.getSnapshot().full).toBeNull()
+    })
+  }
+
+  it('stops counting them when the screen is taken down, and asks again when it is put up again', async () => {
+    const s = await countingAges()
+    s.session.leave()
+    expect(s.aborted).toEqual([undefined])
+    expect(vi.getTimerCount()).toBe(0)
+    s.show(ready('A', 's1'))
+    await s.firsts[1]!.answer(firstReply('A'))
+    await s.wait()
+    expect(s.ages).toHaveLength(2)
+  })
+
+  it('leaves the figures’ worker running, and drops what it answers', async () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    s.show(ready('A', 's2'))
+    expect(s.aborted).toEqual([])
+    await s.figures[0]!.answer(compareReply('late'))
+    expect(s.compared()).toEqual({ state: 'computing', last: null })
+  })
+
+  it('has nothing to stop once the ages are in', async () => {
+    const s = await comparedA()
+    s.show(ready('A', 's2'))
+    s.session.leave()
+    expect(s.aborted).toEqual([])
+  })
+
+  it('does not ask about a screen that was taken down before the request went out', async () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    s.session.leave()
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(counts(s)).toEqual([1, 0, 0, 0])
+  })
+})
+
+describe('a comparison that cannot be made', () => {
+  it('is on its way while nothing has answered', () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    expect(s.compared()).toEqual({ state: 'computing', last: null })
+  })
+
+  for (const [how, stop] of [
+    ['a field is emptied', async (s: Screen) => s.show(emptied)],
+    ['a value is wrong', async (s: Screen) => s.show(wrong)],
+    ['the engine refuses the base plan', async (s: Screen) => (s.show(ready('B', 's1')), await s.firsts.at(-1)!.answer(refusal('거절')))],
+    ['the base plan’s run fails', async (s: Screen) => (s.show(ready('B', 's1')), await s.firsts.at(-1)!.fail('멈춤'))],
+  ] as const) {
+    it(`waits for the base plan to be put right when ${how}`, async () => {
+      const s = screen()
+      await stop(s)
+      expect(s.compared()).toEqual({ state: 'blocked', last: null })
+      await s.wait(10 * DEBOUNCE_MS)
+      expect(s.figures).toHaveLength(0)
+    })
+
+    it(`keeps the comparison that is up, as of earlier conditions, when ${how}`, async () => {
+      const s = await comparedA()
+      await stop(s)
+      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'found', blocked: true, error: null })
+      expect(comparedMarker(s)).toBe('A ages')
+      await s.wait(10 * DEBOUNCE_MS)
+      expect([s.figures.length, s.ages.length]).toEqual([1, 1])
+    })
+
+    it(`does not call ages under way that were never found when ${how}`, async () => {
+      const s = screen()
+      s.show(ready('A', 's1'))
+      await s.firsts[0]!.answer(firstReply('A'))
+      await s.wait()
+      await s.figures[0]!.answer(compareReply('A figures'))
+      await stop(s)
+      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'unavailable', blocked: true })
+    })
+  }
+
+  it('says that the ages cannot be computed when the base plan’s search fails, and does not ask for them', async () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    await s.figures[0]!.answer(compareReply('A figures'))
+    await s.searches[0]!.fail('탐색 워커가 멈췄습니다.')
+    // the search's own message is said where its ages are, not twice
+    expect(s.compared()).toMatchObject({ state: 'current', ages: 'failed', error: null })
+    await s.wait(10 * DEBOUNCE_MS)
+    expect(s.ages).toHaveLength(0)
+  })
+
+  for (const [how, fail] of [
+    ['its worker stops', (asked: Asked<ForecastReply>) => asked.fail('비교 실패')],
+    ['the engine refuses it', (asked: Asked<ForecastReply>) => asked.answer(refusal('비교 실패'))],
+  ] as const) {
+    it(`says why when ${how}, with no earlier figures to keep`, async () => {
+      const s = screen()
+      s.show(ready('A', 's1'))
+      await s.firsts[0]!.answer(firstReply('A'))
+      await s.wait()
+      await fail(s.figures[0]!)
+      expect(s.compared()).toEqual({ state: 'failed', last: null, error: '비교 실패' })
+      await s.searches[0]!.answer(ages('A'))
+      await s.wait(10 * DEBOUNCE_MS)
+      expect([s.figures.length, s.ages.length]).toEqual([1, 0]) // not tried again, and no ages without figures
+    })
+
+    it(`keeps the earlier figures and says why when ${how}`, async () => {
+      const s = screen()
+      s.show(ready('A', 's1'))
+      await s.firsts[0]!.answer(firstReply('A'))
+      await s.wait()
+      await s.figures[0]!.answer(compareReply('A figures'))
+      s.show(ready('A', 's2'))
+      await s.wait()
+      await fail(s.figures[1]!)
+      expect(s.compared()).toMatchObject({ state: 'stale', ages: 'failed', error: '비교 실패', blocked: false })
+      expect(comparedMarker(s)).toBe('A figures')
+    })
+
+    it(`keeps the figures as current when only the ages fail because ${how}`, async () => {
+      const s = screen()
+      s.show(ready('A', 's1'))
+      await s.firsts[0]!.answer(firstReply('A'))
+      await s.wait()
+      await s.figures[0]!.answer(compareReply('A figures'))
+      await s.searches[0]!.answer(ages('A'))
+      await s.wait()
+      await fail(s.ages[0]!)
+      expect(s.compared()).toMatchObject({ state: 'current', ages: 'failed', error: '비교 실패' })
+      expect(comparedMarker(s)).toBe('A figures')
+      await s.wait(10 * DEBOUNCE_MS)
+      expect(s.ages).toHaveLength(1)
+    })
+  }
+
+  it('says nothing about any other plan, and asks again when changed back to', async () => {
+    const s = screen()
+    s.show(ready('A', 's1'))
+    await s.firsts[0]!.answer(firstReply('A'))
+    await s.wait()
+    await s.figures[0]!.fail('비교 실패')
+    s.show(ready('A', 's2'))
+    expect(s.compared()).toEqual({ state: 'computing', last: null })
+    s.show(ready('A', 's1'))
+    await s.wait()
+    expect(s.figures.map((f) => f.scenarios)).toEqual([['s1'], ['s1']])
+    expect(s.compared()).toEqual({ state: 'computing', last: null }) // the old reason goes as the request does
   })
 })

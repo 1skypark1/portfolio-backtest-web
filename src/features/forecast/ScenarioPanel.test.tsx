@@ -7,7 +7,7 @@ import { screenText } from '../../test-support/screenText'
 import { ScenarioPanel } from './ScenarioPanel'
 
 const shown = (error: string): string =>
-  screenText(renderToString(<ScenarioPanel view={{ last: null, error, stale: false, none: false }} unit="real" theme={{} as ChartTheme} baseBlocked={false} searchFailed={false} />))
+  screenText(renderToString(<ScenarioPanel view={{ state: 'failed', last: null, error }} unit="real" theme={{} as ChartTheme} />))
 
 describe('a failed comparison on the wide screen', () => {
   it('is said without what a browser added', () => {
