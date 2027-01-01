@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2027-01-01 · 명세 #225 전체 검토의 수정
+
+- `c79834f0`부터의 두 축(규칙, 명세) 검토를 반영했다. 차단은 없었다. Worker가 없는 환경을 앱의 실제 입구로 시험한다(조건을 지우면 실패, 되돌림). `searchSharded`의 `channel` 인자와 `useScenarios`의 `FORECAST_CHANNEL` 가져오기를 지웠다. 동작은 같다.
+- 요약 대조의 상하한 수는 이제 상하한을 빼면 전체 결과(경고 제외)가 달라지는 사례만 센다. 하한은 불변식 12에서 10, 골든 4 그대로다. 세는 정의가 달라진 것이고 사례는 고치지 않았다(#237의 표는 옛 정의다). 빼는 줄을 없애면 수가 0이 되어 실패한다(되돌림).
+- `engine-client`, `pbl-wasm`, `pbl-engine`의 설명과 사례 수, 이력의 빈 줄을 고쳤다.
+- 검사: `src/engine-client`·`src/features/forecast` vitest 627건 통과, 41건 건너뜀, typecheck, `summary_equals_run` 3건, `pbl-wasm` 5건, `cargo fmt`, `pbl-engine` clippy 통과.
+- 탐색 시간(화면 안 `MutationObserver`, 실제 시장 데이터, 지어낸 계획, 앞 `c79834f0`과 8차례, 순서를 반씩 뒤집음): 차례별 중앙값의 차이 평균 약 +13ms로 차례 간 흔들림(약 160ms)보다 작다(값은 #236).
+- 독립 검토(`data-auditor`): 차단과 수정 권장 없음. 선택 5건 중 이력 기록만 반영했다.
+
 ## 2027-01-01 · 은퇴 나이 탐색의 워커를 탐색 module 안에 숨긴다 (#236)
 
 - 새 `src/engine-client/search.ts`: 화면은 데이터셋·계획·옵션을 주고 답(`ok`·`stale`·`failure`)의 약속과 `cancel`을 받는다. 워커 수, 나눠 세기, 채널, 중단, 지우기는 안에 있다. 시나리오 비교는 첫 탐색 워커를 `searchWorkerForecasts`로만 쓴다. `getSearchClient`·`getSearchPool`은 없앴다.
