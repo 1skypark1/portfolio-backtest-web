@@ -3,18 +3,11 @@
 //! wasm engine, which has no separate single-run entry point, so this is what makes that equal to the former runs.
 //! Checked on every case of `vectors/invariants/cases.json` (152 cases, successes and refusals) and the golden vectors.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+mod common;
 
 use pbl_engine::{
-    BacktestOptions, BacktestOutcome, Dataset, Portfolio, PreparedDataset, compare_backtests,
-    run_backtest,
+    BacktestOptions, BacktestOutcome, Portfolio, PreparedDataset, compare_backtests, run_backtest,
 };
-use serde_json::Value;
-
-fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 fn same(label: &str, prepared: &PreparedDataset, portfolio: &Portfolio, options: &BacktestOptions) {
     let single = run_backtest(prepared, portfolio, options);
@@ -47,57 +40,20 @@ fn same(label: &str, prepared: &PreparedDataset, portfolio: &Portfolio, options:
 
 #[test]
 fn a_comparison_of_one_equals_a_single_run_on_the_invariant_cases() {
-    let path = workspace_root().join("vectors/invariants/cases.json");
-    let suite: Value = serde_json::from_str(&fs::read_to_string(path).expect("cases.json"))
-        .expect("cases.json is JSON");
-    let mut prepared = std::collections::BTreeMap::new();
-    for (id, doc) in suite["datasets"].as_object().expect("datasets") {
-        let dataset: Dataset = serde_json::from_value(doc.clone()).expect("dataset");
-        prepared.insert(
-            id.clone(),
-            PreparedDataset::from_dataset(&dataset).expect("valid dataset"),
-        );
-    }
-    let cases = suite["cases"].as_array().expect("cases");
+    let cases = common::invariant_cases();
     assert!(cases.len() >= 152);
-    for case in cases {
-        let id = case["id"].as_str().expect("id");
-        let portfolio: Portfolio =
-            serde_json::from_value(case["portfolio"].clone()).expect("portfolio");
-        let options: BacktestOptions =
-            serde_json::from_value(case["options"].clone()).expect("options");
-        let dataset = &prepared[case["dataset"].as_str().expect("dataset id")];
-        same(id, dataset, &portfolio, &options);
+    for case in &cases {
+        same(&case.label, &case.prepared, &case.portfolio, &case.options);
     }
 }
 
 #[test]
 fn a_comparison_of_one_equals_a_single_run_on_the_golden_vectors() {
-    let dir = workspace_root().join("vectors/golden");
-    let mut checked = 0;
-    for entry in fs::read_dir(dir).expect("golden dir") {
-        let path = entry.expect("entry").path();
-        if path.extension().is_none_or(|e| e != "json") {
-            continue;
-        }
-        let vector: Value = serde_json::from_str(&fs::read_to_string(&path).expect("vector"))
-            .expect("vector is JSON");
-        // A vector whose dataset is refused has nothing to compare; the golden suite covers that.
-        let Ok(dataset) = serde_json::from_value::<Dataset>(vector["dataset"].clone()) else {
-            continue;
-        };
-        let Ok(prepared) = PreparedDataset::from_dataset(&dataset) else {
-            continue;
-        };
-        let Ok(portfolio) = serde_json::from_value::<Portfolio>(vector["portfolio"].clone()) else {
-            continue;
-        };
-        let Ok(options) = serde_json::from_value::<BacktestOptions>(vector["options"].clone())
-        else {
-            continue;
-        };
-        same(&path.display().to_string(), &prepared, &portfolio, &options);
-        checked += 1;
+    // A vector whose dataset is refused has nothing to compare; the golden suite covers that.
+    let cases = common::golden_cases().cases;
+    for case in &cases {
+        same(&case.label, &case.prepared, &case.portfolio, &case.options);
     }
+    let checked = cases.len();
     assert!(checked >= 25, "only {checked} golden vectors were checked");
 }
