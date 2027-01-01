@@ -65,7 +65,8 @@ interface Bounds {
 /** Deeper bounds take minutes: PBL_EXPLORE=others,requests runs every start with them (by hand). */
 const DEEPER = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.PBL_EXPLORE?.split(',').map(Number)
 export const BOUNDS: Bounds = { others: DEEPER?.[0] ?? 1, requests: DEEPER?.[1] ?? 4, inFlight: 2 }
-export const TIMEOUT_MS = DEEPER ? 3_600_000 : 120_000
+/** About twice the slowest CI run seen (164 s, by the speed of the runner); a search that hangs still ends. */
+export const TIMEOUT_MS = DEEPER ? 3_600_000 : 300_000
 
 type InFlight = World['net'][number]
 
