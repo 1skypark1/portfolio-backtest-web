@@ -258,30 +258,42 @@ test('a split of the Python tests that fails does not pass with no test run', ()
   for (const [name, source] of [['ci.yml', ci], ['land.yml', landWf]]) assert.match(source, guard, name)
 })
 
-test('CI pins the tool versions that ops/ names', () => {
+test('ci.yml and land.yml pin the tool versions that ops/ names', () => {
   const versions = read('tool-versions.sh')
-  const gitleaks = versions.match(/^gitleaks_version=(\S+)$/m)[1]
-  const cargoDeny = versions.match(/^cargo_deny_version=(\S+)$/m)[1]
-  const shellcheck = read('ops.test.mjs').match(/const shellcheckVersion = '([^']+)'/)[1]
-  const bindgen = read('../tools/build-wasm.mjs').match(/WASM_BINDGEN_VERSION = '([^']+)'/)[1]
+  const pins = {
+    gitleaks: versions.match(/^gitleaks_version=(\S+)$/m)[1],
+    shellcheck: read('ops.test.mjs').match(/const shellcheckVersion = '([^']+)'/)[1],
+    'cargo-deny': versions.match(/^cargo_deny_version=(\S+)$/m)[1],
+    'wasm-bindgen-cli': read('../tools/build-wasm.mjs').match(/WASM_BINDGEN_VERSION = '([^']+)'/)[1],
+  }
   const escapeDots = (v) => v.replace(/\./g, '\\.')
-  const secrets = job(ci, 'secrets')
-  assert.match(secrets, new RegExp(`releases/download/v${escapeDots(gitleaks)}/gitleaks_${escapeDots(gitleaks)}_linux_x64\\.tar\\.gz`))
-  assert.match(secrets, /echo "[0-9a-f]{64} {2}\$tarball" \| sha256sum -c -/)
-  assert.match(secrets, new RegExp(`key: pbl-tool-cache-gitleaks-${escapeDots(gitleaks)}$`, 'm'))
-  const linux = job(ci, 'linux')
-  assert.match(linux, new RegExp(`releases/download/v${escapeDots(shellcheck)}/shellcheck-v${escapeDots(shellcheck)}\\.linux\\.x86_64\\.tar\\.xz`))
-  assert.match(linux, /echo "[0-9a-f]{64} {2}\$tarball" \| sha256sum -c -\n\s+mkdir -p "\$RUNNER_TEMP\/shellcheck"/)
-  assert.match(linux, new RegExp(`grep -qx 'version: ${escapeDots(shellcheck)}'`))
-  assert.match(linux, /echo "\$RUNNER_TEMP\/shellcheck" >> "\$GITHUB_PATH"/)
-  assert.match(linux, new RegExp(`key: pbl-tool-cache-shellcheck-${escapeDots(shellcheck)}$`, 'm'))
-  // The PATH entry exists before the tool tests, which require this shellcheck.
-  const shellcheckAt = linux.indexOf('name: shellcheck ')
-  const toolsAt = linux.indexOf('npm run test:tools')
-  assert.ok(shellcheckAt >= 0 && toolsAt > shellcheckAt)
-  assert.match(linux, new RegExp(`tool: cargo-deny@${escapeDots(cargoDeny)},wasm-bindgen-cli@${escapeDots(bindgen)}$`, 'm'))
-  // A pinned tool that is missing fails the step instead of building from source.
-  assert.match(linux, /fallback: none/)
+  const gitleaks = escapeDots(pins.gitleaks)
+  const shellcheck = escapeDots(pins.shellcheck)
+  // Each file with its job that runs the tool tests.
+  for (const [file, source, toolJob] of [['ci.yml', ci, 'linux'], ['land.yml', landWf, 'tools']]) {
+    const secrets = job(source, 'secrets')
+    assert.match(secrets, new RegExp(`releases/download/v${gitleaks}/gitleaks_${gitleaks}_linux_x64\\.tar\\.gz`), file)
+    assert.match(secrets, /echo "[0-9a-f]{64} {2}\$tarball" \| sha256sum -c -/, file)
+    assert.match(secrets, new RegExp(`key: pbl-tool-cache-gitleaks-${gitleaks}$`, 'm'), file)
+    const tools = job(source, toolJob)
+    assert.match(tools, new RegExp(`releases/download/v${shellcheck}/shellcheck-v${shellcheck}\\.linux\\.x86_64\\.tar\\.xz`), file)
+    assert.match(tools, /echo "[0-9a-f]{64} {2}\$tarball" \| sha256sum -c -\n\s+mkdir -p "\$RUNNER_TEMP\/shellcheck"/, file)
+    assert.match(tools, new RegExp(`grep -qx 'version: ${shellcheck}'`), file)
+    assert.match(tools, /echo "\$RUNNER_TEMP\/shellcheck" >> "\$GITHUB_PATH"/, file)
+    assert.match(tools, new RegExp(`key: pbl-tool-cache-shellcheck-${shellcheck}$`, 'm'), file)
+    // The PATH entry exists before the tool tests, which require this shellcheck.
+    const shellcheckAt = tools.indexOf('name: shellcheck ')
+    const testsAt = tools.indexOf('npm run test:tools')
+    assert.ok(shellcheckAt >= 0 && testsAt > shellcheckAt, file)
+    // No other line of the file (a step name, a path) names another version of the two.
+    for (const [text, tool, version] of source.matchAll(/(gitleaks|shellcheck)[ _-]v?(\d+\.\d+\.\d+)/g)) assert.equal(version, pins[tool], `${file}: ${text}`)
+    // Every job that installs prebuilt tools. cargo-nextest is in land.yml only, so nothing else names its version.
+    const installs = [...source.matchAll(/^ +tool: (.*)$/gm)].flatMap((m) => m[1].split(',')).map((t) => t.split('@'))
+    for (const tool of ['cargo-deny', 'wasm-bindgen-cli']) assert.ok(installs.some(([name]) => name === tool), `${file}: ${tool}`)
+    for (const [tool, version] of installs) if (tool !== 'cargo-nextest') assert.equal(version, pins[tool], `${file}: ${tool}`)
+    // A pinned tool that is missing fails the step instead of building from source.
+    assert.equal(source.match(/^ +fallback: none$/gm).length, source.match(/uses: taiki-e\/install-action@/g).length, file)
+  }
 })
 
 // The data-gate workflow: its shell runs here with the real ops/paths.sh and a stub `gh`; its jq filters run on sample JSON.
