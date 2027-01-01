@@ -508,9 +508,10 @@ function saidOf(first: StateProps['first'], { orders, left, due }: Orders): Said
       return { tone: 'plan', title: orders ? (left === null ? `주문 ${orders.legs.length}건` : `남은 주문 ${left}건`) : '계획 있음', detail: due }
     case 'executing':
       return { tone: 'executing', title: '실행 중', detail: '모든 다리가 묶였습니다.' }
+    case 'neverReadOver':
+      return { tone: 'idle', title: '할 일 없음', detail: todays(first.current, '') }
     case 'neverRead':
-      // Never read: the data is not only old. With a plan of today that is over, its words stay as for any account.
-      if (first.current) return first.old ? OLD : { tone: 'idle', title: '할 일 없음', detail: todays(first.current, '') }
+      // Never read: the data is not only old.
       return { tone: first.old ? 'stale' : 'idle', title: '계좌를 아직 읽지 못함', detail: 'Mac이 켜져 있고 연결됐는지 확인하세요.' }
     case 'unweighed':
       return { tone: 'unknown', title: '비중을 알 수 없음', detail: first.ranged ? '범위 안인지 판정할 수 없습니다.' : NO_PLAN_TO_LOOK_AT }

@@ -88,6 +88,7 @@ function lineOf(current: HomeNow, now: Date): Line {
     case 'idle':
       return { state: 'idle', ...STATE_TEXT.idle }
     case 'neverRead':
+    case 'neverReadOver':
     case 'unweighed':
     case 'staleUnweighed':
       return quiet(WEIGHTS_UNKNOWN)

@@ -44,13 +44,15 @@ export type HomeNow =
   | { kind: 'plan' | 'short'; plan: Plan }
   | { kind: 'executing' }
   // From here on nothing is to be placed. `current` is today's plan where there is one: it is over.
-  /** The account has never been read. The gateway calls such values old too (`old`). */
-  | { kind: 'neverRead'; current: Plan | null; old: boolean }
+  /** No plan today and the account has never been read. The gateway calls such values old too (`old`). */
+  | { kind: 'neverRead'; old: boolean }
+  /** Never read and not called old, with a plan of today that is over. */
+  | { kind: 'neverReadOver'; current: Plan }
   /** No plan today, and the weights are not known. */
   | { kind: 'unweighed'; ranged: boolean }
   /** The values are old and the weights are known; `out` of them are outside their ranges. */
   | { kind: 'stale'; out: number }
-  /** The values are old and, with a plan of today that is over, the weights are not known. */
+  /** The values are old and, with a plan of today that is over, the weights are not known (never read, too). */
   | { kind: 'staleUnweighed' }
   /** Nothing to do, and all that says so was read. */
   | { kind: 'idle'; current: Plan | null; ranged: boolean }
@@ -75,7 +77,10 @@ export function homeNow({ status, taken, account, plan, checkCode, unsure = fals
   const why = blockedText(data?.positions ?? null, checkCode)
   if (why !== null) return { kind: 'blocked', why }
   if (!data) return { kind: 'quiet', current, weights: account.status === 'error' ? 'failed' : 'loading', kept: false }
-  if (data.asOf === null) return { kind: 'neverRead', current, old: data.stale }
+  if (data.asOf === null) {
+    if (!current) return { kind: 'neverRead', old: data.stale }
+    return data.stale ? { kind: 'staleUnweighed' } : { kind: 'neverReadOver', current }
+  }
   const values = homeValues(data)
   if (!values.weights) {
     // Weights that are not known cannot say that all is well, old or not.
