@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2027-01-01 · 은퇴 나이 탐색의 워커를 탐색 module 안에 숨긴다 (#236)
+
+- 새 `src/engine-client/search.ts`: 화면은 데이터셋·계획·옵션을 주고 답(`ok`·`stale`·`failure`)의 약속과 `cancel`을 받는다. 워커 수, 나눠 세기, 채널, 중단, 지우기는 안에 있다. 시나리오 비교는 첫 탐색 워커를 `searchWorkerForecasts`로만 쓴다. `getSearchClient`·`getSearchPool`은 없앴다.
+- 쓰지 않는 `useComparisonRun`을 지웠고 `engine-client/README.md`의 UI, 채널, 메시지, 탐색 워커 설명과 캐시 주석을 지금 코드에 맞췄다. `check:data`의 나눈 길 대조는 `createSearchWorkers`를 지난다.
+- 검사: `src/engine-client`·`src/features/forecast` vitest 626건 통과, 41건 건너뜀(실제 데이터와 `check:data` 전용 사례), typecheck 통과, 합성 데이터 대조 3건, `ops/ci-workflow.test.mjs` 31건 통과. 첫 워커만 지우게 바꾸면 2건이 실패했다(되돌림).
+- 시간(실제 시장 데이터, 지어낸 계획, 앞 `c79834f0`과 번갈아 5회): 첫 결과 뒤 탐색 표시의 중앙값 2302ms → 2302ms, 계획을 바꾼 뒤 탐색 2681ms → 2685ms. 느려지지 않았다(값은 #236).
+- 독립 검토(`data-auditor`): 차단 없음. 선택 1건(캐시 설명)을 고쳤다.
+- 보지 못한 것: 브라우저에서의 로그아웃과 취소, 실제 iPhone.
+
 ## 2027-01-01 · 나눠 센 은퇴 나이 탐색의 마무리를 Rust가 한다 (#235)
 
 - 워커 여럿이 센 조각의 합산, 기준 비교, 가장 이른 나이, 95% 구간을 Rust(`finish_search_shards`, wasm `finishSearch`)가 한다. 단일 길과 같은 함수를 지난다. TypeScript의 사본은 지웠다. 결과의 값과 모양, 경로 수, 씨앗, 화면의 말은 바꾸지 않았다.

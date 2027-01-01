@@ -1,7 +1,8 @@
 // Computes the scenarios of the plan beside the base plan, after it (CONTRACT 10.10). A first request gives their figures
 // while the base plan's retirement ages are still being searched; a second one, after that search, adds their retirement
 // ages. The second runs on the search's first Worker, where the two take turns. A search that was split over several
-// Workers left that engine's cache empty, so it counts the base plan again; one that ran there whole is not repeated.
+// Workers does not fill that engine's cache, so it counts the base plan again unless an earlier comparison left it there;
+// a search that ran there whole is not repeated.
 
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
 import { FORECAST_CHANNEL, getForecastClient, searchWorkerForecasts, type EngineClient } from '../../engine-client'
