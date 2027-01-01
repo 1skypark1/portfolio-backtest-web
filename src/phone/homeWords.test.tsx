@@ -6,11 +6,13 @@
 // A whole cross of the inputs is mostly one card again, so each section crosses only what can change one:
 //   - a halt that is read comes first: only the account's age and read and the plan change its card, not its positions or
 //     the check code. A halt also taken draws the same (homeTaken.test.tsx).
-//   - a halt that was taken comes next: one card on a phone, whatever the account, the plan and the code say.
+//   - a halt that was taken comes next: on a phone neither the code nor what the account and the plan hold changes the
+//     card, only whether one of the two has answered. Where neither has and the status read failed, the card says what
+//     failed instead of asking to try again, so a phone also crosses those two while they are loading or failed.
 //   - under an open plan, or a plan that is not read, nothing of the weights or the code is said. A refused code and a
 //     Korean target are kept among them, so that a plan they hid would show.
 //   - with no plan, or one that is over, every account is crossed with every code.
-// The phone's section is drawn about 1,800 times and the wide one about 700 (2027-01-01).
+// A phone's card is drawn 1,978 times and the wide one 592 (2027-01-01).
 
 import { renderToString } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -273,7 +275,8 @@ describe('what each home says there is to do', () => {
   afterAll(() => void vi.useRealTimers())
 
   it('on a phone', async () => {
-    const reads = table(sections(phoneFailed, pick(phoneFailed, 'all', 'status', 'statusOut', 'plan', 'account', 'nothing'), phoneAgain, pick(phoneAgain, 'status over all failed', 'all over status failed')), phone)
+    const unanswered: Section<PhoneRead> = { title: 'a halt that was taken, with neither the account nor the plan answered', statuses: ['running'], accounts: ['loading', 'failed'], plans: ['loading', 'failed'], codes: ['ok'], reads: phoneFailed, halts: ['reading', 'unreadable'] }
+    const reads = table([...sections(phoneFailed, phoneFailed, phoneAgain, pick(phoneAgain, 'status over all failed', 'all over status failed')), unanswered], phone)
     await expect(reads).toMatchFileSnapshot('./__fixtures__/homeWords.phone.txt')
   }, SLOW_RUNNER)
 
