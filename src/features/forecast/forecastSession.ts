@@ -143,8 +143,9 @@ export class ForecastSession {
           this.set({ outcome: { status: 'refused', failure: outcome }, elapsedMs })
           return
         }
-        this.set({ outcome: { status: 'ok' }, last: { result: outcome, plan }, elapsedMs })
+        // armed before anyone is told, so that whatever takes this back also takes the timer
         if (!answers(this.snapshot.searched, key, dataset)) this.timer = setTimeout(() => this.search(asked, plan), DEBOUNCE_MS)
+        this.set({ outcome: { status: 'ok' }, last: { result: outcome, plan }, elapsedMs })
       },
       (error: unknown) => {
         if (round === this.round) this.set({ outcome: { status: 'failed', message: messageOf(error) } })

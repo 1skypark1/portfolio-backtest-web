@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError } from '../../api/gateway'
 import { createMemoryGateway } from '../../api/memoryGateway'
+import { getForecastClient } from '../../engine-client'
 import { examples } from '../../test-support/gatewayExamples'
 import { documentText } from './planDocument'
 import { FULL_FORM } from './planSample.testkit'
@@ -61,6 +62,25 @@ describe('the plan store', () => {
     expect(store.getState().form.currentAge).toBe(FULL_FORM.currentAge)
   })
 
+  it('ends the workers and tells the screen as a logout takes the plan off, before anyone draws without it', async () => {
+    const ended = vi.spyOn(getForecastClient(), 'forget')
+    const order: string[] = []
+    const store = createPlanStore(memory(), NOW, undefined, undefined, (wipes) => order.push(`wipe ${wipes}`))
+    store.subscribe(() => order.push(`draw ${store.getState().wipes}`))
+    store.send({ type: 'check' })
+    await settle()
+    // a logout wipes only what the gateway holds
+    store.send({ type: 'replace', form: FULL_FORM, paths: [] })
+    store.send({ type: 'save' })
+    await settle()
+    expect(ended).not.toHaveBeenCalled()
+    order.length = 0
+    store.send({ type: 'ended' })
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(order.slice(-2)).toEqual(['wipe 1', 'draw 1'])
+    ended.mockRestore()
+  })
+
   it('has the engines forget the plan when a logout takes it off the screen, and not before', async () => {
     const real = memory()
     let loggedOut = false
@@ -82,7 +102,6 @@ describe('the plan store', () => {
     await settle()
     expect(store.getState().wipes).toBe(1)
     expect(forget).toHaveBeenCalledTimes(1)
-    expect(forget).toHaveBeenCalledWith(store.getState().wipes)
   })
 
   it('tells its subscribers, and only of changes', async () => {

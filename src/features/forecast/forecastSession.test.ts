@@ -323,6 +323,8 @@ describe('a search that fails', () => {
   it('says nothing about any other plan', async () => {
     const s = await failedB()
     s.show(ready('C'))
+    // one worker stopping leaves the others counting `B`: the change takes them back
+    expect(s.searches[1]!.cancelled).toBe(true)
     expect(s.states()).toEqual(['computing', 'stale'])
     await s.firsts[2]!.answer(firstReply('C'))
     await s.wait()
@@ -352,7 +354,8 @@ describe('a search that fails', () => {
 })
 
 describe('a log out', () => {
-  const kept = (s: Screen) => JSON.stringify(s.session.getSnapshot())
+  // everything the session holds, not only what it hands out
+  const kept = (s: Screen) => JSON.stringify(s.session)
 
   for (const [when, upTo, running] of [
     ['the first result is on its way', async () => {}, false],
