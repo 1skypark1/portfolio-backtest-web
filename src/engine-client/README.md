@@ -20,7 +20,7 @@ UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진�
 | `search.ts` | 은퇴 나이 탐색과 그 워커. 화면은 데이터셋·계획·옵션을 주고 답(`ok`·`stale`·`failure`)의 약속과 `cancel`을 받는다(`searchRetirementAges`). 워커 수, 나눠 세기, 채널, 중단, `forget`은 여기 안에 있다. 시나리오 비교에는 첫 탐색 워커를 `searchWorkerForecasts`로만 내준다 |
 | `scenarios/` | 손으로 계산한 시나리오 테스트(밴드, 달력, 비용, 현금흐름, 선행 편향, 지표, 모드, 회귀, 실제 데이터). TS 엔진 때 쓰던 것을 엔진 호출만 wasm으로 바꿔 그대로 돌린다(`src/test-support/engine.ts`). 실제 배포물(wasm)과 JSON·시계열 경계까지 함께 검증한다 |
 
-UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(화면이 읽는 `BacktestView`), `useBacktest.ts`(얇은 훅), 비중 탐색 패널(`components/ExplorePanel.tsx`, 채널 `explore`), 신뢰도 패널의 SCHD 민감도(`lib/reliability.ts`의 `computeSensitivity`, 채널 `sensitivity`), 전망의 `features/forecast/forecastSession.ts`(React 밖 세션: 첫 결과, 그 뒤의 은퇴 나이 탐색, 답마다 상태 하나), `useForecastAnswers.ts`(세션을 읽고 시나리오 비교 `useScenarios`를 잇는 한 곳)이다.
+UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(화면이 읽는 `BacktestView`), `useBacktest.ts`(얇은 훅), 비중 탐색 패널(`components/ExplorePanel.tsx`, 채널 `explore`), 신뢰도 패널의 SCHD 민감도(`lib/reliability.ts`의 `computeSensitivity`, 채널 `sensitivity`), 전망의 `features/forecast/forecastSession.ts`(React 밖 세션: 첫 결과, 그 뒤의 은퇴 나이 탐색, 첫 결과 뒤의 비교 숫자와 탐색 뒤의 비교 나이, 답마다 상태 하나), `useForecastAnswers.ts`(세션에 화면의 입력을 넘기고 세 답을 읽는 얇은 훅)이다.
 
 ## wasm 경계
 

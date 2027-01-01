@@ -22,7 +22,7 @@
 
 **목표 변경 취소를 한 module이 맡기([명세 #224](https://github.com/1skypark1/portfolio-backtest-web/issues/224)):** 티켓(#233, #234)과 전체 검토의 수정이 모두 `develop`에 있고 아직 설치하지 않았다. 취소의 순서는 `src/phone/flight.ts`가 맡고, 두 화면은 `src/phone/useTargetCancel.ts` 하나로 확인을 열고 닫고 결과를 말한다. 실제 iPhone에서는 아직 보지 못했다.
 
-**전망의 계산을 세션 하나가 맡기([명세 #226](https://github.com/1skypark1/portfolio-backtest-web/issues/226)):** 첫 결과와 은퇴 나이 탐색은 `src/features/forecast/forecastSession.ts`가 맡는다(#238, 아직 설치하지 않았다). 순서, 300ms 기다림, 중단, 늦은 답, 지우기를 갖고 답마다 상태 하나를 주며, 계산할 수 없는 은퇴 나이는 「찾는 중」이 아니라 「계산할 수 없습니다」다. 시나리오 비교는 아직 `useScenarios`이고 #239가 옮긴다. 실제 iPhone에서는 아직 보지 못했다.
+**전망의 계산을 세션 하나가 맡기([명세 #226](https://github.com/1skypark1/portfolio-backtest-web/issues/226)):** 첫 결과, 은퇴 나이 탐색, 시나리오 비교의 숫자와 나이를 `src/features/forecast/forecastSession.ts`가 맡는다(#238, #239, 아직 설치하지 않았다). 순서, 300ms 기다림, 중단, 늦은 답, 지우기를 갖고 세 답에 상태 하나씩을 주며, 화면은 읽기만 한다. 계산할 수 없는 은퇴 나이는 「찾는 중」이 아니라 「계산할 수 없습니다」다. 실제 iPhone에서는 아직 보지 못했다.
 
 **스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켜며(#179), 살아나지 못하면 Mac과 폰에 알린다(#180, #195, CONTRACT §8.13 N7). `m6-install-12`의 지킴이는 실제 Mac에서 서비스를 켜지 못했고(launchd가 plist 사본을 거절), #200에서 고쳐 `m6-install-13`으로 설치했다(2026-12-27). 그 설치에서 지킴이가 cron에서 서비스를 켰다(기록: 16:48:00 `state=down action=bootstrap`, 16:49:01 `state=up`). 결과 블록에 "터미널에 묶였음"이 없다. 시험 알림은 Mac과 폰 모두 보낸 것으로 기록됐다. 소유자가 알림을 실제로 보았는지는 [#181](https://github.com/1skypark1/portfolio-backtest-web/issues/181)에서 확인한다. 다음 설치도 [`ops/upgrade.sh <태그> --test-alerts`](m6/runbook.md#6-1-업그레이드)로 한다.
 

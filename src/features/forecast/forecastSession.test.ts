@@ -415,6 +415,20 @@ describe('a log out', () => {
     })
   }
 
+  it('lets no late failure put the plan back', async () => {
+    const s = screen()
+    s.show(ready('secret', 'secretScenario'))
+    await agesAsked(s)
+    s.show(ready('secret', 'secretOther'))
+    await s.wait()
+    s.session.wipe(1)
+    const emptiedSnapshot = s.session.getSnapshot()
+    await s.figures[1]!.fail('늦은 실패')
+    await s.ages[0]!.fail('늦은 실패')
+    expect(s.session.getSnapshot()).toBe(emptiedSnapshot)
+    expect(kept(s)).not.toContain('secret')
+  })
+
   it('is drawn by the render that empties the form, before the session is told', async () => {
     const s = await comparedA()
     const after = s.render(emptied, { wipes: 1 })
@@ -684,6 +698,18 @@ describe('a comparison that is taken back', () => {
     expect(s.aborted).toEqual([])
     await s.figures[0]!.answer(compareReply('late'))
     expect(s.compared()).toEqual({ state: 'computing', last: null })
+  })
+
+  it('hears no late failure of a request it took back', async () => {
+    const s = await countingAges()
+    s.show(ready('A', 's2'))
+    await s.wait()
+    s.show(ready('A', 's3'))
+    await s.wait()
+    await s.figures[2]!.fail('지금의 이유')
+    await s.figures[1]!.fail('숫자의 늦은 이유')
+    await s.ages[0]!.fail('나이의 늦은 이유')
+    expect(s.compared()).toMatchObject({ state: 'stale', error: '지금의 이유' })
   })
 
   it('has nothing to stop once the ages are in', async () => {
