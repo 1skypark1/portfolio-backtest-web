@@ -2,6 +2,11 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2027-01-02 · `m6-install-16` 설치
+
+- 릴리스 전 확인을 통과한 `m6-install-16`(`8df477e1`)을 소유자가 `ops/upgrade.sh`로 설치했다. 설치 확인 다섯 항목 PASS, 거래 정지 아님, 장부 정상, 대사 이상 없음. `main`을 이 태그로 옮겼다.
+- 릴리스 전 확인에서 건너뛴 것: pytest 30개, e2e 1개, 실제 데이터 검사 4개(새 클론에는 실제 데이터가 없다). vitest의 건너뛴 수는 로그를 지우기 전에 적어 두지 못했다.
+
 ## 2027-01-02 · `land.yml`의 도구 버전도 시험이 보고, 미룬 후보를 적는다 (#228)
 
 - `ops/ci-workflow.test.mjs`의 버전 시험이 `ci.yml`과 `land.yml`을 함께 본다. 작업마다 설치하는 도구와 버전을 그대로 견주므로 `land.yml`의 wasm-bindgen 세 곳이 다 든다. `ops/`에 핀이 없는 `cargo-nextest`는 `docs/harness/ci.md`에 적힌 버전과 견준다. gitleaks와 shellcheck의 해시는 두 파일이 같은지 본다. 워크플로 파일은 고치지 않았다.
