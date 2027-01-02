@@ -10,8 +10,11 @@ export const REFUSED_TEXT = '설정이나 목표가 거절되었습니다. 목�
 /** The code of the last check, from the first page of its log. */
 export const checkCodeOf = (page: LogPage): string => page.items[0]?.code ?? 'OK'
 
-/** A Korean listing has a digit in its symbol and a US ticker has none (§8.3). `untracked` is held but not in the target. */
+/** A Korean listing has a digit in its symbol and a US ticker has none (§8.3). */
+export const isKorean = (symbol: string): boolean => /\d/.test(symbol)
+
+/** `untracked` is held but not in the target. */
 export function blockedText(positions: readonly Position[] | null, checkCode: string | null): string | null {
-  if (positions?.some((p) => p.band !== 'untracked' && /\d/.test(p.symbol))) return KOREAN_TARGET_TEXT
+  if (positions?.some((p) => p.band !== 'untracked' && isKorean(p.symbol))) return KOREAN_TARGET_TEXT
   return checkCode === 'CONFIG_INVALID' ? REFUSED_TEXT : null
 }

@@ -1,5 +1,6 @@
 //! Issue #150: a Korean holding is quoted in won. The observation keeps the quote as the broker gave it, and every reader values
-//! it in dollars at the rate of the same observation. Issue #192: a fill has no rate, so the log leaves its won price out. Every symbol, price and quantity here is made up.
+//! it in dollars at the rate of the same observation. Issue #192: a fill has no rate, so the log leaves its won price out. Issue #194: a
+//! Korean fill is not compared with a close. Every symbol, price and quantity here is made up.
 
 mod common;
 
@@ -11,8 +12,9 @@ use pbl_account::money::Decimal;
 use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::api;
+use pbl_gateway::nytime::parse_rfc3339;
 use pbl_gateway::schedule::CheckKind;
-use pbl_toss_fake::{QuoteTime, Scenario};
+use pbl_toss_fake::{CandleSpec, Dec, QuoteTime, Scenario, timeutil};
 use serde_json::Value;
 
 fn micros(v: &Value) -> i128 {
@@ -197,4 +199,83 @@ async fn the_log_never_shows_a_won_price_as_dollars() {
     };
     assert_eq!(fill(&ids[0].0), "70000");
     assert_eq!(fill(&ids[1].0), "10000");
+}
+
+/// One Korean and one US fill by hand on the day of `T0`, then the check after that day's close with both closes readable.
+/// `seen` says whether a check saw the fills before the close too. Returns the Korean order's id.
+async fn a_korean_and_a_us_fill_past_the_close(seen: bool) -> (Harness, String) {
+    let h = mixed_account().await;
+    h.check(CheckKind::Regular).await;
+    h.advance(1_000);
+    let [korean, _] = [("005930", "69000"), ("SPY", "505")].map(|(symbol, price)| {
+        let id = h.ctl.inject_manual_order(symbol, "BUY", 1, price);
+        h.ctl.fill_order(&id, 1, price);
+        h.ctl.close_order(&id);
+        id
+    });
+    if seen {
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+    }
+
+    let evening = parse_rfc3339("2026-11-04T22:00:00.000Z").unwrap();
+    h.advance(evening.0 - h.clock_ms());
+    h.refresh_days();
+    let today = timeutil::ny_days(h.ctl.now_ms());
+    for (symbol, close) in [("005930", "70000"), ("SPY", "510")] {
+        let close = Dec::parse(close);
+        let rows = [timeutil::prev_weekday(today), today].map(|day| CandleSpec {
+            date: timeutil::fmt_date(day),
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: Dec::int(1_000),
+        });
+        h.ctl.set_candles(symbol, rows.to_vec());
+    }
+    h.check(CheckKind::PostClose).await;
+    (h, korean)
+}
+
+/// The Korean and the US fill's `closeDiffPct` in the log, and the mean of the summary.
+fn close_diffs(h: &Harness) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let log = api::log(&h.gw, Some("FILL_OBSERVED"), None);
+    let of = |symbol: &str| {
+        let rows = log["items"].as_array().unwrap();
+        let row = rows.iter().find(|r| r["symbol"] == symbol).unwrap();
+        row["closeDiffPct"].as_f64()
+    };
+    let mean = api::fills_summary(&h.gw)["meanCloseDiffPct"].as_f64();
+    (of("005930"), of("SPY"), mean)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_korean_fill_is_not_compared_with_a_close() {
+    // written again after the close, or written once by the first check that sees it
+    for seen in [true, false] {
+        let (h, korean) = a_korean_and_a_us_fill_past_the_close(seen).await;
+        // (505 - 510) / 510 = -98 bp; only the US fill has a difference, in the ledger as on the screen
+        assert_eq!(close_diffs(&h), (None, Some(-0.98), Some(-0.98)), "{seen}");
+        let core = h.gw.core.lock().unwrap();
+        let fill = core.view.fills.iter().find(|f| f.order_id == korean);
+        assert_eq!(fill.unwrap().event.diff_vs_close_bp, None, "{seen}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_difference_an_older_gateway_wrote_for_a_korean_fill_is_not_shown() {
+    let (h, korean) = a_korean_and_a_us_fill_past_the_close(true).await;
+    {
+        let mut core = h.gw.core.lock().unwrap();
+        let fill = core.view.fills.iter().find(|f| f.order_id == korean);
+        let mut old = fill.unwrap().event.clone();
+        old.diff_vs_close_bp = Some(-142);
+        let at = h.gw.clock.now();
+        core.commit(at, &Event::FillObserved(old)).unwrap();
+        // the ledger holds it: what is tested is that no answer gives it
+        let fill = core.view.fills.iter().find(|f| f.order_id == korean);
+        assert_eq!(core.view.close_diff_bp(fill.unwrap()), Some(-142));
+    }
+    assert_eq!(close_diffs(&h), (None, Some(-0.98), Some(-0.98)));
 }

@@ -665,12 +665,14 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                 _ => {}
             }
             // The ledger's price is in the symbol's own currency, and a row has no rate: a won price is left out, not sent as dollars.
+            // So is a close difference an older gateway wrote for a Korean fill: that close may be the day before's (R8, #194).
             if obj
                 .get("symbol")
                 .and_then(Value::as_str)
                 .is_some_and(is_won_symbol)
             {
                 obj.remove("priceUsd");
+                obj.remove("closeDiffPct");
             }
             items.push(item);
         }
@@ -732,16 +734,18 @@ pub fn fills_summary(gw: &Gateway) -> Value {
     } else {
         (diffs.iter().sum::<i64>() as f64 / diffs.len() as f64).round() / 100.0
     };
-    // the same against the day's close, over the fills that have one (the close exists only after the day's close, R8)
+    // the same against the day's close, over the fills that have one (the close exists only after the day's close, R8). A
+    // Korean fill is left out as in the log (#194).
     let close_diffs: Vec<i64> = v
         .fills
         .iter()
         .filter_map(|f| {
             let raw = v.close_diff_bp(f)?;
-            let sell = v
-                .orders
-                .get(&f.order_id)
-                .is_some_and(|o| o.side == Side::Sell);
+            let order = v.orders.get(&f.order_id);
+            if order.is_some_and(|o| is_won_symbol(&o.symbol)) {
+                return None;
+            }
+            let sell = order.is_some_and(|o| o.side == Side::Sell);
             Some(if sell { -raw } else { raw })
         })
         .collect();

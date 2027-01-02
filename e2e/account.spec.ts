@@ -1079,8 +1079,8 @@ test.describe('log', () => {
     const fill = (seq: number, extra: Record<string, unknown>) => ({ seq, at: '2000-01-03T14:35:00.000Z', kind: 'FILL_OBSERVED', code: 'OK', symbol: 'AAA', side: 'BUY', qty: 1, priceUsd: '10.01', diffPct: 0.1, ...extra })
     const manual = { ...fill(4, { closeDiffPct: -0.98 }), diffPct: undefined }
     const check = { seq: 5, at: '2000-01-03T14:35:00.000Z', kind: 'CHECK', code: 'MARKET_CLOSED', symbol: 'AAA', qty: 1, priceUsd: '10.00', diffPct: 0.1 }
-    gw.logPages = [{ items: [check, manual, fill(3, { closeDiffPct: 0.4 }), fill(2, { closeDiffPct: -0.3 }), fill(1, {})], next: null }]
-    gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.1, meanCloseDiffPct: 0.25, assumedSlipPct: 1 }
+    gw.logPages = [{ items: [check, manual, fill(3, { closeDiffPct: 0.4 }), fill(2, { closeDiffPct: -0.3 }), fill(1, {}), fill(0, { symbol: '005930', priceUsd: undefined })], next: null }]
+    gw.fills = { count: 5, since: '2000-01-03', meanDiffPct: 0.1, meanCloseDiffPct: 0.25, assumedSlipPct: 1 }
     await start(page, gw)
     await goTab(page, 'log')
     const rows = page.getByTestId('log-row')
@@ -1091,6 +1091,9 @@ test.describe('log', () => {
     await expect(rows.nth(3)).toContainText('종가 대비 −0.30%')
     await expect(rows.nth(3).locator('.tone-down')).not.toHaveCount(0)
     await expect(rows.nth(4)).toContainText('종가 전')
+    // A Korean fill is not compared with a close, so none is waited for (#194).
+    await expect(rows.nth(5)).toContainText('005930')
+    await expect(rows.nth(5)).not.toContainText('종가')
     await expect(page.getByTestId('fills-summary')).toContainText('종가 대비 평균 차이')
     await expect(page.getByTestId('fills-summary')).toContainText('+0.25%')
   })

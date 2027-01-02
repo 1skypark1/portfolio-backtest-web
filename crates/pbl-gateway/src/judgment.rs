@@ -45,7 +45,7 @@ use pbl_account::reconcile::{
     Baseline, BrokerOrder, Classified, PlanView, ReconcileInput, closed_query_from,
     first_reconcile, first_reconcile_due, missed_orders, plan_fully_matched, reconcile,
 };
-use pbl_account::snapshot::{OpenOrder, Side, Snapshot};
+use pbl_account::snapshot::{OpenOrder, Side, Snapshot, is_won_symbol};
 use pbl_account::target::Rule;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
@@ -433,7 +433,8 @@ impl CloseAsk {
 
 /// R8: the closes a fill can be compared with. A fill is asked for when its day has closed: a fill the ledger holds without a
 /// close difference, or one this check will record (the lists show more filled than the ledger knows). A broker that cannot
-/// answer leaves the field empty for now; the next check after the close asks again.
+/// answer leaves the field empty for now; the next check after the close asks again. A Korean symbol is never asked for: a
+/// fill's day is the New York date and its candle's the Korean one, so the close could be the day before's (issue #194).
 pub fn closes_to_ask(
     view: &dyn LedgerState,
     snapshot: &Snapshot,
@@ -448,6 +449,7 @@ pub fn closes_to_ask(
     for f in view.fills_awaiting_close(now) {
         if let (Some(o), Some(day)) = (view.order(&f.order_id), view.fill_day(f))
             && closed.contains(day)
+            && !is_won_symbol(&o.symbol)
         {
             symbols.insert(o.symbol.clone());
         }
@@ -458,7 +460,10 @@ pub fn closes_to_ask(
             .fills
             .get(&b.order_id)
             .and_then(|i| live_fill_day(b, i, now));
-        if b.filled_qty > known && day.is_some_and(|d| closed.contains(d)) {
+        if b.filled_qty > known
+            && day.is_some_and(|d| closed.contains(d))
+            && !is_won_symbol(&b.symbol)
+        {
             symbols.insert(b.symbol.clone());
         }
     }

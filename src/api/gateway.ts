@@ -107,7 +107,7 @@ export interface LogItem {
   qty?: number
   priceUsd?: string
   diffPct?: number
-  /** Against the close; the same sign as diffPct. Absent until the close is known. */
+  /** Against the close; the same sign as diffPct. Absent until the close is known, and always for a Korean symbol. */
   closeDiffPct?: number
 }
 
