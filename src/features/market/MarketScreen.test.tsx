@@ -54,6 +54,15 @@ describe('MarketView states', () => {
     expect(html).toContain('schemaVersion이 1이 아닙니다')
   })
 
+  it('says in one line that the last scheduled update failed, until newer data is there (#175)', () => {
+    const at = (failedAt: string | null) => renderToString(<MarketView again={again} state={ready([])} failedAt={failedAt} today={FRESH} />)
+    const html = at('2025-01-04T23:01:10Z')
+    expect(html).toContain('data-testid="market-update-failed"')
+    expect(html).toContain('데이터 업데이트가 실패했습니다(01/05 08:01). 이전 데이터입니다.')
+    for (const none of [null, '2025-01-02T23:01:10Z']) expect(at(none)).not.toContain('market-update-failed')
+    expect(renderToString(<MarketView again={again} state={{ status: 'empty' }} failedAt="2025-01-04T23:01:10Z" today={FRESH} />)).not.toContain('market-update-failed')
+  })
+
   it('says so when the file lists no market assets', () => {
     expect(renderToString(<MarketView again={again} state={ready([])} today={FRESH} />)).toContain('표시할 시장 자산이 없습니다')
   })

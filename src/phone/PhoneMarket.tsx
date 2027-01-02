@@ -18,10 +18,10 @@ import { summarizeMarketAsset, type MarketFile, type MarketRow, type MarketSerie
 import { BigNumber } from './BigNumber'
 import './market.css'
 
-export function PhoneMarket({ state, again, phone }: ComponentProps<typeof MarketView> & { phone: boolean }) {
-  if (!phone) return <MarketView state={state} again={again} />
+export function PhoneMarket({ state, again, failedAt, phone }: ComponentProps<typeof MarketView> & { phone: boolean }) {
+  if (!phone) return <MarketView state={state} again={again} failedAt={failedAt} />
   return (
-    <MarketFrame state={state} again={again} className="pmkt" phone>
+    <MarketFrame state={state} again={again} failedAt={failedAt} className="pmkt" phone>
       {(file) => <Lists file={file} />}
     </MarketFrame>
   )
