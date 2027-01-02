@@ -7,6 +7,8 @@
 - 점검이 국내 종목의 종가를 묻지 않아 새 체결에는 `diffVsCloseBp`가 없다. 옛 게이트웨이가 적은 값은 장부에 두고 `log`의 `closeDiffPct`와 `fills/summary`의 `meanCloseDiffPct`에서 뺀다. 기록 화면은 국내 체결에 「종가 전」도 쓰지 않는다. 까닭은 [결정](decisions.md)에 있다. 수량, 대사, 계획, 주문은 바꾸지 않았다.
 - 독립 검토(`data-auditor`의 지침을 읽은 새 컨텍스트, 읽기만): 차단 0. 국내 체결에 남던 「종가 전」과, 마감 뒤 처음 본 체결의 시험을 고쳤다.
 - 클라우드 세션에서 구현했다. GitHub에서 fmt, clippy, 시험의 컴파일과 화면 시험은 통과했고, Rust 시험은 돌지 못했다(`land.yml`의 cargo-nextest가 `pbl-engine::realdata`의 건너뜀 안내를 시험 목록으로 읽어 멈춘다. 실행 53263246467).
+- 2027-01-02에 이 Mac의 워크트리에서 `develop`을 합쳐 돌렸다(`npm run test:rust`): fmt와 clippy 통과, Rust 시험 1,179건 통과, 실패 0, ignored 0. 실제 데이터 검사 4개(`pbl-engine`의 `realdata`)는 워크트리라 건너뛰었다. `judgment.rs`의 두 조건을 빼면 `a_korean_fill_is_not_compared_with_a_close`가 실패하는 것도 확인했다.
+
 ## 2027-01-02 · 매일 업데이트가 실패하면 시장 탭이 말한다 (#175)
 
 - 소유자 결정: 시장 탭의 한 줄로 알리고 폰 알림은 보내지 않는다.
