@@ -213,6 +213,22 @@ describe('Home on the example answers', () => {
     })
   })
 
+  it.each([
+    ['only cash is held', []],
+    ['a held target symbol has no price', [{ symbol: 'BBB', qty: 3 }]],
+  ])('does not call a weight that was compared with nothing inside its range: %s (#241)', async (_name, others) => {
+    const gw = createMemoryGateway(examplesNoPlan)
+    const read = await gw.getAccount()
+    const nothing = { ...read.positions[0]!, qty: 0, priceUsd: '0.00', valueUsd: '0.00', weightPct: 0, targetPct: 50, lowerPct: 45, upperPct: 55, band: 'inside' }
+    gw.getAccount = async () => ({ ...read, bandRule: true, positions: [nothing, ...others.map((other) => ({ ...nothing, ...other }))] })
+    const html = await renderHome(gw)
+    const row = html.slice(html.indexOf('data-testid="position-row"'), html.indexOf('</li>', html.indexOf('data-testid="position-row"')))
+    expect(text(row)).toContain('범위 45.00%–55.00%')
+    expect(row).not.toMatch(/범위 안|inside/)
+    expect(html).not.toContain('data-state="idle"')
+    expect(banner(html)).not.toContain('할 일 없음')
+  })
+
   it('puts the target window\'s how-it-works sentences behind "?" and keeps what it filled in on the screen (#42)', async () => {
     const html = await renderHome(createMemoryGateway(examples))
     expect(html).toContain('목표 변경 설명')

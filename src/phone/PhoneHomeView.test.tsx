@@ -229,6 +229,18 @@ describe('the phone home', () => {
     })
   })
 
+  it.each([
+    ['only cash is held', []],
+    ['a held target symbol has no price', [{ symbol: 'BBB', qty: 3 }]],
+  ])('does not call a weight that was compared with nothing inside its range: %s (#241)', (_name, others) => {
+    const nothing = { ...account.positions[0]!, qty: 0, priceUsd: '0.00', valueUsd: '0.00', weightPct: 0, targetPct: 50, lowerPct: 45, upperPct: 55, band: 'inside' }
+    const html = home({ account: ready({ ...account, bandRule: true, positions: [nothing, ...others.map((other) => ({ ...nothing, ...other }))] }) })
+    expect(words(html)).toContain('허용 45–55%')
+    expect(html).not.toMatch(/, 범위 안"|data-band="inside"/)
+    expect(words(card(html))).not.toMatch(/범위 안입니다|할 일 없음/)
+    expect(html).not.toContain('data-state="idle"')
+  })
+
   it('never says nothing to do while the plan is read or could not be', () => {
     const reading = home({ account: { status: 'loading' }, plan: { status: 'loading' } })
     expect(reading).toContain('계좌를 읽는 중입니다.')

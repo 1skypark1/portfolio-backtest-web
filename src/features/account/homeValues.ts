@@ -46,12 +46,15 @@ export const priceKnown = (p: Position, values: HomeValues): boolean => !values.
 
 /**
  * What the weights say about having nothing to do, for an account whose weights are known (`homeValues`). `settled` is the
- * only ground for a green "nothing to do": every target weight is not old and is inside its range or is known to have
- * none. `out` counts the ones outside theirs.
+ * only ground for a green "nothing to do": every target weight is not old and is inside its range, as the gateway compared
+ * it, or is known to have none. `out` counts the ones outside theirs.
  */
 export function weightVerdict(account: Account): { out: number; settled: boolean } {
   const targets = account.positions.filter((p) => p.band !== 'untracked')
   const out = targets.filter((p) => p.band !== 'inside').length
-  const unsure = targets.some((p) => weightRange(account, p).kind === 'unknown')
+  const unsure = targets.some((p) => {
+    const { kind, verdict } = weightRange(account, p)
+    return kind !== 'none' && verdict === null
+  })
   return { out, settled: !account.stale && targets.length > 0 && out === 0 && !unsure }
 }
