@@ -20,6 +20,7 @@ scripts/validate_data.py      검증. 실패 시 exit 1
 scripts/verify_engine.py      Python 독립 계산기 ↔ Rust 엔진 대조(`pbl-engine`의 `run_cases`)(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 scripts/verify_forecast.py    Python 전망 계산기 ↔ 네이티브·WASM 엔진 대조(§10.20). 사례는 `vectors/forecast-crosscheck/cases.json`, 출력 `forecast_output_*.json`은 생성물, gitignore
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
+public/data/update-status.json 마지막 정기 업데이트의 결과와 끝난 시각(§9.5). gitignore
 public/data/market.json       시장 시계열(§9). 백테스트 데이터셋과 별개 파일. 로컬 모드 전용(§6), gitignore
 crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다. 모든 사례의 성공 기록은 `record`(=`extended`)를 되돌려 싣고 모든 카탈로그 필드를 가진다: 기존 키, `mddRecoveryDays`, `rebalances`(사건마다 `date`, `dateIndex`, `trigger`, `decisionDate`, `preWeights`, `preCashWeight`, `postWeights`, `postCashWeight`, `trades`(보유 자산 순서의 배열), `turnover`, `cost`, `tax`, `preValue`, `postValue`, `realizedGainKrw`, `taxKrw`. korea가 아니면 마지막 둘은 null이고 키는 있어야 한다), `taxEstimate`(korea가 아니면 null), `warningCodes`(정렬한 집합), `periodPartial`(`annualReturns`·`monthlyReturns` 각각 기간 키별 참/거짓), `rolling`(`3y`·`5y` 각각 `window`·`dates`·`cagr`·`volatility`). 대조는 엄격하다(해석 확정 19): 필수 필드가 없거나 카탈로그 밖 필드가 있으면 차이다. 얼린 TS 기록만 `--engine-legacy ts-2026-11-05`로 이름 지어 면제한다. 결과의 모든 필드는 이 기록에 들거나 `run_cases.rs`의 `RESULT_FIELDS`에 이유와 함께 "비교 안 함"으로 적혀 있어야 하며, 시험이 그 키 집합을 고정한다. `--full`은 결과 전체를 직렬화한 대로 `engine_output_rust_full.json`에 쓴다(호환 증거, 커밋하지 않음)
 crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitignore된 `src/wasm/pkg`를 만든다
@@ -1125,6 +1126,7 @@ interface MarketSeries {
 - 시장 단계는 승격된 `data/raw`를 읽고, 설정에 `fetch`가 있는 자산만 원천에서 받아 `data/market_raw/`에 쓴 뒤, `public/data/market.json`을 쓴다. 이 둘과 `data/reports/market_run.json` 말고는 쓰지 않는다. `data/normalized`, `data/raw`, `data/state`, `dataset.json`, `manifest.json`, `last_run.json`, 검증 결과는 읽기만 하거나 건드리지 않는다. 백테스트 승격은 `data/market_raw/`를 지우거나 바꾸지 않는다(`SYNCED_TREES`에 없다).
 - **직접 받기:** 자산마다 따로, 매번 시작일(`fetchStart`)부터 전체를 다시 받아 파일을 통째로 바꾼다(증분과 재작성 감지는 하지 않는다. 이 값은 백테스트 입력이 아니고 시장 검사가 값을 본다). 받기에 실패하면(원천 차단, 응답 이상, 빈 응답) 그 자산의 이전 캐시 파일을 그대로 두고 로그 한 줄과 `market_run.json`의 `fetch`(자산 id → `ok` 또는 오류 한 줄)에 남기며, 그 줄의 `check.reasons`에도 "원천에서 받지 못함" 사유를 더해 "확인 필요"로 만든다(이전 값은 그대로 싣는다). `fetch`가 있는 자산의 `check.ran` 맨 앞에는 `fetch`가 들어간다. 캐시가 아직 없으면 `source` 검사가 "원천 파일이 없음"을 더하고, 캐시가 낡았으면 `freshness` 검사가 잡는다. 받은 이력의 첫 날이 이전 캐시의 첫 날보다 뒤로 밀렸으면(응답이 잘린 것) 받기 실패로 보고 이전 캐시를 둔다. 한계: 첫 날이 같고 중간이 비거나 끝이 짧아도 통째로 바꾼다. 휴장일을 모르므로 한국 연휴에는 `staleAfterTradingDays` 기본값 3이 거짓 경고를 낸다(코스피·코스닥은 7로 둔다). 다른 자산의 받기와 시장 단계 전체는 멈추지 않는다.
 - **시장 단계의 어떤 실패도(설정 오류, 읽기 오류, 쓰기 오류, 예기치 않은 예외) 백테스트 단계의 결과와 종료 코드를 바꾸지 않는다.** 실패가 아닌 중단(Ctrl-C, SIGTERM)은 다른 곳과 같이 그대로 전파되어 종료 코드가 바뀐다. 이때 백테스트 단계는 이미 승격을 마쳤고 `market.json`은 원자적으로 쓰이므로 파일은 이전 것이거나 새 것이다. 실패는 로그 한 줄과 `data/reports/market_run.json`(`status`, `error`, 시각)에만 남고, 이전 `market.json`은 그대로 남는다. 종료 코드는 백테스트 단계가 정한다.
+- **정기 업데이트의 결과(#175):** 매일 08:00의 실행(`ops/auto-update-run.sh`)은 끝날 때 `public/data/update-status.json`에 `{ok, finishedAt}`을 쓴다(UTC, 원자적). `ok`는 종료 코드가 0인지다. 로그인 없이 제공되는 폴더라 이유는 적지 않는다(로그에 있다). 손으로 돌린 업데이트는 쓰지 않는다. 강제로 끝난 실행과 돌지 못한 날(Mac이 꺼져 있음)은 남지 않고, 종료 코드를 바꾸지 않는 시장 단계만의 실패도 `ok`다.
 - 이 단계의 한계: 시장 단계 자체가 만든 값이 틀려도 백테스트 데이터는 영향이 없지만, 반대로 백테스트 업데이트가 소유자 검토를 기다리며 멈춰 있는 동안에는 시장 시계열도 갱신되지 않는다.
 
 ### 9.6 화면의 경고
@@ -1132,6 +1134,7 @@ interface MarketSeries {
 - **확인 필요 줄:** `check.state`가 `needsReview`인 줄은 이름 칸에 "확인 필요: 사유"를, 현재가 칸 숫자 옆에 "확인 필요" 표시를 보인다(칸이 좁으면 표시 전체가 숫자 아래로 내려간다. 값을 비운 줄은 숫자가 없으므로 이름 칸에만). 사유는 `check.reasons`를 그대로 이어 붙인다. 폰(앱 폭 768 미만)은 사유에서 파일 이름을 빼고 적는다. 읽지 못한 파일은 폰에서 「시장 시계열 파일을 읽지 못했습니다.」 한 문장만 보인다(경로, 필드 이름, 코드 없이).
 - **지난 데이터 배너:** 가장 최근 기준일(값이 있는 자산 중 가장 늦은 마지막 `dates`)이 오늘보다 `staleAfterTradingDays`(파일의 기본값)를 넘게 지났으면 표 위에 "가장 최근 기준일 YYYY-MM-DD, N거래일 지남(기준 M거래일)"을 보인다. 늦지 않았을 때는 배너가 없다. 거래일 수는 §9.4의 정의(평일, 휴장일 포함)이고 오늘은 보는 시각의 UTC 날짜다. 값이 있는 자산이 없으면 배너는 없다(줄마다 이미 "확인 필요"다).
 - 줄의 `check`는 파일을 만든 시각에 판정한 것이고 배너는 보는 시각에 센다. 파일이 오래 다시 쓰이지 않으면 줄은 정상으로 보이는데 배너만 지난 날짜를 알릴 수 있다(배너가 우선이다).
+- **업데이트 실패 줄(#175):** `update-status.json`이 실패이고 그 시각이 `market.json`의 `generatedAt`보다 뒤면 표 위에 "데이터 업데이트가 실패했습니다(MM/DD HH:MM). 이전 데이터입니다."를 보인다(한국 시간). 파일이 없거나 쓸 수 없으면 아무것도 보이지 않고, 답을 받지 못하면 알던 것을 둔다. 폰 알림은 보내지 않는다.
 - **굳은 데이터 경고:** 기기 시계로 서버 파일의 생성 시각(`generatedAt`)부터 달력일 3일을 넘겼으면 화면 위에 "서버 데이터가 N일 전 것입니다"를 한 번 보인다. 이 경고에는 기준일을 쓰지 않는다. 직접 불러온 파일은 경고에서 제외한다.
 - 경고와 표시는 값을 그대로 보여 준다.
 

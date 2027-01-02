@@ -28,6 +28,8 @@
 
 **견주지 않은 비중([#241](https://github.com/1skypark1/portfolio-backtest-web/issues/241)):** 목표 종목의 평가액 합이 0이면(현금만 있거나 보유 종목의 시세를 모를 때) 두 홈이 「범위 안」과 초록 「할 일 없음」을 쓰지 않는다. `develop`에 있고 아직 설치하지 않았다. 실제 계좌로는 보지 못했다.
 
+**업데이트 실패 알림([#175](https://github.com/1skypark1/portfolio-backtest-web/issues/175)):** 매일 08:00의 업데이트가 실패하면 시장 탭 위에 한 줄로 나온다. 실행이 남기는 결과 파일을 화면이 읽는다(CONTRACT §9.5, §9.6). 폰 알림은 보내지 않는다(소유자 결정 2027-01-02). `develop`에 있고 화면은 아직 설치하지 않았다. 실제 Mac의 정기 실행으로는 보지 못했다.
+
 **스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켜며(#179), 살아나지 못하면 Mac과 폰에 알린다(#180, #195, CONTRACT §8.13 N7). `m6-install-12`의 지킴이는 실제 Mac에서 서비스를 켜지 못했고(launchd가 plist 사본을 거절), #200에서 고쳐 `m6-install-13`으로 설치했다(2026-12-27). 그 설치에서 지킴이가 cron에서 서비스를 켰다(기록: 16:48:00 `state=down action=bootstrap`, 16:49:01 `state=up`). 결과 블록에 "터미널에 묶였음"이 없다. 시험 알림은 Mac과 폰 모두 보낸 것으로 기록됐다. 소유자가 알림을 실제로 보았는지는 [#181](https://github.com/1skypark1/portfolio-backtest-web/issues/181)에서 확인한다. 다음 설치도 [`ops/upgrade.sh <태그> --test-alerts`](m6/runbook.md#6-1-업그레이드)로 한다.
 
 **앱 화면 새 체계([명세 #176](https://github.com/1skypark1/portfolio-backtest-web/issues/176), [방향](design/phone.md)):** 티켓이 모두 `develop`에 있다: 틀과 그래프(#182, #183), 홈(#184), 시장(#185), 백테스트(#186), 전망(#187), 내 메뉴와 기록(#188), 768 이상(#189), 명세 전체 검토의 수정(#197, #198), 전부터 있던 결함(#168, #169, #170, #191). 폰은 홈, 시장, 백테스트, 전망의 네 탭이고 모든 탭에 내 메뉴가 있다. `m6-install-13`으로 설치했다([#174](https://github.com/1skypark1/portfolio-backtest-web/issues/174)). 명세는 닫았다(소유자 2026-12-29). 실제 iPhone(상단·하단 안전 영역, 홈 화면 앱, 알림을 눌러 여는 동작, VoiceOver), iPad·Mac Safari, 실제 계좌로는 아직 보지 못했고 [#164](https://github.com/1skypark1/portfolio-backtest-web/issues/164)에서 본다.
@@ -38,7 +40,7 @@
 
 **국내 종목의 평가액([#150](https://github.com/1skypark1/portfolio-backtest-web/issues/150)):** 국내 종목은 관측의 환율로 바꾼 달러 값으로 평가액, 추이, 종목 줄에 들어간다. 옛 추이도 새 바이너리가 시작할 때 맞게 다시 계산된다. `m6-install-12`로 설치했다. 국내 종목의 체결가는 장부에 원화 그대로 있고, 기록 화면에는 가격 없이 나온다(#192). 국내 종목이 든 새 목표는 거절하고, 장부에 이미 있는 그런 목표로는 계획도 납입 미리보기도 내지 않는다([#190](https://github.com/1skypark1/portfolio-backtest-web/issues/190), 계약 §8.4 T1). 화면이 그 이유를 말한다(#184). 국내 체결은 종가와 견주지 않는다([#194](https://github.com/1skypark1/portfolio-backtest-web/issues/194), `develop`에 있고 아직 설치하지 않았다). 시세나 환율을 몰라 평가액을 낼 수 없으면 홈이 `$0.00`을 보인다(전과 같다).
 
-**공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)(로컬 병합 게이트를 없애고 PR 흐름으로)도 병합했다(2026-12-17). 남은 것: 이 Mac의 옛 이력과 원문이 남은 폴더 삭제(`~/Documents/pbl-private/`의 `old-git-*`와 작업 폴더, 남은 옛 워크트리 폴더). 절차서 11단계이고 되돌릴 수 없어 **며칠 써 본 뒤 소유자 승인**이 필요하다.
+**공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)(로컬 병합 게이트를 없애고 PR 흐름으로)도 병합했다(2026-12-17). Mac에 남은 옛 이력은 소유자가 지웠고 명세를 닫았다(2027-01-02).
 
 **push 전 유출 검사([#79](https://github.com/1skypark1/portfolio-backtest-web/issues/79)):** 병합했다(2026-12-17). pre-push 훅이 모든 브랜치와 태그의 새 커밋을 gitleaks와 저장소 밖 단어 목록으로 검사한다([프로세스](harness/process.md#구현-세션의-병합)). 활성 목록 `~/Documents/pbl-private/push-blocklist.txt`는 전환 때 켰다. gitignore는 키·인증서·로그·CSV·압축·덤프와 `private/`를 무시하고, MIT LICENSE와 README 라이선스 줄을 넣었다.
 

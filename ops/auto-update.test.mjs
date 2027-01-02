@@ -15,6 +15,10 @@ const install = join(opsDir, 'install-auto-update.sh')
 const uninstall = join(opsDir, 'uninstall-auto-update.sh')
 const sh = (script, args, opts = {}) => spawnSync('bash', [script, ...args], { encoding: 'utf8', ...opts })
 
+// The runner writes its result under the working folder, so it never runs in this checkout: in the original one that would tell
+// the owner's market tab of a failure that was a test.
+const run = (args, cwd) => sh(runner, args, { cwd })
+
 function tmp() {
   return tempDir('pbl-autoupd-')
 }
@@ -41,7 +45,7 @@ test('runner: logs a timestamped start and finish line and passes the command ou
   const dir = tmp()
   const cmd = join(dir, 'ok.sh')
   stub(cmd, 'echo "hello from update"; exit 0')
-  const r = sh(runner, [cmd, '--incremental'])
+  const r = run([cmd, '--incremental'], dir)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4} auto-update START /m)
   assert.match(r.stdout, /--incremental/)
@@ -53,7 +57,7 @@ test('runner: a failing update is logged as FAILED and its exit code is returned
   const dir = tmp()
   const cmd = join(dir, 'locked.sh')
   stub(cmd, 'echo "업데이트 시작하지 않음, 기존 데이터 그대로 둠. 원인: 다른 업데이트가 실행 중" >&2; exit 1')
-  const r = sh(runner, [cmd])
+  const r = run([cmd], dir)
   assert.equal(r.status, 1)
   const out = r.stdout + r.stderr
   assert.match(out, /다른 업데이트가 실행 중/)
@@ -63,16 +67,48 @@ test('runner: a failing update is logged as FAILED and its exit code is returned
 
 test('runner: a missing program is logged as FAILED with a reason instead of a bare "not found"', () => {
   const dir = tmp()
-  const r = sh(runner, [join(dir, 'no-such-python'), 'update.py'])
+  const r = run([join(dir, 'no-such-python'), 'update.py'], dir)
   assert.notEqual(r.status, 0)
   const out = r.stdout + r.stderr
   assert.match(out, /auto-update FAILED .*not executable/)
 })
 
 test('runner: with no command it refuses with a usage line', () => {
-  const r = sh(runner, [])
+  const r = run([], tmp())
   assert.equal(r.status, 2)
   assert.match(r.stdout + r.stderr, /usage/i)
+})
+
+test('runner: leaves the result and the time, and no reason, where the market tab reads them (#175)', () => {
+  const dir = tmp()
+  mkdirSync(join(dir, 'public/data'), { recursive: true })
+  const file = join(dir, 'public/data/update-status.json')
+  const cmd = join(dir, 'update.sh')
+  const read = () => JSON.parse(readFileSync(file, 'utf8'))
+  stub(cmd, 'echo "원인: /Users/someone/secret" >&2; exit 3')
+  assert.equal(run([cmd], dir).status, 3)
+  assert.deepEqual(Object.keys(read()), ['ok', 'finishedAt'])
+  assert.equal(read().ok, false)
+  assert.match(read().finishedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+  stub(cmd, 'exit 0')
+  assert.equal(run([cmd], dir).status, 0)
+  assert.equal(read().ok, true)
+  assert.equal(run([join(dir, 'no-such-python')], dir).status, 127)
+  assert.equal(read().ok, false)
+  assert.equal(existsSync(`${file}.partial`), false)
+})
+
+test('runner: without the data folder, or where the result cannot be written, the update ends as it did', () => {
+  const dir = tmp()
+  const cmd = join(dir, 'update.sh')
+  stub(cmd, 'exit 0')
+  assert.equal(run([cmd], dir).status, 0)
+  assert.equal(existsSync(join(dir, 'public')), false)
+  // A folder in the place of the partial file refuses the write for any user.
+  mkdirSync(join(dir, 'public/data/update-status.json.partial'), { recursive: true })
+  const r = run([cmd], dir)
+  assert.equal(r.status, 0)
+  assert.match(r.stdout, /could not write/)
 })
 
 // ---- installer ------------------------------------------------------------------------------------------------------

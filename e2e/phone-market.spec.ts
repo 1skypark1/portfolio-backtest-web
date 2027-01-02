@@ -322,6 +322,27 @@ test('a change that cannot be formed is a dash in the ink of its row: faded for 
   }
 })
 
+test('says in one line that the last scheduled update failed, until newer data is there (#175)', async ({ page }) => {
+  await serve(page)
+  let finishedAt = '2026-11-10T23:01:10Z'
+  await page.route('**/data/update-status.json', (route) => route.fulfill({ json: { ok: false, finishedAt } }))
+  const line = page.getByTestId('market-update-failed')
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/#/market')
+    await page.reload()
+    await expect(line).toContainText('데이터 업데이트가 실패했습니다(11/11 08:01). 이전 데이터입니다.')
+    expect(await overflowOffenders(page), `${width}`).toEqual([])
+  }
+  // A run by hand after the failure has made the file that is shown.
+  finishedAt = '2026-11-10T22:59:00Z'
+  const read = page.waitForResponse('**/data/update-status.json')
+  await page.reload()
+  await read
+  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(line).toHaveCount(0)
+})
+
 test('says so when market.json is absent', async ({ page }) => {
   await page.route('**/data/market.json', (route) => route.fulfill({ status: 404, body: 'not found' }))
   await page.goto('/#/market')

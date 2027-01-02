@@ -100,7 +100,7 @@ export function AppShell() {
           ) : null}
           {marketOpened ? (
             <div className="view__pane" hidden={!marketOpen}>
-              <PhoneMarket phone={phone} state={market.load} again={market.again} />
+              <PhoneMarket phone={phone} state={market.load} failedAt={market.failedAt} again={market.again} />
             </div>
           ) : null}
           {isAccountTab(tab) ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} held={{ market: market.load?.status === 'ready', lab: load?.status === 'ready' }} /> : null}
